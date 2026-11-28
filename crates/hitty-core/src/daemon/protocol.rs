@@ -129,6 +129,31 @@ pub fn ssh_option_takes_value(flag: char) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneRuntime {
+    pub engine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+}
+
+impl Default for PaneRuntime {
+    fn default() -> Self {
+        Self {
+            engine: "native".into(),
+            terminal: None,
+            owner: None,
+            connection: None,
+            fallback_reason: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneInfo {
     pub pane_id: u64,
     #[serde(default)]
@@ -142,6 +167,9 @@ pub struct PaneInfo {
     pub alive: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Actual execution backend, independent of the selection for new panes.
+    #[serde(default)]
+    pub runtime: PaneRuntime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1798,6 +1826,7 @@ mod tests {
                     osc_title: Some("user@host:~/x".into()),
                     alive: true,
                     owner: None,
+                    runtime: Default::default(),
                 },
                 PaneInfo {
                     pane_id: 4,
@@ -1806,6 +1835,7 @@ mod tests {
                     osc_title: None,
                     alive: true,
                     owner: Some("ffe038d0-9ad6-40c0-815d-1fcc43c17ec0".into()),
+                    runtime: Default::default(),
                 },
             ]),
             DaemonMsg::InputAck { pane_id: 42 },

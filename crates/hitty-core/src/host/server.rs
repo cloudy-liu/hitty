@@ -569,6 +569,7 @@ fn machine_with_live_panes(conn: &Conn) -> io::Result<machine::Machine> {
         record.cwd = info.cwd.map(|p| p.to_string_lossy().into_owned());
         record.title = info.title;
         record.osc_title = info.osc_title;
+        record.runtime = info.runtime;
         record.live = info.alive;
     }
     Ok(machine)
@@ -967,11 +968,19 @@ impl Conn {
         };
         let (agent, terminal) = directory.recent_pane_activity(pane).unwrap_or_default();
         let managed = directory.managed_ssh(pane);
-        if agent.is_some() || terminal.is_some() || managed.is_some() {
+        let runtime = directory
+            .panes()
+            .into_iter()
+            .find(|p| p.pane_id == pane)
+            .map(|p| p.runtime);
+        if agent.is_some() || terminal.is_some() || managed.is_some() || runtime.is_some() {
             let machine = self.machine()?;
             let persist_backing = managed.is_some();
             machine.note_pane_facts(pane, |record| {
                 record.note_activity(agent, terminal);
+                if let Some(runtime) = runtime {
+                    record.runtime = runtime;
+                }
                 if let Some(backing) = managed
                     && let Some(spec) = record.ssh_spec.as_mut()
                 {
@@ -1872,6 +1881,7 @@ mod aggregate_tests {
                     osc_title: Some("nvim ~/repo/hitty".into()),
                     alive: true,
                     owner: None,
+                    runtime: Default::default(),
                 }],
             })),
         };

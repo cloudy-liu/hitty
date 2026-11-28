@@ -1610,6 +1610,7 @@ mod tests {
             osc_title: None,
             alive: true,
             owner: owner.map(str::to_string),
+            runtime: Default::default(),
         }
     }
 
