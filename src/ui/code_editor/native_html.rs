@@ -283,16 +283,13 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 cx.update_window(handle.into(), |_, window, cx| app.update(cx, |app, cx| {
                     app.editor_open_on_host(hitty_core::host::local::LocalHost::new(), fault.path(), window, cx);
                 })).unwrap();
-                let started = Instant::now();
-                loop {
-                    assert!(started.elapsed() < Duration::from_secs(15), "fault fixture did not load");
-                    cx.background_executor().timer(Duration::from_millis(100)).await;
-                    let view = app.read_with(cx, |app, _| app.editor.html.clone());
-                    if let Some(view) = view {
-                        let rx = view.read_with(cx, |view, cx| view.inspect("document.title", cx)).unwrap();
-                        if rx.recv().await.unwrap_or_default() == "\"Failure recovery\"" { break; }
-                    }
-                }
+                // The DOM can answer before Hitty finishes restoring scroll.
+                // Refresh is ignored during that transition, so wait until
+                // the preview is ready before deleting the fixture file.
+                let view = wait_for_scroll(&app, 0., cx).await;
+                let title = view.read_with(cx, |view, cx| view.inspect("document.title", cx)).unwrap();
+                assert_eq!(title.recv().await.unwrap(), "\"Failure recovery\"");
+                drop(view);
                 fault.close().unwrap();
                 cx.update_window(handle.into(), |_, window, cx| app.update(cx, |app, cx| {
                     app.editor_refresh_html(window, cx);
