@@ -45,6 +45,9 @@ The November 29, 2026 implementation uses the generation-1 contract from
   caller-associated waits, status and lifecycle results.
 - `wire.rs` and `input.rs`: framed automatic terminal input and the distinction
   between terminal replies and human drafts.
+- `server.rs`: framed `$/cancelRequest` cancels an individual `terminal.send`
+  while it waits for a draft. Input that has started typing finishes; cancelling
+  the request is not itself proof that no input was delivered.
 - `status.rs`: root OSC 7501 state and turn transitions. A completed wait is
   not proof of a complete successful Agent reply.
 - `platform/macos_bundle.rs` and repository-root `distribution/install.sh`: the
