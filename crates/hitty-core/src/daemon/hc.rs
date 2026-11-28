@@ -49,6 +49,8 @@ const REQUIRED_METHODS: &[&str] = &[
     "terminal.list",
     "terminal.kill",
     "terminal.rm",
+    "terminal.send",
+    "terminal.wait",
     "events.subscribe",
 ];
 
@@ -1020,7 +1022,7 @@ pub(crate) fn locate() -> anyhow::Result<PathBuf> {
     anyhow::bail!("herdr-core (`hc`) not found (tried: {})", tried.join(", "))
 }
 
-fn validate_hc(path: &PathBuf) -> anyhow::Result<()> {
+pub(crate) fn validate_hc(path: &std::path::Path) -> anyhow::Result<String> {
     let mut command = Command::new(path);
     command
         .arg("--version")
@@ -1048,7 +1050,7 @@ fn validate_hc(path: &PathBuf) -> anyhow::Result<()> {
                 "{} is not herdr-core",
                 path.display()
             );
-            return Ok(());
+            return Ok(stdout.trim().trim_start_matches("hc ").to_string());
         }
         if Instant::now() >= deadline {
             let _ = child.kill();

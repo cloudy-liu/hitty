@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add `hitty ask` and `hitty peers` to send a task to an agent by pane position
+  or name, wait for it, and return its answer. State comes from hooks and the
+  screen so permission prompts are handed back to the user.
+
 ## v0.5.4 - 2026-11-27
 
 - Open the current working directory from Info and collapse long Agent
