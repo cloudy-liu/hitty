@@ -372,6 +372,20 @@ fn missing_hc_falls_back_to_an_interactive_native_pane() {
     );
     instance.start();
     let mut pane = instance.spawn();
+    let info = instance
+        .panes()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.pane_id == pane.pane_id())
+        .unwrap();
+    let info = serde_json::to_value(info).unwrap();
+    assert_eq!(info["runtime"]["engine"], "native");
+    assert!(
+        info["runtime"]["fallback_reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("herdr-core"))
+    );
     pane.input(b"echo HITTY_NATIVE_FALLBACK\r").unwrap();
     output_until(&mut pane, "HITTY_NATIVE_FALLBACK");
     pane.kill().unwrap();
@@ -403,6 +417,17 @@ fn fake_hc_process_hosts_a_pane_without_an_installed_core() {
     instance.start();
     let mut pane = instance.spawn();
     output_until(&mut pane, "FAKE_HC_READY");
+    let info = instance
+        .panes()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.pane_id == pane.pane_id())
+        .unwrap();
+    let info = serde_json::to_value(info).unwrap();
+    assert_eq!(info["runtime"]["engine"], "herdr-core");
+    assert_eq!(info["runtime"]["terminal"], "t1");
+    assert_eq!(info["runtime"]["connection"], "connected");
     pane.input(b"FAKE_HC_INPUT\r").unwrap();
     output_until(&mut pane, "FAKE_HC_INPUT");
     let mut resized = size();

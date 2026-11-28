@@ -929,6 +929,7 @@ struct PtyBackend {
     shell_pid: Option<u32>,
     integration_dir: Option<PathBuf>,
     hc: Option<Arc<crate::daemon::hc::Session>>,
+    fallback_reason: Option<String>,
 }
 
 /// The pty half of a pane, before it is wired up: opened and spawned into by
@@ -939,6 +940,7 @@ struct PtyParts {
     shell_pid: Option<u32>,
     integration_dir: Option<PathBuf>,
     hc: Option<Arc<crate::daemon::hc::Session>>,
+    fallback_reason: Option<String>,
     reader_handle: Box<dyn Read + Send>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     /// The pseudoconsole was opened for this pane just now, so its startup
@@ -1491,6 +1493,7 @@ fn native_pty_parts(spawn: &SpawnConfig, pty_size: PtySize) -> anyhow::Result<Pt
         shell_pid,
         integration_dir: spawn.integration_dir.clone(),
         hc: None,
+        fallback_reason: None,
         reader_handle,
         writer,
         fresh_conpty: cfg!(windows),
@@ -1575,6 +1578,7 @@ fn herdr_pty_parts(
         shell_pid: terminal.pid,
         integration_dir,
         hc: Some(session.clone()),
+        fallback_reason: None,
         reader_handle: Box::new(reader),
         writer: Arc::new(Mutex::new(Box::new(hc::HcWriter(session)))),
         fresh_conpty: false,
@@ -1680,14 +1684,16 @@ impl DaemonPane {
                 Ok(_) => herdr_pty_parts(id, &spawn, size, workspace.as_deref())?,
                 Err(err) => {
                     log::warn!("herdr-core unavailable ({err:#}); using the native pane engine");
-                    native_pty_parts(&spawn, pty_size)?
+                    let mut parts = native_pty_parts(&spawn, pty_size)?;
+                    parts.fallback_reason = Some(format!("herdr-core unavailable: {err:#}"));
+                    parts
                 }
             }
         } else {
             native_pty_parts(&spawn, pty_size)?
         };
 
-        let (ring, restored_title) = match restore {
+        let (mut ring, restored_title) = match restore {
             Some(restore) => {
                 let mut ring = ReplayRing::seeded(restore.segments, size);
                 if let Some(title) = restore.title.as_deref() {
@@ -1698,6 +1704,13 @@ impl DaemonPane {
             }
             None => (ReplayRing::new(size), None),
         };
+        if let Some(reason) = &parts.fallback_reason {
+            let reason: String = reason
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            ring.append(format!("[Hitty: using native terminal; {reason}]\r\n").as_bytes());
+        }
 
         Ok(Self::over_pty(
             parts,
@@ -1756,6 +1769,7 @@ impl DaemonPane {
             reader_handle,
             writer,
             hc,
+            fallback_reason,
             fresh_conpty,
         } = parts;
 
@@ -1774,6 +1788,7 @@ impl DaemonPane {
                 shell_pid,
                 integration_dir,
                 hc: hc.clone(),
+                fallback_reason,
             }),
             writer: writer.clone(),
             shutting_down: shutting_down.clone(),
@@ -1946,6 +1961,7 @@ impl DaemonPane {
                 child: Arc::new(Mutex::new(Box::new(AdoptedChild::new(shell_pid)))),
                 shell_pid: Some(shell_pid),
                 hc: None,
+                fallback_reason: None,
                 integration_dir: carried.integration_dir,
                 reader_handle,
                 writer,
@@ -2697,6 +2713,28 @@ impl DaemonPane {
         }
     }
 
+    /// The existing hc terminal, for adapters that must share its identity.
+    pub(crate) fn hc_session(&self) -> Option<Arc<crate::daemon::hc::Session>> {
+        self.pty()?.hc.clone()
+    }
+
+    pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
+        if let Some(session) = self.hc_session() {
+            session.runtime()
+        } else {
+            crate::daemon::protocol::PaneRuntime {
+                engine: if matches!(self.backend, PaneBackend::NativeSsh(_)) {
+                    "native-ssh"
+                } else {
+                    "native"
+                }
+                .into(),
+                fallback_reason: self.pty().and_then(|p| p.fallback_reason.clone()),
+                ..Default::default()
+            }
+        }
+    }
+
     pub fn resize(&self, size: WinSize) {
         let mut state = self.state.lock().unwrap();
         // The remote server echoes the size in stream order with its output.
@@ -2732,6 +2770,7 @@ impl DaemonPane {
             osc_title,
             alive,
             owner: self.owner.clone(),
+            runtime: self.runtime(),
         }
     }
 
