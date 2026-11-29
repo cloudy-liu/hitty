@@ -25,7 +25,7 @@ fn main() {
     let generation = if mode == "generation" { 2 } else { 1 };
     let version = if mode == "old-version" { "0.1.14" } else { "0.1.15" };
     let methods = if mode == "missing-methods" { "[]" } else {
-        r#"["terminal.run","terminal.attach","terminal.get","terminal.list","terminal.kill","terminal.rm","events.subscribe"]"#
+        r#"["terminal.run","terminal.attach","terminal.get","terminal.list","terminal.kill","terminal.rm","terminal.send","terminal.wait","events.subscribe"]"#
     };
     writeln!(output, "{{\"id\":0,\"result\":{{\"generation\":{generation},\"version\":\"{version}\",\"framed\":true,\"methods\":{methods}}}}}").unwrap();
     output.flush().unwrap();

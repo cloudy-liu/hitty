@@ -96,6 +96,14 @@ Pre-integration checks: runtime tests **8 passed**; existing config tests
 **passed**. Formatting-only cleanup followed the captures. No dependency
 version, Cargo lockfile, Git revision pin or CI action pin changed.
 
+After merging integration `1f89c74` (including its workspace release version
+0.5.5), runtime tests passed **8/8**, config tests **59/59**, and the fake-core
+adapter tests **7/7**. The locked native fixture build also passed. The
+installed-core unit test was explicitly skipped so the check could not connect
+to a default core. Rust formatting, Python script compilation and
+`git diff --check` also passed. Build and test logs are in
+`C:/Users/cloudy/.codex/tmp/hitty-herdr-20261129/runtime-merged-*.log`.
+
 Windows native visual acceptance is verified. Linux/macOS runtime execution,
 the macOS signature check and native appearance on those systems remain for
 platform acceptance. The portable archive test can be run there with the

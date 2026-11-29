@@ -1253,6 +1253,46 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(crate) fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// Calls on this exact terminal never retry a possibly accepted operation.
+    pub(crate) fn call(
+        &self,
+        method: &str,
+        mut params: Value,
+        timeout: Duration,
+    ) -> anyhow::Result<Value> {
+        anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
+        self.core.ensure_connected()?;
+        params["terminal"] = self.address.clone().into();
+        self.core.call_timeout(method, params, timeout)
+    }
+
+    pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
+        let connected = self.bound.lock().unwrap().is_some_and(|(epoch, _)| {
+            epoch == self.core.epoch.load(Ordering::SeqCst)
+                && self.core.alive.load(Ordering::SeqCst)
+        });
+        crate::daemon::protocol::PaneRuntime {
+            engine: "herdr-core".into(),
+            terminal: Some(self.address.clone()),
+            owner: Some(owner_key()),
+            connection: Some(
+                if self.detached.load(Ordering::SeqCst) {
+                    "detached"
+                } else if connected {
+                    "connected"
+                } else {
+                    "reconnecting"
+                }
+                .into(),
+            ),
+            fallback_reason: None,
+        }
+    }
+
     pub(crate) fn attach(
         core: Arc<Core>,
         terminal: &Terminal,

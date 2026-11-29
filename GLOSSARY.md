@@ -33,3 +33,31 @@ sessions inside a Hitty pane and can launch coding agents.
 
 **Nested agent**: an agent running inside a host application's session; its
 status and notification behavior remains separate from the host avatar.
+
+**Pane**: one terminal surface within a Hitty session. It retains its identity
+and running task when the selected backend for future panes changes.
+
+**Selected backend**: the saved preference used when creating a new local pane.
+Selecting herdr-core does not migrate existing panes or managed SSH/WSL panes.
+
+**Actual backend**: the engine hosting a particular pane's running terminal.
+It can differ from the selected backend, for example after a settings change
+or a known safe fallback. Diagnostics must report this actual engine.
+
+**Core session**: an hc namespace and connection endpoint containing terminals.
+Production Hitty uses the default shared core session. This is distinct from
+a Hitty sidebar session; acceptance uses an isolated core session.
+
+**Terminal identity**: the hc address plus Hitty pane/profile ownership that
+identify the existing terminal to reconnect. Recovery does not mean starting
+a replacement shell with an empty environment.
+
+**Agent conversation**: the conversation identified by an Agent's reported
+session ID. Several conversations can occur successively in the same pane.
+
+**Collaboration request**: one task delivered to another pane's Agent. Its
+identity survives waiting timeouts; continuing to wait does not resend it.
+
+**Complete reply**: the Agent's final answer text associated with the delivered
+collaboration request and conversation. A screen excerpt is diagnostic output,
+not proof that the complete reply was retrieved.
