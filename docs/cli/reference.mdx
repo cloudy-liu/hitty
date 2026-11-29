@@ -211,6 +211,19 @@ JSON includes `pane`, `agent`, `request_id`, `session_id`, `terminal`, `status`,
 `reply_source` is `agent` only when answered; `timed_out: true` accompanies 124.
 The daemon retains at most 16 requests per pane until that daemon ends.
 
+With herdr-core 0.1.21, an agent that reports terminal state `done` cannot
+receive the next automatic request: hc's final send guard accepts only
+`idle`. Codex 0.172.0 reports this state after an answer, so a second
+unattended ask is currently unsupported. Hitty refuses without typing and
+keeps the guard active. Returning the agent to its ordinary idle prompt is
+a manual step, not a completed collaboration workflow.
+
+Pasted prompts can also remain unsubmitted in Codex even when hc
+reports delivery. `delivery: "delivered"` alone does not prove acceptance;
+check `prompt_accepted` and continue waiting on the same request. Inspect
+the target before taking any further action; do not resend or append Enter
+automatically after a timeout.
+
 Continue the same request without sending it again:
 
 ```bash

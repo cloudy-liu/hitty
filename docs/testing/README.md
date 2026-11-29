@@ -50,7 +50,8 @@ limitations. Verify all release assets and checksums using the
   [runtime Settings](herdr-runtime-settings.md) and
   [identity/lifecycle](herdr-identity-lifecycle.md), plus
   [correlated Agent collaboration](herdr-agent-collaboration.md) and
-  [native GUI input, IME and online installation](herdr-gui-acceptance.md).
+  [native GUI input, IME and online installation](herdr-gui-acceptance.md), plus
+  [genuine-provider acceptance and limitations](herdr-real-agent-acceptance.md).
 - [Sidebar activity labels stay on one line](sidebar-activity-wrap.md).
 - [Codex surfaces across One Light / One Dark Pro switches](codex-theme-switch.md).
 - [Terminal startup preparation and isolated Cmder measurements](terminal-startup.md).
