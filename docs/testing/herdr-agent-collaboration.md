@@ -81,6 +81,45 @@ Final suite logs are `collaboration-core-final.log`,
 `collaboration-green-core-outcome.log` in the shared acceptance evidence
 directory. No provider configuration or credentials are recorded here.
 
+## Unix fixture startup regression
+
+CI run `46268714589` at `d9c4169` passed the eight distribution checks, the
+protocol roundtrip and the lifecycle case on Linux and macOS ARM64, then
+failed before the collaboration fixture attached. Its core terminal was
+already marked finished.
+
+The same locked-built test executable reproduced this failure twice on the
+native Linux filesystem in a D-backed Ubuntu WSL instance. Temporary panic
+capture identified the earlier error: the fixture's first `session-start`
+report received `no such pane 2`. The terminal was running before Hitty had
+finished attaching and registering its pane. The local fixture exited with
+code 101. Running that executable from Windows-mounted storage did not
+trigger the startup race.
+
+The fixture now waits, with the existing readiness deadline, for its own pane
+in the public pane-list response before reporting its first hook. No hook is
+retried, no collaboration assertion is removed, and product startup,
+ownership and finished-terminal guards are unchanged.
+
+The fast-start reproduction changed from two failures to two passes. All 14
+native CLI cases also passed before merging integration `3b93442`. Logs in
+the shared acceptance directory are `unix-collaboration-red-fast.log`,
+`unix-collaboration-red-fast-repeat.log`, `unix-fixture-panic.log`,
+`unix-collaboration-green-fast.log`,
+`unix-collaboration-green-fast-repeat.log` and `unix-native-green.log`.
+Temporary panic instrumentation was removed before the passing runs.
+
+After merging integration `3b93442`, the unchanged official-runtime acceptance
+script passed all Linux checks: distribution 8, protocol 1, lifecycle 1,
+collaboration 1 and screen permission 2. The private core stopped with exit 0.
+The final native run also passed all 14 applicable cases; its two core-only
+cases explicitly declined native execution and ran in the real-core stage
+above. That native log is `unix-native-final.log`.
+The complete report and stage logs are under `unix-acceptance-final/` in the
+shared build directory. Later integration merges through `da40b7a` changed
+documentation only. These local Linux results do not establish macOS or
+Windows CI acceptance for the final commit.
+
 ## Remaining release acceptance
 
 The integration acceptance owner must record two successive real Claude and

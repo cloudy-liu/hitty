@@ -193,8 +193,28 @@ fn run_agent_fixture() {
         .expect("the fixture runs in a hitty pane")
         .parse()
         .expect("HITTY_PANE is a pane id");
+    // A core terminal starts before Hitty has attached and registered its pane.
+    // This small executable can reach its first hook inside that gap, especially
+    // on Unix. Keep it alive until the public pane registry can receive the hook.
+    let client = PaneClient::local();
+    let deadline = Instant::now() + READY_WITHIN;
+    loop {
+        if client
+            .list()
+            .expect("read the fixture's pane registry")
+            .iter()
+            .any(|registered| registered.pane_id == pane)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the fixture's pane was not registered within {READY_WITHIN:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let report = |event: serde_json::Value| {
-        PaneClient::local()
+        client
             .report_agent_event(pane, std::process::id(), &event.to_string())
             .expect("report an agent event to the pane's server");
     };
