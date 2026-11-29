@@ -520,6 +520,13 @@ fn set_dock_icon_for_bare_binary() {
 
 fn main() {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if args.first().and_then(|s| s.to_str()) == Some("agent-state-output") {
+        let ok = args
+            .get(1)
+            .and_then(|s| s.to_str())
+            .is_some_and(crate::core::agent_hooks::run_state_output);
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     {
         if args.first().map(std::ffi::OsString::as_os_str)
             == Some(std::ffi::OsStr::new("agent-hook"))

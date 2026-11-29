@@ -95,6 +95,33 @@ impl Registry {
 }
 
 impl crate::host::server::PaneDirectory for Registry {
+    fn supports_collaboration(&self) -> bool {
+        true
+    }
+
+    fn agent_send(
+        &self,
+        pane: u64,
+        request: String,
+        session: String,
+        text: String,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .collaboration_send(request, session, text)
+    }
+
+    fn agent_wait(
+        &self,
+        pane: u64,
+        request: &str,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .collaboration_wait(request, timeout_ms)
+    }
+
     fn pane_count(&self) -> u64 {
         self.panes.lock().unwrap().len() as u64
     }

@@ -117,6 +117,20 @@ grepping the screen for a sentinel that can wrap or echo twice.
 For agents specifically, use [`hitty wait`](/agents/orchestration) instead of
 polling.
 
+To ask an existing agent and retrieve its complete answer:
+
+```bash
+hitty peers
+hitty ask right "Review the diff. Findings only." --json
+hitty wait %83 --request REQUEST_ID --timeout 600 --json
+```
+
+Use the returned `request_id` to continue after a timeout or permission prompt.
+Waiting again never resends the task. The answer must match that request and
+agent conversation; an absent answer is reported explicitly. Screen captures
+remain available through `capture` for diagnosis. On herdr-core panes, guarded
+delivery and waiting use the pane's existing hc terminal.
+
 ## Looking around
 
 ```bash

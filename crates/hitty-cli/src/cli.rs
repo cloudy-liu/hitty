@@ -108,11 +108,12 @@ pub enum Command {
                       and an error naming the candidates when two are equally near.\n\n\
                       Nothing is sent to an agent that is mid-turn or stopped at a prompt for \
                       its own user. The message goes in as one paste, marked with who is \
-                      asking; the answer is the agent's own final text where its hooks report \
-                      it (Claude Code, Codex), else the end of its screen.\n\n\
+                      asking. Success requires the complete final text from hooks tied to this \
+                      request and conversation (Claude Code, Codex).\n\n\
                       Exit codes: 0 answered · 3 the agent stopped to ask its user something \
-                      · 124 still working at --timeout (the message was delivered) · 1 the \
-                      agent or its pane ended."
+                      · 124 the request is still pending at --timeout · 1 the request ended \
+                      without a complete answer. Resume the returned request ID with \
+                      `hitty wait PANE --request ID --json`; this never resends the message."
     )]
     Ask(AskArgs),
 
@@ -291,6 +292,10 @@ impl WaitState {
 
 #[derive(Debug, Args)]
 pub struct WaitArgs {
+    /// Resume this collaboration request without sending its task again.
+    #[arg(long, value_name = "REQUEST_ID", conflicts_with_all = ["until", "changed"])]
+    pub request: Option<String>,
+
     #[arg(
         value_name = "PANE",
         help = "Pane to watch — %42, left/right/up/down, or an agent's name; defaults \
@@ -363,19 +368,19 @@ pub struct AskArgs {
 
     #[arg(
         long,
-        help = "Deliver the message and return without waiting for the answer"
+        help = "Register the request and return its ID without waiting for delivery or the answer"
     )]
     pub no_wait: bool,
 
     // Long enough for a real review, short enough that a caller's own tool
-    // timeout is not what ends the wait: 124 says "still working", and the
-    // answer is still there to collect with `hitty wait`.
+    // timeout is not what ends the wait: 124 says the request is pending.
+    // Its delivery and answer can be checked with `hitty wait --request`.
     #[arg(
         long,
         value_name = "SECS",
         default_value_t = 600,
-        help = "Stop waiting after this many seconds, with exit code 124; the agent \
-                keeps working"
+        help = "Stop waiting after this many seconds, with exit code 124; resume the \
+                returned request ID with wait --request without resending"
     )]
     pub timeout: u64,
 

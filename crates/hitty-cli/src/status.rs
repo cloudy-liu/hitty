@@ -8,7 +8,6 @@
 //! this takes the same look, with the same rules, and reconciles the two the
 //! same way.
 
-use anyhow::Result;
 use hitty_core::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
 use hitty_core::core::osc;
 use hitty_core::core::screen_status::{self, Tracker};
@@ -79,19 +78,5 @@ impl ScreenReader {
             );
         }
         screen_status::merge(agent, hook, self.tracker.status())
-    }
-
-    /// What the screen alone has shown, the hooks left out of it.
-    pub fn screen(&self) -> Option<AgentStatus> {
-        self.tracker.status().and_then(|s| s.status)
-    }
-
-    /// The pane's text as of the last look, captured now if that look did not
-    /// read the screen.
-    pub fn text(&mut self, backend: &mut dyn Backend) -> Result<String> {
-        if self.seen.is_empty() {
-            self.seen = backend.capture(self.pane, true)?;
-        }
-        Ok(screen::current_text(&self.seen))
     }
 }

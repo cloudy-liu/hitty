@@ -135,13 +135,16 @@ hitty ask right "Review the uncommitted diff in this repo. Findings only."
 the nearest pane running it), refuses if that agent is mid-turn or waiting on
 you, pastes the message with a line saying who is asking, waits for the turn,
 and prints the answer. For Claude Code and Codex the answer is the agent's own
-final text, reported by its `Stop` hook; other agents fall back to the end of
-their screen, and the JSON says which.
+final text, reported by its `Stop` hook and matched to the delivered request
+and conversation. Hooks must report a conversation identity. Missing,
+oversized, or uncorrelated text is an explicit failure; a screen excerpt
+never counts as a complete answer.
 
 It exits `3` instead of answering when the other agent stops at a permission
-prompt: that decision stays with you. `124` means it is still working after
-`--timeout` (600 s by default); `hitty wait right --until done --json` carries
-the `reply` when it finishes.
+prompt: that decision stays with you. `124` means the request is still pending
+after `--timeout` (600 s by default). Keep the returned `request_id` and resume
+with `hitty wait right --request REQUEST_ID --json`. This continues the same
+request without resending, even when hc is still waiting for a human draft.
 
 Whether the agent is free, busy or stopped at a prompt is judged the way the
 window judges it: its hooks merged with a [reading of its

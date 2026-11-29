@@ -109,12 +109,6 @@ fn replay_current(segments: &[CaptureSegment]) -> Option<Term<VoidListener>> {
     Some(term)
 }
 
-pub fn current_text(segments: &[CaptureSegment]) -> String {
-    replay_current(segments)
-        .map(|term| render_term(&term))
-        .unwrap_or_default()
-}
-
 /// The grid a segment's bytes leave behind, at the size they were recorded at.
 fn replay(segment: &CaptureSegment) -> Term<VoidListener> {
     let size = GridSize::of(segment.size);

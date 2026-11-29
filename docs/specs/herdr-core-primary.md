@@ -8,10 +8,10 @@ that delivery. Reuse these records; do not open new issues or PRs for this work.
 
 ## Delivery task graph
 
-- [ ] **A — Runtime and Settings:** verified install/reuse, live compatibility,
+- [x] **A — Runtime and Settings:** verified install/reuse, live compatibility,
   selected backend, progress/errors, localized controls and native UI evidence.
   Ready independently of B.
-- [ ] **B — Identity and lifecycle:** actual backend diagnostics, persistent hc
+- [x] **B — Identity and lifecycle:** actual backend diagnostics, persistent hc
   identity, safe recovery/fallback, disconnected close, history and display/input
   parity. Ready independently of A.
 - [ ] **C — Collaboration:** hc send/wait, accepted-state publication, correlated

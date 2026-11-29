@@ -239,7 +239,7 @@ show them commands to run.
 ```bash
 hitty peers                                  # who is around: side, agent, status
 hitty capture right --plain | tail -40       # look, without touching
-hitty ask right "Review the uncommitted diff in this repo. Findings only."
+hitty ask right "Review the uncommitted diff in this repo. Findings only." --json
 ```
 
 `right`, `left`, `up`, `down` are relative to **your** pane, not the focused
@@ -252,10 +252,15 @@ answer — report it back to the user. Read the exit code:
 
 | Exit | Do |
 |---|---|
-| `0` | relay the answer. With `--json`, `"reply_source": "screen"` means the agent reported no text and you got its screen tail instead — say so |
+| `0` | Relay the complete `reply` when `answered` is true. With `--no-wait`, retain the request and continue waiting |
 | `3` | the other agent stopped at a permission prompt or a question. Tell the user which pane needs them. Do not answer it with `send --key` |
-| `124` | still working. The message was delivered; `hitty wait right --until done,waiting --json` later carries the `reply` |
-| `1` | read stderr: it was busy, waiting on its user, not an agent, or gone. Nothing was sent unless it says the agent ended |
+| `124` | Still pending, possibly queued behind a human draft. Keep `request_id` and resume with `hitty wait %PANE --request REQUEST_ID --json` |
+| `1` | Read the JSON reason or stderr: refusal, ended/replaced conversation, or unavailable complete reply. Delivery may be uncertain |
+
+After a timeout or after the human handles a permission prompt, continue the
+same request using the returned `resume` command. Waiting again never resends.
+An uncertain send is not permission to repeat `ask`. Report missing,
+oversized, or uncorrelated text honestly; use `capture` only for diagnosis.
 
 Rules for this job:
 
@@ -268,11 +273,10 @@ Rules for this job:
 - **If a message arrives in your own pane starting `[hitty ask — from …]`,**
   answer it in your normal reply and stop. It is returned automatically; do
   not `ask` or `send` back to that pane.
-- `ask` and `peers` read status the way the window does — hooks plus the
-  agent's screen — so agents without hooks work too, answered from the screen.
-  For a pane where neither says anything (a plain shell, an unrecognised
-  program), `ask` refuses; that is `send` territory and the rules under
-  [Don't break the user's session](#dont-break-the-users-session) apply.
+- `ask` requires hooks with a conversation identity. It combines hooks and
+  screen status to refuse busy or blocked targets. A successful answer is
+  complete agent text matched to that request and conversation. If the
+  required identity or text is missing, report the limitation to the user.
 
 ## Handing work to another agent
 

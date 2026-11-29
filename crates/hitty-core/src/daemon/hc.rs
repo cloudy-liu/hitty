@@ -142,6 +142,23 @@ struct Conn {
     writer: Box<dyn Write + Send>,
 }
 
+#[derive(Debug)]
+struct RpcError {
+    message: String,
+    kind: Option<String>,
+}
+
+impl fmt::Display for RpcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.message)?;
+        if let Some(kind) = &self.kind {
+            write!(f, " ({kind})")?;
+        }
+        Ok(())
+    }
+}
+impl std::error::Error for RpcError {}
+
 /// One framed connection to the core, multiplexing every pane's terminal.
 ///
 /// A lost connection is not fatal: `ensure_connected` dials a fresh
@@ -151,7 +168,7 @@ struct Conn {
 pub(crate) struct Core {
     conn: Mutex<Option<Conn>>,
     reconnect: Mutex<()>,
-    pending: Mutex<HashMap<u64, Sender<Result<Value, String>>>>,
+    pending: Mutex<HashMap<u64, Sender<Result<Value, RpcError>>>>,
     channels: Mutex<HashMap<u32, Sink>>,
     automatic_input: AtomicBool,
     automatic_channels: Mutex<HashSet<u32>>,
@@ -405,6 +422,43 @@ impl Core {
                 anyhow::bail!("{method}: no reply within {:?}", timeout)
             }
             Err(RecvTimeoutError::Disconnected) => anyhow::bail!("{method}: lost the core"),
+        }
+    }
+
+    fn call_cancellable(
+        &self,
+        method: &str,
+        params: Value,
+        cancelled: &AtomicBool,
+    ) -> anyhow::Result<Value> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel();
+        self.pending.lock().unwrap().insert(id, tx);
+        if let Err(error) =
+            self.write_json(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}))
+        {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(error);
+        }
+        let mut cancel_sent = false;
+        loop {
+            if cancelled.load(Ordering::SeqCst) && !cancel_sent {
+                if let Err(error) = self.write_json(
+                    &json!({"jsonrpc":"2.0", "method":"$/cancelRequest", "params":{"id":id}}),
+                ) {
+                    self.pending.lock().unwrap().remove(&id);
+                    return Err(error);
+                }
+                cancel_sent = true;
+            }
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(Ok(value)) => return Ok(value),
+                Ok(Err(error)) => return Err(error.into()),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    anyhow::bail!("{method}: lost the core; delivery uncertain")
+                }
+            }
         }
     }
 
@@ -787,11 +841,10 @@ impl Core {
                     .get("data")
                     .and_then(|data| data.get("kind"))
                     .and_then(Value::as_str);
-                let message = match kind {
-                    Some(kind) => format!("{message} ({kind})"),
-                    None => message.to_string(),
-                };
-                let _ = sender.send(Err(message));
+                let _ = sender.send(Err(RpcError {
+                    message: message.into(),
+                    kind: kind.map(str::to_owned),
+                }));
             } else {
                 let result = value.get("result").cloned().unwrap_or(Value::Null);
                 let _ = sender.send(Ok(result));
@@ -904,7 +957,10 @@ impl Core {
         drop(connection);
         let pending: Vec<_> = self.pending.lock().unwrap().drain().collect();
         for (_, sender) in pending {
-            let _ = sender.send(Err("lost the core".to_string()));
+            let _ = sender.send(Err(RpcError {
+                message: "lost the core; delivery uncertain".into(),
+                kind: None,
+            }));
         }
         let sinks: Vec<Sink> = self
             .channels
@@ -1268,28 +1324,84 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(crate) fn send_guarded(
+        &self,
+        text: String,
+        caller: String,
+        cancelled: &AtomicBool,
+    ) -> crate::daemon::collaboration::Delivery {
+        use crate::daemon::collaboration::Delivery;
+        match self.owned_terminal() {
+            Ok(terminal) if terminal.state == "live" && terminal.pid.is_some() => {}
+            Ok(_) => return Delivery::Rejected("hc terminal has no live program".into()),
+            Err(error) => return Delivery::Rejected(error.to_string()),
+        }
+        if cancelled.load(Ordering::SeqCst) {
+            return Delivery::Cancelled;
+        }
+        match self.core.call_cancellable(
+            "terminal.send",
+            json!({
+                "terminal": self.address, "text": text, "force": false, "if": "idle", "wait": false,
+                "timeout": 1, "caller": caller,
+            }),
+            cancelled,
+        ) {
+            // started=false only says no working transition was observed.
+            // The text was already typed and must never be sent again.
+            Ok(_) => Delivery::Delivered,
+            Err(error) => match error
+                .downcast_ref::<RpcError>()
+                .and_then(|e| e.kind.as_deref())
+            {
+                Some("cancelled") => Delivery::Cancelled,
+                Some(
+                    "blocked" | "status_mismatch" | "finished" | "not_found" | "invalid_params"
+                    | "config",
+                ) => Delivery::Rejected(error.to_string()),
+                _ => Delivery::Uncertain(error.to_string()),
+            },
+        }
+    }
     pub(crate) fn address(&self) -> &str {
         &self.address
     }
 
     /// Calls on this exact terminal never retry a possibly accepted operation.
-    pub(crate) fn call(
+    pub(crate) fn call_terminal(
         &self,
         method: &str,
         mut params: Value,
         timeout: Duration,
     ) -> anyhow::Result<Value> {
-        anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
-        self.core.ensure_connected()?;
-        if let Some((pane, owner)) = &self.identity {
-            let terminal = self.core.get(&self.address)?;
-            anyhow::ensure!(
-                super::hc_lifecycle::owns(&terminal, *pane, owner),
-                "hc terminal ownership changed"
-            );
-        }
+        self.owned_terminal()?;
         params["terminal"] = self.address.clone().into();
         self.core.call_timeout(method, params, timeout)
+    }
+
+    fn owned_terminal(&self) -> anyhow::Result<Terminal> {
+        anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
+        let (pane, owner) = self
+            .identity
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("hc terminal has no confirmed Hitty ownership"))?;
+        self.core.ensure_connected()?;
+        let terminal = self.core.get(&self.address)?;
+        anyhow::ensure!(
+            terminal.address == self.address && super::hc_lifecycle::owns(&terminal, *pane, owner),
+            "hc terminal ownership changed"
+        );
+        Ok(terminal)
+    }
+
+    /// Resolve the live process again before publishing to its real output.
+    /// A cached shell PID cannot authorize writing after terminal replacement.
+    pub(crate) fn publication_pid(&self) -> anyhow::Result<u32> {
+        let terminal = self.owned_terminal()?;
+        anyhow::ensure!(terminal.state == "live", "hc terminal is not live");
+        terminal
+            .pid
+            .ok_or_else(|| anyhow::anyhow!("hc terminal has no live program"))
     }
 
     pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
@@ -1855,6 +1967,116 @@ pub(crate) mod tests {
             "rows": 24,
             "labels": {"hitty.pane": "7", "hitty.owner": "abc"},
         })
+    }
+
+    #[test]
+    fn guarded_send_refuses_a_terminal_that_changed_ownership() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc("t7", "live");
+        original["labels"] = pane_labels(7, &owner_key(), None);
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(attach["method"], "terminal.attach");
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let request: Value = serde_json::from_slice(&payload).unwrap();
+            let mut changed = terminal_doc("t7", "live");
+            changed["labels"] = json!({"hitty.pane":"%7", "hitty.owner":"another-profile"});
+            write_json_reply(&mut fake_write, request["id"].as_u64().unwrap(), changed);
+            request["method"].clone()
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&original).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let delivered = session.send_guarded(
+            "never type into another profile".into(),
+            "ownership-request".into(),
+            &AtomicBool::new(false),
+        );
+        assert!(
+            matches!(delivered, crate::daemon::collaboration::Delivery::Rejected(ref reason) if reason.contains("ownership"))
+        );
+        assert_eq!(fake.join().unwrap(), "terminal.get");
+    }
+
+    #[test]
+    fn cancelling_a_queued_send_keeps_the_original_delivery_outcome() {
+        for delivered in [false, true] {
+            let (read, write, mut fake_read, mut fake_write) = transport();
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let signal = cancelled.clone();
+            let fake = std::thread::spawn(move || {
+                read_json_line(&mut fake_read);
+                write_line_reply(
+                    &mut fake_write,
+                    0,
+                    hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+                );
+                let (channel, kind, payload) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (0, DATA));
+                let send: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(send["method"], "terminal.send");
+                signal.store(true, Ordering::SeqCst);
+                let (channel, kind, payload) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (0, DATA));
+                let cancel: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(cancel["method"], "$/cancelRequest");
+                assert!(
+                    cancel.get("id").is_none(),
+                    "cancellation has no response of its own"
+                );
+                assert_eq!(cancel["params"]["id"], send["id"]);
+                let reply = if delivered {
+                    json!({"jsonrpc":"2.0", "id":send["id"], "result":{"status":"idle", "turn":7, "started":false}})
+                } else {
+                    json!({"jsonrpc":"2.0", "id":send["id"], "error":{"code":-32000, "message":"send cancelled before typing", "data":{"kind":"cancelled"}}})
+                };
+                write_frame_to(&mut fake_write, 0, DATA, reply.to_string().as_bytes());
+            });
+            let core = Core::from_transport(read, write, None).unwrap();
+            let outcome = core.call_cancellable(
+                "terminal.send",
+                json!({"terminal":"%7", "text":"task", "if":"idle", "caller":"stable-request"}),
+                &cancelled,
+            );
+            if delivered {
+                let outcome =
+                    outcome.expect("typing already started, so retain its delivered result");
+                assert_eq!(outcome["started"], false);
+                assert_eq!(outcome["turn"], 7);
+            } else {
+                let error = outcome.expect_err("the original send confirms it never typed");
+                assert_eq!(
+                    error.downcast_ref::<RpcError>().unwrap().kind.as_deref(),
+                    Some("cancelled")
+                );
+            }
+            fake.join().unwrap();
+        }
     }
 
     #[test]
