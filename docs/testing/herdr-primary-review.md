@@ -54,15 +54,28 @@ No scope creep was identified.
 
 ## Follow-up and limits
 
-The three deterministic implementation findings are assigned to an isolated
+The three initial deterministic implementation findings are assigned to an isolated
 fix worktree for failing-then-passing regression tests. Their final commit and
 the later live-acceptance delta require another pinned review. The runtime
 cancellation contract and genuine-provider acceptance remain open.
 
-A separate observation is under focused investigation: request-specific wait
-can return screen-only Waiting without cancelling a pending daemon send. The
-initial reviewer did not establish a live-provider sequence and did not count
-this observation as another confirmed defect.
+**Additional confirmed P1: screen-only Waiting leaves a pending send alive.**
+Focused exploration reproduced the initial review's observation with the public
+CLI, actual hc 0.1.21 and a controlled screen-only permission fixture. After
+`wait --request` returned exit 3 with `waiting / pending`, the original paste
+and Enter reached the fixture 8.514 seconds later, with no further terminal
+input and the permission screen unchanged. Hooks and hc still reported idle.
+This is an additional missing cancellation path, separate from the final-gate
+race. Persist a request/session-specific blocked observation and cancel pending
+delivery before returning control, preserving the original send's outcome.
+The isolated fix worktree also owns this regression and correction.
+
+The two exploratory private cores and daemons were stopped successfully.
+The executed binaries came from `d08ed46`; the relevant collaboration, status
+and daemon sources are unchanged through the reviewed `b0ed78b`. This proves
+the controlled public transport path, not a specific genuine provider sequence
+or approval of an actual protected action. The source-derived final-gate race
+remains distinct even after the missing cancellation path is corrected.
 
 The reviewers did not run builds, inspect user credentials, drive live providers,
 or independently recheck every native image. Executed runtime, GUI and package

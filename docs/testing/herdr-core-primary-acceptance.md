@@ -136,7 +136,8 @@ implied by the passing runtime checks:
   also does not establish a successful answer roundtrip. Neither outcome is
   counted as an acceptance pass.
 - The [independent Standards/Spec review](herdr-primary-review.md) completed
-  at `e230b72`. Three deterministic implementation findings are being fixed;
+  at `e230b72`. Four implementation findings, including a subsequent public-CLI
+  reproduction of missing screen-only permission cancellation, are being fixed;
   their regressions and final-delta review remain pending. The session-cancel
   ordering contract described above is still unresolved.
 - Final-source cross-platform runtime results and all 12 packaged program

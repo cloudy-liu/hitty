@@ -11,9 +11,10 @@ that delivery. Reuse these records; do not open new issues or PRs for this work.
 - [x] **A — Runtime and Settings:** verified install/reuse, live compatibility,
   selected backend, progress/errors, localized controls and native UI evidence.
   Ready independently of B.
-- [x] **B — Identity and lifecycle:** actual backend diagnostics, persistent hc
+- [ ] **B — Identity and lifecycle:** actual backend diagnostics, persistent hc
   identity, safe recovery/fallback, disconnected close, history and display/input
-  parity. Ready independently of A.
+  parity. Ready independently of A. Reopened for the reviewed initial-attach
+  failure path: GUI Retry and pending close must retain the created identity.
 - [ ] **C — Collaboration:** hc send/wait, accepted-state publication, correlated
   complete answers, permission safety and resumable waits. Uses B's identity
   seam and integrates the existing #46/#48 code. Genuine provider acceptance
