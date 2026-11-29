@@ -18,7 +18,9 @@ that delivery. Reuse these records; do not open new issues or PRs for this work.
   complete answers, permission safety and resumable waits. Uses B's identity
   seam and integrates the existing #46/#48 code. Genuine provider acceptance
   remains part of D. Reopened after genuine Codex reports exposed the pinned
-  core's inability to guard a send from native `done` state.
+  core's inability to guard a send from native `done` state. Independent review
+  also found that asynchronous cancellation cannot guarantee session identity
+  at the core's final delivery gate.
 - [ ] **D — Acceptance and release:** public app/CLI parity, real-agent roundtrips,
   locked workspace/updater checks, independent code review, platform assets and
   release acceptance. Blocked by A, B and C.
@@ -174,6 +176,16 @@ human decisions.
   remains. Completing the accepted continuous-task workflow requires a reviewed
   runtime predicate that accepts `idle | done` at the final delivery gate.
   This finding does not reduce the two-successive-asks acceptance requirement.
+- Independent review on November 29 identified a second runtime contract gap:
+  a local replacement hook requests cancellation asynchronously, but hc can
+  release its human-draft gate before receiving that cancellation. Its final
+  predicate contains terminal status, not the Agent session or epoch. This is
+  a source-derived concurrent ordering, not a reproduced live-provider event.
+  The existing test holds the draft until cancellation and does not establish
+  the stronger guarantee. Acceptance requires a session-aware final predicate
+  or another proven ordering contract and an adversarial gate-release test.
+  A cancel notification or delayed idle publication cannot establish that the
+  original request was unsent; preserve its actual delivered/uncertain outcome.
 - Q1–Q6 in the maintainer discussion accepted this scope. The maintainer requested
   autonomous completion and verification in an independent worktree, with review
   on 2026-11-30. No further product interview is required.

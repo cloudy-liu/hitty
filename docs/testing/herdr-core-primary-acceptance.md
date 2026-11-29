@@ -64,6 +64,13 @@ stale/duplicate completion, intervening human input, permission rejection and
 resume, core error/clear outcomes, and cancellation during a draft-held send
 when the Agent conversation changes. See [the detailed record](herdr-agent-collaboration.md).
 
+That cancellation fixture keeps the draft held until the cancellation response.
+Independent review found an uncovered ordering: a replacement can be accepted
+locally, then the draft can release before hc receives the asynchronous cancel.
+The final hc send predicate checks status but has no Agent session/epoch. This
+is a source-derived contract gap, not a live reproduction. It remains a release
+blocker; the existing fixture does not prove arbitrary replacement ordering.
+
 This proves the actual hc transport and public Hitty CLI with deterministic
 Agent events. Genuine Claude/Codex provider conversations remain a separate
 acceptance gate. The final native build and existing localization regression
@@ -128,7 +135,10 @@ implied by the passing runtime checks:
   Claude provider returned HTTP 502 after delivery, so the retained request
   also does not establish a successful answer roundtrip. Neither outcome is
   counted as an acceptance pass.
-- Independent Standards/Spec review and any checks required by later fixes.
+- The [independent Standards/Spec review](herdr-primary-review.md) completed
+  at `e230b72`. Three deterministic implementation findings are being fixed;
+  their regressions and final-delta review remain pending. The session-cancel
+  ordering contract described above is still unresolved.
 - Final-source cross-platform runtime results and all 12 packaged program
   assets plus checksums. The earlier seam CI and packaging runs do not prove
   acceptance of this completed feature.
