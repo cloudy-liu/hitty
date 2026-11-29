@@ -2722,7 +2722,7 @@ impl DaemonPane {
         let timeout = Duration::from_millis(timeout_ms.min(1000));
         if !result.finished() && result.status != "sending" && !timeout.is_zero() {
             if let Some(hc) = self.hc_session() {
-                let waited = hc.call("terminal.wait", serde_json::json!({
+                let waited = hc.call_terminal("terminal.wait", serde_json::json!({
                     "caller": format!("hitty-request-{request_id}"), "timeout": timeout.as_secs_f64()
                 }), Duration::from_secs(3));
                 result = snapshot()?;
@@ -2731,8 +2731,14 @@ impl DaemonPane {
                         Ok(wait) if wait["reason"] == "exit" => result.status = "exited".into(),
                         Ok(wait) if wait["status"] == "blocked" => result.status = "waiting".into(),
                         Ok(wait) if wait["status"] == "error" => {
-                            result.status = "waiting".into();
-                            result.reason = Some("core_error".into());
+                            result.status = "core_error".into();
+                        }
+                        Ok(wait)
+                            if wait["ended"] == true
+                                && wait["reason"] == "status"
+                                && wait["status"].is_null() =>
+                        {
+                            result.status = "core_cleared".into();
                         }
                         Ok(_) => {}
                         Err(error) => {
@@ -2876,19 +2882,17 @@ impl DaemonPane {
         let before = observed_facts(&st);
         apply_socket_agent_event(&mut st, body, &self.gate)?;
         let after = observed_facts(&st);
-        let publication = self.hc_session().and_then(|_| {
+        let publication = self.hc_session().and_then(|hc| {
             crate::core::agent_hooks::hc_status_sequence(
                 st.agent,
                 st.agent_session.as_ref().map(|s| s.status),
                 event.kind,
             )
+            .map(|bytes| (hc, bytes))
         });
         drop(st);
-        if let Some(bytes) = publication {
-            let shell = self
-                .pty()
-                .and_then(|p| p.shell_pid)
-                .ok_or_else(|| "hc terminal has no live shell process".to_string())?;
+        if let Some((hc, bytes)) = publication {
+            let shell = hc.publication_pid().map_err(|e| e.to_string())?;
             crate::core::agent_hooks::publish_to_process_terminal(shell, &bytes)
                 .map_err(|e| format!("accepted hook could not publish hc status: {e}"))?;
         }

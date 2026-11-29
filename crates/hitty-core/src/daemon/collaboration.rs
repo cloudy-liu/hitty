@@ -47,6 +47,8 @@ impl RequestResult {
                 | "superseded"
                 | "exited"
                 | "rejected"
+                | "core_error"
+                | "core_cleared"
         )
     }
 }

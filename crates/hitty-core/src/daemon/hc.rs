@@ -1331,11 +1331,10 @@ impl Session {
         cancelled: &AtomicBool,
     ) -> crate::daemon::collaboration::Delivery {
         use crate::daemon::collaboration::Delivery;
-        if self.detached.load(Ordering::SeqCst) {
-            return Delivery::Rejected("hc pane is detached".into());
-        }
-        if let Err(error) = self.core.ensure_connected() {
-            return Delivery::Rejected(error.to_string());
+        match self.owned_terminal() {
+            Ok(terminal) if terminal.state == "live" && terminal.pid.is_some() => {}
+            Ok(_) => return Delivery::Rejected("hc terminal has no live program".into()),
+            Err(error) => return Delivery::Rejected(error.to_string()),
         }
         if cancelled.load(Ordering::SeqCst) {
             return Delivery::Cancelled;
@@ -1369,23 +1368,40 @@ impl Session {
     }
 
     /// Calls on this exact terminal never retry a possibly accepted operation.
-    pub(crate) fn call(
+    pub(crate) fn call_terminal(
         &self,
         method: &str,
         mut params: Value,
         timeout: Duration,
     ) -> anyhow::Result<Value> {
-        anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
-        self.core.ensure_connected()?;
-        if let Some((pane, owner)) = &self.identity {
-            let terminal = self.core.get(&self.address)?;
-            anyhow::ensure!(
-                super::hc_lifecycle::owns(&terminal, *pane, owner),
-                "hc terminal ownership changed"
-            );
-        }
+        self.owned_terminal()?;
         params["terminal"] = self.address.clone().into();
         self.core.call_timeout(method, params, timeout)
+    }
+
+    fn owned_terminal(&self) -> anyhow::Result<Terminal> {
+        anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
+        let (pane, owner) = self
+            .identity
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("hc terminal has no confirmed Hitty ownership"))?;
+        self.core.ensure_connected()?;
+        let terminal = self.core.get(&self.address)?;
+        anyhow::ensure!(
+            terminal.address == self.address && super::hc_lifecycle::owns(&terminal, *pane, owner),
+            "hc terminal ownership changed"
+        );
+        Ok(terminal)
+    }
+
+    /// Resolve the live process again before publishing to its real output.
+    /// A cached shell PID cannot authorize writing after terminal replacement.
+    pub(crate) fn publication_pid(&self) -> anyhow::Result<u32> {
+        let terminal = self.owned_terminal()?;
+        anyhow::ensure!(terminal.state == "live", "hc terminal is not live");
+        terminal
+            .pid
+            .ok_or_else(|| anyhow::anyhow!("hc terminal has no live program"))
     }
 
     pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
@@ -1951,6 +1967,60 @@ pub(crate) mod tests {
             "rows": 24,
             "labels": {"hitty.pane": "7", "hitty.owner": "abc"},
         })
+    }
+
+    #[test]
+    fn guarded_send_refuses_a_terminal_that_changed_ownership() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc("t7", "live");
+        original["labels"] = pane_labels(7, &owner_key(), None);
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(attach["method"], "terminal.attach");
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let request: Value = serde_json::from_slice(&payload).unwrap();
+            let mut changed = terminal_doc("t7", "live");
+            changed["labels"] = json!({"hitty.pane":"%7", "hitty.owner":"another-profile"});
+            write_json_reply(&mut fake_write, request["id"].as_u64().unwrap(), changed);
+            request["method"].clone()
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&original).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let delivered = session.send_guarded(
+            "never type into another profile".into(),
+            "ownership-request".into(),
+            &AtomicBool::new(false),
+        );
+        assert!(
+            matches!(delivered, crate::daemon::collaboration::Delivery::Rejected(ref reason) if reason.contains("ownership"))
+        );
+        assert_eq!(fake.join().unwrap(), "terminal.get");
     }
 
     #[test]

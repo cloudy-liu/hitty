@@ -241,6 +241,16 @@ fn run_agent_fixture() {
         if question == "SLOW_QUESTION" {
             std::thread::sleep(Duration::from_secs(1));
         }
+        if matches!(question, "CORE_ERROR" | "CORE_CLEAR") {
+            let state = if question == "CORE_ERROR" {
+                "error"
+            } else {
+                "clear"
+            };
+            print!("\x1b]7501;state={state}\x1b\\");
+            std::io::stdout().flush().expect("flush core state");
+            std::thread::sleep(Duration::from_secs(2));
+        }
         if question == "PERMISSION" {
             report(
                 serde_json::json!({"agent":"claude", "event":"permission-request", "session_id":"e2e-session", "message":"human approval required"}),
@@ -1078,6 +1088,30 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
     );
 
     if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+        for (question, expected) in [("CORE_ERROR", "core_error"), ("CORE_CLEAR", "core_cleared")] {
+            let output = from_caller(&["ask", "right", question, "--timeout", "10", "--json"]);
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(output.status.code(), Some(1), "{result}");
+            assert_eq!(result["status"], expected, "{result}");
+            assert_eq!(result["answered"], false);
+            assert_eq!(result["reply"], serde_json::Value::Null);
+            std::thread::sleep(Duration::from_secs(2));
+            let resumed = json_of(&[
+                "wait",
+                "right",
+                "--request",
+                result["request_id"].as_str().unwrap(),
+                "--timeout",
+                "10",
+                "--json",
+            ]);
+            assert!(
+                resumed["reply"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(&format!("ANSWER[{question}]"))
+            );
+        }
         // A person is editing a draft. The queued request belongs to the old
         // conversation, so replacing that conversation must cancel the send.
         let address = format!("%{agent}");

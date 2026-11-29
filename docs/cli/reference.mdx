@@ -221,6 +221,10 @@ This form returns the same request and exit-code contract as `ask`. It does not
 use `--until` or `--changed`. Unknown or expired IDs are errors; inspect the
 target before deciding whether a new task is needed.
 
+Core error and cleared status return `core_error` and `core_cleared` with exit
+`1`; they do not count as answers or human permission prompts. The request ID
+remains available to resume if a correlated complete answer arrives later.
+
 ### `hitty wait [%PANE] [--until STATE,…] [--changed] [--timeout SECS] [--interval MS]`
 
 Blocks until the pane reaches one of the named states.
