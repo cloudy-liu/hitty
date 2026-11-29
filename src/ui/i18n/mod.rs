@@ -1667,6 +1667,7 @@ mod tests {
             L10nKey::HostOpsError,
             L10nKey::SftpTransferProgress,
             // Product names.
+            L10nKey::SettingsRuntimeCore,
             L10nKey::SettingsMarkdownGithub,
             L10nKey::SettingsSidebarIconClawd,
             L10nKey::SettingsAgentClaudeCode,
