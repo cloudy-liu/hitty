@@ -70,6 +70,33 @@ acceptance gate. The final native build and existing localization regression
 (four tests) passed after exempting the unchanged `herdr-core` brand name
 from the translation test. No product name translation was introduced.
 
+## Locked workspace and online runtime checks
+
+The integrated Windows product source at `d08ed46` passed both required commands:
+
+```sh
+cargo check --locked --workspace --all-targets --features updater
+cargo test --locked --workspace --features updater
+```
+
+The test run completed 3,442 libtest cases, with 15 ignored fixtures, plus all
+14 custom CLI end-to-end cases. Opt-in live-hc tests that return early without
+their isolated runtime are not counted as live acceptance; the separately
+executed official-runtime harness above supplies that evidence.
+
+The first all-platform CI run of `8afa4a9` reached the online runtime check
+after passing workspace and updater tests on Windows and macOS ARM64, then
+received HTTP 403 from the release CDN. A local reproduction returned CDN
+error 1010 for Python's default user agent and HTTP 200 for an explicit Hitty
+identifier. The acceptance downloader now identifies itself as
+`hitty-runtime-acceptance/1`. An online Windows rerun, without `--archive`,
+verified the fixed archive hash, passed all 15 runtime/protocol/lifecycle/
+collaboration checks and stopped its private core successfully.
+
+All local build caches, temporary files and generated test artifacts are on
+the D drive. The relocated caches were verified before their old paths were
+replaced with junctions; the original contributor checkout was not modified.
+
 ## Remaining acceptance
 
 At this integration point, the following are still pending and are not
@@ -79,7 +106,7 @@ implied by the passing runtime checks:
   requests and shared Codex server routing.
 - Current Cmder wrapper parity through actual GUI keyboard/input paths,
   native IME composition and the online Settings install-and-enable flow.
-- Final locked workspace/updater checks and independent Standards/Spec review.
+- Independent Standards/Spec review and any checks required by later fixes.
 - Final-source cross-platform runtime results and all 12 packaged program
   assets plus checksums. The earlier seam CI and packaging runs do not prove
   acceptance of this completed feature.

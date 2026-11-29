@@ -85,7 +85,8 @@ def main():
     if args.archive:
         shutil.copyfile(args.archive, archive)
     else:
-        with urllib.request.urlopen(url, timeout=90) as source, archive.open("wb") as target:
+        request = urllib.request.Request(url, headers={"User-Agent": "hitty-runtime-acceptance/1"})
+        with urllib.request.urlopen(request, timeout=90) as source, archive.open("wb") as target:
             shutil.copyfileobj(source, target)
     actual = hashlib.sha256(archive.read_bytes()).hexdigest()
     if actual != digest:
