@@ -15,7 +15,7 @@
 //! existing hooks and screen-based agent detection.
 //! Reference revision and adaptation scope: docs/provenance/herdr-pane-engine.md.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::io::{self, BufRead as _, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -61,6 +61,7 @@ pub(crate) const CLOSE: u8 = 2;
 const RESIZE: u8 = 3;
 const FOCUS: u8 = 4;
 const FACTS: u8 = 5;
+const AUTOMATIC_INPUT: u8 = 6;
 
 /// Sanity cap on a single frame; real DATA frames stream in chunks far below
 /// this. A larger length means the stream is out of sync.
@@ -74,11 +75,6 @@ const ATTACH_CREDIT: u32 = 1 << 20;
 /// arrive before the `terminal.attach` reply is routed home.
 const EARLY_FRAME_CAP: usize = 256;
 const EARLY_BYTES_CAP: usize = 4 << 20;
-
-/// How long a pane keeps trying to come back after the connection dropped —
-/// `hc update` restarts the core while its terminals keep running, and the
-/// pane should outlive that.
-const REATTACH_WINDOW: Duration = Duration::from_secs(60);
 
 /// Label naming the hitty pane a terminal belongs to, and the label naming the
 /// profile that owns it. Together they are how a pane adopts the terminal it
@@ -157,6 +153,8 @@ pub(crate) struct Core {
     reconnect: Mutex<()>,
     pending: Mutex<HashMap<u64, Sender<Result<Value, String>>>>,
     channels: Mutex<HashMap<u32, Sink>>,
+    automatic_input: AtomicBool,
+    automatic_channels: Mutex<HashSet<u32>>,
     early: Mutex<HashMap<u32, VecDeque<(u8, Vec<u8>)>>>,
     /// Leftover bytes per events channel: DATA frame boundaries may fall
     /// anywhere inside an event line.
@@ -253,6 +251,8 @@ impl Core {
             reconnect: Mutex::new(()),
             pending: Mutex::new(HashMap::new()),
             channels: Mutex::new(HashMap::new()),
+            automatic_input: AtomicBool::new(false),
+            automatic_channels: Mutex::new(HashSet::new()),
             early: Mutex::new(HashMap::new()),
             event_lines: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
@@ -321,6 +321,12 @@ impl Core {
         if let Err(problem) = check_hello(&reply) {
             return fail(child, anyhow::anyhow!("incompatible herdr-core: {problem}"));
         }
+        self.automatic_input.store(
+            reply["result"]["features"]
+                .as_array()
+                .is_some_and(|features| features.iter().any(|f| f == "automatic_input")),
+            Ordering::SeqCst,
+        );
         *self.conn.lock().unwrap() = Some(Conn {
             child,
             writer: Box::new(writer),
@@ -418,12 +424,6 @@ impl Core {
         pane: u64,
         owner: &str,
     ) -> anyhow::Result<Option<Terminal>> {
-        if self.watching.load(Ordering::SeqCst) {
-            return Ok(self.owned_terminals().into_iter().find(|terminal| {
-                terminal.labels.get(LABEL_PANE) == Some(&format!("%{pane}"))
-                    && terminal.labels.get(LABEL_OWNER).map(String::as_str) == Some(owner)
-            }));
-        }
         let result = self.call(
             "terminal.list",
             json!({"labels": {LABEL_PANE: format!("%{pane}"), LABEL_OWNER: owner}}),
@@ -433,6 +433,7 @@ impl Core {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        let mut found = None;
         for terminal in terminals {
             if let Ok(terminal) = parse_terminal(&terminal) {
                 // Guard against a core that ignored the label filter: only the
@@ -441,11 +442,15 @@ impl Core {
                 if terminal.labels.get(LABEL_PANE).map(String::as_str) == Some(pane_label.as_str())
                     && terminal.labels.get(LABEL_OWNER).map(String::as_str) == Some(owner)
                 {
-                    return Ok(Some(terminal));
+                    anyhow::ensure!(
+                        found.is_none(),
+                        "multiple hc terminals claim pane %{pane}; refusing ambiguous recovery"
+                    );
+                    found = Some(terminal);
                 }
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
     pub(crate) fn kill(&self, address: &str) -> anyhow::Result<()> {
@@ -500,6 +505,13 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("terminal.attach replied without a channel"))?
             as u32;
         let terminal = parse_terminal(result.get("terminal").unwrap_or(&result))?;
+        if self.automatic_input.load(Ordering::SeqCst)
+            && result["automatic_input"].as_bool() == Some(true)
+        {
+            self.automatic_channels.lock().unwrap().insert(channel);
+        } else {
+            self.automatic_channels.lock().unwrap().remove(&channel);
+        }
         let rx = self.register_stream(channel);
         self.write_frame(channel, CREDIT, &ATTACH_CREDIT.to_le_bytes())?;
         Ok((channel, terminal, rx))
@@ -901,6 +913,7 @@ impl Core {
             }
         }
         self.early.lock().unwrap().clear();
+        self.automatic_channels.lock().unwrap().clear();
         self.event_lines.lock().unwrap().clear();
         self.changed.notify_all();
     }
@@ -1173,7 +1186,7 @@ fn reason_is_loss(reason: Option<&str>) -> bool {
 }
 
 /// A core error that means the terminal is not coming back.
-fn gone(err: &anyhow::Error) -> bool {
+pub(crate) fn gone(err: &anyhow::Error) -> bool {
     let text = format!("{err:#}");
     text.contains("not_found") || text.contains("finished")
 }
@@ -1234,9 +1247,11 @@ impl ChildExit {
 pub(crate) struct Session {
     core: Arc<Core>,
     address: String,
+    identity: Option<(u64, String)>,
     bound: Mutex<Option<(u64, u32)>>,
     available: Condvar,
     size: Mutex<WinSize>,
+    last_display: Mutex<Value>,
     exit: Arc<ChildExit>,
     detached: AtomicBool,
     preserved: AtomicBool,
@@ -1256,6 +1271,13 @@ impl Session {
     ) -> anyhow::Result<Value> {
         anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
         self.core.ensure_connected()?;
+        if let Some((pane, owner)) = &self.identity {
+            let terminal = self.core.get(&self.address)?;
+            anyhow::ensure!(
+                super::hc_lifecycle::owns(&terminal, *pane, owner),
+                "hc terminal ownership changed"
+            );
+        }
         params["terminal"] = self.address.clone().into();
         self.core.call_timeout(method, params, timeout)
     }
@@ -1301,9 +1323,17 @@ impl Session {
         let session = Arc::new(Self {
             core,
             address: terminal.address.clone(),
+            identity: terminal
+                .labels
+                .get(LABEL_PANE)
+                .and_then(|label| label.strip_prefix('%'))
+                .and_then(|pane| pane.parse::<u64>().ok())
+                .filter(|pane| super::hc_lifecycle::owns(terminal, *pane, &owner_key()))
+                .map(|pane| (pane, owner_key())),
             bound: Mutex::new(Some((epoch, channel))),
             available: Condvar::new(),
             size: Mutex::new(size),
+            last_display: Mutex::new(display(size)),
             exit: Arc::new(ChildExit::new()),
             detached: AtomicBool::new(false),
             preserved: AtomicBool::new(false),
@@ -1318,6 +1348,10 @@ impl Session {
             },
         ))
     }
+    pub(crate) fn automatic_input(&self, bytes: &[u8]) -> anyhow::Result<()> {
+        self.send(AUTOMATIC_INPUT, bytes)
+    }
+
     fn send(&self, kind: u8, bytes: &[u8]) -> anyhow::Result<()> {
         let bound = self.bound.lock().unwrap();
         let (bound, _) = self
@@ -1329,7 +1363,37 @@ impl Session {
         anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
         let (epoch, channel) =
             (*bound).ok_or_else(|| anyhow::anyhow!("hc pane is reconnecting"))?;
+        let kind = if kind == AUTOMATIC_INPUT
+            && !self
+                .core
+                .automatic_channels
+                .lock()
+                .unwrap()
+                .contains(&channel)
+        {
+            DATA
+        } else {
+            kind
+        };
         self.core.write_bound(epoch, channel, kind, bytes)
+    }
+
+    pub(crate) fn refresh_display(&self) {
+        let next = display(*self.size.lock().unwrap());
+        let mut previous = self.last_display.lock().unwrap();
+        if *previous == next {
+            return;
+        }
+        let Some((epoch, channel)) = *self.bound.lock().unwrap() else {
+            return;
+        };
+        if self
+            .core
+            .write_bound(epoch, channel, FACTS, next.to_string().as_bytes())
+            .is_ok()
+        {
+            *previous = next;
+        }
     }
     pub(crate) fn preserve(&self) {
         self.preserved.store(true, Ordering::SeqCst);
@@ -1349,11 +1413,29 @@ impl Session {
         if self.detached.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let result = self
-            .core
-            .ensure_connected()
-            .and_then(|_| self.core.kill(&self.address))
-            .and_then(|_| self.core.remove(&self.address));
+        let result = if let Some((pane, owner)) = &self.identity {
+            super::hc_lifecycle::close(*pane).and_then(|_| {
+                self.core.ensure_connected()?;
+                super::hc_lifecycle::cleanup(
+                    &self.core,
+                    &super::hc_lifecycle::Identity {
+                        pane: *pane,
+                        owner: owner.clone(),
+                        terminal: Some(self.address.clone()),
+                        closed: true,
+                        cleaned: false,
+                    },
+                )
+            })
+        } else {
+            Err(anyhow::anyhow!(
+                "hc terminal has no confirmed Hitty ownership"
+            ))
+        };
+        // A disconnected shell still owns its history and integration files.
+        if result.is_err() {
+            self.preserved.store(true, Ordering::SeqCst);
+        }
         self.detach();
         self.exit.set(1);
         result.map_err(|e| io::Error::other(e.to_string()))
@@ -1399,6 +1481,7 @@ impl MasterPty for HcMaster {
         };
         *self.0.size.lock().unwrap() = size;
         self.0.send(FACTS, display(size).to_string().as_bytes())?;
+        *self.0.last_display.lock().unwrap() = display(size);
         let mut bytes = size.cols.to_le_bytes().to_vec();
         bytes.extend(size.rows.to_le_bytes());
         self.0.send(RESIZE, &bytes)
@@ -1451,6 +1534,7 @@ impl HcReader {
             session: Arc::new(Session {
                 core,
                 address,
+                identity: None,
                 bound: Mutex::new(Some((epoch, channel))),
                 available: Condvar::new(),
                 size: Mutex::new(WinSize {
@@ -1459,6 +1543,7 @@ impl HcReader {
                     cell_w: 8,
                     cell_h: 16,
                 }),
+                last_display: Mutex::new(Value::Null),
                 exit,
                 detached: AtomicBool::new(false),
                 preserved: AtomicBool::new(false),
@@ -1473,8 +1558,7 @@ impl HcReader {
         if let Some((epoch, channel)) = session.bound.lock().unwrap().take() {
             session.core.detach(channel, epoch);
         }
-        let deadline = Instant::now() + REATTACH_WINDOW;
-        while !session.detached.load(Ordering::SeqCst) && Instant::now() < deadline {
+        while !session.detached.load(Ordering::SeqCst) {
             if session.core.ensure_connected().is_ok() {
                 let terminal = if session.core.watching.load(Ordering::SeqCst) {
                     session
@@ -1489,7 +1573,16 @@ impl HcReader {
                         session.exit.set(t.exit_code.unwrap_or(1) as u32);
                         return false;
                     }
-                    Ok(t) if t.state == "live" && t.pid.is_some() => {
+                    Ok(t) if t.state == "live" => {
+                        if session.identity.as_ref().is_some_and(|(pane, owner)| {
+                            !super::hc_lifecycle::owns(&t, *pane, owner)
+                        }) {
+                            log::warn!(
+                                "hc terminal {} changed ownership; refusing reattach",
+                                session.address
+                            );
+                            return false;
+                        }
                         let size = *session.size.lock().unwrap();
                         let epoch = session.core.epoch.load(Ordering::SeqCst);
                         match session.core.attach_display(
@@ -1595,8 +1688,13 @@ impl Write for HcWriter {
         if buf == b"\x1b[I" || buf == b"\x1b[O" {
             self.0.focus(buf == b"\x1b[I");
         } else if !buf.is_empty() {
+            let kind = if super::pane::only_terminal_replies(buf) {
+                AUTOMATIC_INPUT
+            } else {
+                DATA
+            };
             self.0
-                .send(DATA, buf)
+                .send(kind, buf)
                 .map_err(|e| io::Error::other(e.to_string()))?;
         }
         Ok(buf.len())
@@ -2177,8 +2275,12 @@ pub(crate) mod tests {
     /// the terminal it started itself.
     #[test]
     fn real_core_roundtrip_when_installed() {
-        if locate().is_err() {
-            eprintln!("herdr-core not installed; skipping the real-core roundtrip");
+        if std::env::var_os("HITTY_TEST_ISOLATED_HC_BIN")
+            .is_none_or(|binary| Some(binary) != std::env::var_os("HITTY_HC_BIN"))
+        {
+            eprintln!(
+                "real hc acceptance not run: set HITTY_TEST_ISOLATED_HC_BIN and HITTY_HC_BIN to the same session-isolating wrapper"
+            );
             return;
         }
         let core = Core::connect().expect("connect to the real core");
