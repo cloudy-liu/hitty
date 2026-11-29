@@ -102,8 +102,12 @@ replaced with junctions; the original contributor checkout was not modified.
 At this integration point, the following are still pending and are not
 implied by the passing runtime checks:
 
-- Genuine Claude/Codex provider conversations, including interrupted/blocked
-  requests and shared Codex server routing.
+- Genuine Claude/Codex complete-answer conversations and shared Codex server
+  routing. The live Codex `done` state is refused by hc 0.1.21's exact-idle
+  predicate; two successive autonomous asks have not passed. The configured
+  Claude provider returned HTTP 502 after delivery, so the retained request
+  also does not establish a successful answer roundtrip. Neither outcome is
+  counted as an acceptance pass.
 - Current Cmder wrapper parity through actual GUI keyboard/input paths,
   native IME composition and the online Settings install-and-enable flow.
 - Independent Standards/Spec review and any checks required by later fixes.
