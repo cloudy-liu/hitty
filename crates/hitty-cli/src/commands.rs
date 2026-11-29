@@ -783,6 +783,7 @@ fn pane_ls(explicit: Option<&str>, all: bool, backend: &mut dyn Backend) -> Resu
                     "tab": tab.id.to_string(),
                     "cwd": record.and_then(|r| r.cwd.clone()),
                     "live": record.map(|r| r.live),
+                    "runtime": record.map(|r| &r.runtime),
                 }));
             }
         }
@@ -819,6 +820,7 @@ fn pane_ls_all(backend: &mut dyn Backend) -> Result<Outcome> {
                 "title": info.title,
                 "cwd": info.cwd,
                 "live": info.alive,
+                "runtime": info.runtime,
             })
         })
         .collect();
@@ -1611,6 +1613,42 @@ mod tests {
             alive: true,
             owner: owner.map(str::to_string),
             runtime: Default::default(),
+        }
+    }
+
+    #[test]
+    fn pane_list_json_reports_actual_runtime_in_both_scopes() {
+        let mut backend = mock();
+        let runtime = hitty_core::daemon::protocol::PaneRuntime {
+            engine: "herdr-core".into(),
+            terminal: Some("t9".into()),
+            owner: Some("profile-owner".into()),
+            connection: Some("connected".into()),
+            fallback_reason: None,
+        };
+        backend.machine.panes[0].runtime = runtime.clone();
+        let mut info = pane_info(1, None);
+        info.runtime = runtime;
+        backend.registry = vec![info];
+        for args in [
+            vec!["hitty", "pane", "ls", "--json"],
+            vec!["hitty", "pane", "ls", "--all", "--json"],
+        ] {
+            let report = json_of(run_cli(&args, &Context::default(), &mut backend));
+            let pane = report["panes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|pane| pane["pane"] == 1)
+                .unwrap();
+            assert_eq!(
+                pane["runtime"],
+                json!({
+                    "engine": "herdr-core", "terminal": "t9",
+                    "owner": "profile-owner", "connection": "connected",
+                }),
+                "actual identity must survive JSON output: {args:?}"
+            );
         }
     }
 
