@@ -121,6 +121,7 @@ pub mod feature {
     pub const HOST_TRASH: &str = "host-trash";
     pub const MACHINE_TREE: &str = "machine-tree";
     pub const PANE_ACTIVITY: &str = "pane-activity";
+    pub const AGENT_COLLABORATION: &str = "agent-collaboration-v1";
     pub const STDIO_BRIDGE: &str = "stdio-bridge";
 }
 
@@ -317,6 +318,17 @@ pub enum ControlRequest {
         activity: crate::core::machine::AgentActivity,
     },
     AgentStates,
+    AgentSend {
+        pane: u64,
+        request_id: String,
+        session_id: String,
+        text: String,
+    },
+    AgentWait {
+        pane: u64,
+        request_id: String,
+        timeout_ms: u64,
+    },
     Routes,
     Status,
 }
@@ -407,6 +419,7 @@ impl ControlRequest {
             | PaneSetRatio { .. }
             | PaneMove { .. }
             | PaneReplace { .. } => Duration::from_secs(10),
+            AgentSend { .. } | AgentWait { .. } => Duration::from_secs(10),
             RecordPaneActivity { .. } | AgentStates | Routes | Status => Duration::from_secs(5),
         }
     }

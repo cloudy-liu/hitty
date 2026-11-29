@@ -1026,6 +1026,9 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
     type Cursor = Option<(AgentStatus, u64)>;
 
     let pane = crate::target::pane_or_context(args.target.as_deref(), ctx, backend)?;
+    if let Some(request) = &args.request {
+        return crate::ask::wait_request(pane, request, args.timeout, args.interval, backend);
+    }
     // `checked_add` rather than `+`: an absurd `--timeout` must not panic.
     let deadline = args
         .timeout
@@ -1037,12 +1040,39 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
     // This is `--changed`'s edge for `free` — see the flag's own comment.
     let mut seen_busy = false;
     let mut polls: u32 = 0;
+    let mut screen = None;
     loop {
         let entry = agent_states(backend)?
             .into_iter()
             .find(|s| s.pane_id == pane);
-        let mut current = match &entry {
-            Some(e) => match e.state.status {
+        let machine = if entry.is_none() {
+            Some(fetch_machine(backend)?)
+        } else {
+            None
+        };
+        let record = machine
+            .as_ref()
+            .and_then(|m| m.panes.iter().find(|p| p.id == pane && p.live));
+        let agent = entry
+            .as_ref()
+            .and_then(|e| e.agent)
+            .or_else(|| record.and_then(|p| p.agent.as_ref().map(|a| a.agent)));
+        if screen.as_ref().map(|(previous, _)| *previous) != agent {
+            screen =
+                agent.map(|agent| (agent, crate::status::ScreenReader::new(pane, Some(agent))));
+        }
+        let standing = match &mut screen {
+            Some((_, reader)) => reader.status(
+                backend,
+                record
+                    .and_then(|p| p.osc_title.as_deref())
+                    .unwrap_or_default(),
+                entry.as_ref().map(|e| &e.state),
+            ),
+            None => entry.as_ref().map(|e| e.state.status),
+        };
+        let mut current = match standing {
+            Some(status) => match status {
                 AgentStatus::Idle => WaitState::Idle,
                 AgentStatus::Working => WaitState::Working,
                 AgentStatus::Waiting => WaitState::Waiting,
@@ -1054,13 +1084,14 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
             // did) made `--until idle` answer "finished" about a pane that was
             // midway through a build. The machine tree is only fetched on this
             // branch — while an agent is reporting, its state alone answers.
-            None if pane_is_live(backend, pane)? => WaitState::NoAgent,
+            None if record.is_some() => WaitState::NoAgent,
             None => WaitState::Exit,
         };
 
         // Status is a level, not an edge (see `--changed` in cli.rs): the
         // position we arrived at is last turn's answer until the agent moves.
-        let cursor: Cursor = entry.as_ref().map(|e| (e.state.status, e.state.activity));
+        let cursor: Cursor =
+            standing.map(|status| (status, entry.as_ref().map_or(0, |e| e.state.activity)));
         let baseline = *baseline.get_or_insert(cursor);
         let mut changed = cursor != baseline;
 

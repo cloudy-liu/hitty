@@ -70,6 +70,12 @@ The skill tells the agent to resolve `right` / `left` / `claude` itself, relay
 the answer, and hand a permission prompt on the other side back to you rather
 than answering it. [Orchestration →](/agents/orchestration#asking-an-agent-that-is-already-there)
 
+Keep the `request_id` returned by `ask --json`. After a timeout or after the
+human handles a permission prompt, use `hitty wait %PANE --request REQUEST_ID
+--json` to continue. Never repeat `ask` because delivery or completion is
+uncertain. Only `answered: true` with `reply_source: "agent"` is a complete
+answer; missing text and screen captures must be described as such.
+
 ### The safety rules
 
 <Warning>

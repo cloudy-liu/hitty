@@ -20,6 +20,34 @@ const SETTLE_WITHIN: Duration = Duration::from_secs(60);
 const CLOSE_WITHIN: Duration = Duration::from_secs(5);
 
 fn main() {
+    if matches!(
+        std::env::args().nth(1).as_deref(),
+        Some("--version" | "connect")
+    ) {
+        if let Some(binary) = std::env::var_os("HITTY_CLI_E2E_HC") {
+            let profile = std::env::var_os("HITTY_DATA_DIR").expect("isolated core profile");
+            let session = format!(
+                "hitty-c-e2e-{:x}",
+                hitty_core::host::fnv1a64(profile.to_string_lossy().as_bytes())
+            );
+            let status = Command::new(binary)
+                .args(std::env::args().skip(1))
+                .env("HC_SESSION", session)
+                .env_remove("HC_SOCKET")
+                .env_remove("HC_TERMINAL_ID")
+                .env("XDG_CONFIG_HOME", PathBuf::from(&profile).join("hc-config"))
+                .env("XDG_STATE_HOME", PathBuf::from(&profile).join("hc-state"))
+                .status()
+                .expect("isolated hc shim");
+            std::process::exit(status.code().unwrap_or(1));
+        }
+    }
+    if std::env::args().nth(1).as_deref() == Some("agent-state-output") {
+        let ok = std::env::args()
+            .nth(2)
+            .is_some_and(|p| hitty_core::core::agent_hooks::run_state_output(&p));
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     if std::env::args().any(|arg| arg == PASTE_AWARE_FIXTURE_ARG) {
         run_paste_aware_fixture();
         return;
@@ -91,6 +119,9 @@ fn main() {
 
     let mut failed = 0;
     for (name, test) in tests {
+        if std::env::var("HITTY_TEST_FILTER").is_ok_and(|filter| !name.contains(&filter)) {
+            continue;
+        }
         let daemon = Daemon::start();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&daemon)));
         drop(daemon);
@@ -162,7 +193,7 @@ fn run_agent_fixture() {
     report(serde_json::json!({
         "v": 1, "agent": "claude", "event": "session-start", "session_id": "e2e-session",
     }));
-    println!("HITTY_AGENT_READY");
+    println!("\x1b[?2004hHITTY_AGENT_READY");
     std::io::stdout().flush().expect("flush fixture readiness");
 
     let mut input = Vec::new();
@@ -175,6 +206,16 @@ fn run_agent_fixture() {
             return;
         }
         input.extend_from_slice(&chunk[..read]);
+        if input
+            .windows(b"HITTY_REPLACE_SESSION".len())
+            .any(|s| s == b"HITTY_REPLACE_SESSION")
+        {
+            report(serde_json::json!({
+                "v": 1, "agent": "claude", "event": "session-start", "session_id": "e2e-replacement",
+            }));
+            input.clear();
+            continue;
+        }
         // Submitted means what it means to an agent's editor: a complete paste
         // and then an Enter of its own. A newline inside the paste is text.
         const PASTE_END: &[u8] = b"\x1b[201~";
@@ -195,18 +236,57 @@ fn run_agent_fixture() {
 
         report(serde_json::json!({
             "v": 1, "agent": "claude", "event": "prompt-submit", "session_id": "e2e-session",
+            "prompt": prompt,
         }));
+        if question == "SLOW_QUESTION" {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        if question == "PERMISSION" {
+            report(
+                serde_json::json!({"agent":"claude", "event":"permission-request", "session_id":"e2e-session", "message":"human approval required"}),
+            );
+            std::thread::sleep(Duration::from_secs(2));
+            report(
+                serde_json::json!({"agent":"claude", "event":"tool-complete", "session_id":"e2e-session"}),
+            );
+        }
+        if question == "HUMAN_INTERVENTION" {
+            report(
+                serde_json::json!({"agent":"claude", "event":"prompt-submit", "session_id":"e2e-session", "prompt":"intervening human question"}),
+            );
+            report(
+                serde_json::json!({"agent":"claude", "event":"stop", "session_id":"e2e-session", "prompt":"intervening human question", "reply":"HUMAN_ONLY_ANSWER"}),
+            );
+            continue;
+        }
+        if question == "STALE_STOP" {
+            report(
+                serde_json::json!({"agent":"claude", "event":"stop", "session_id":"e2e-session", "prompt":"[hitty ask request=00000000-0000-4000-8000-000000000001]", "reply":"STALE_ANSWER"}),
+            );
+        }
         // Repaint, as a TUI does: what is on screen is not the answer.
         println!("thinking about it…");
         std::io::stdout().flush().expect("flush fixture output");
-        report(serde_json::json!({
+        let mut stop = serde_json::json!({
             "v": 1, "agent": "claude", "event": "stop", "session_id": "e2e-session",
+            "prompt": prompt,
             "reply": format!(
                 "ANSWER[{question}] peer={from_a_peer} lines={} {}",
                 prompt.lines().count(),
                 "x".repeat(AGENT_ANSWER_PADDING),
             ),
-        }));
+        });
+        if question == "NO_REPLY" {
+            stop.as_object_mut().unwrap().remove("reply");
+        }
+        if question == "OVERSIZED_REPLY" {
+            stop["reply"] = "x".repeat(1_048_577).into();
+        }
+        report(stop.clone());
+        if question == "DUPLICATE_STOP" {
+            stop["reply"] = "DUPLICATE_ANSWER".into();
+            report(stop);
+        }
     }
 }
 
@@ -292,10 +372,20 @@ impl Daemon {
     fn start() -> Daemon {
         let dir = tempfile::TempDir::new().expect("a temp dir for the isolated server");
         let own = std::env::current_exe().expect("own test binary path");
-        let child = Command::new(own)
+        let mut command = Command::new(&own);
+        if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+            std::fs::write(
+                dir.path().join("config.json"),
+                r#"{"pane_engine":"herdr-core"}"#,
+            )
+            .unwrap();
+            command.env("HITTY_HC_BIN", &own);
+        }
+        let child = command
             .env(DAEMON_ENV, "1")
             .env("HITTY_CONFIG_DIR", dir.path())
             .env("HITTY_DATA_DIR", dir.path())
+            .env_remove("HITTY_PANE_ENGINE")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -388,6 +478,14 @@ impl Daemon {
 
 impl Drop for Daemon {
     fn drop(&mut self) {
+        if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+            // Shut down only this fixture's core session, never the shared one.
+            if let Ok(panes) = PaneClient::at(self.pane_endpoint()).list() {
+                for pane in panes {
+                    let _ = PaneClient::at(self.pane_endpoint()).kill(pane.pane_id);
+                }
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -769,6 +867,15 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
         .expect("bound fixture output reads");
     collect_pane_output_until(&mut pane, b"HITTY_AGENT_READY");
     let agent = pane.pane_id();
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+        let actual = PaneClient::at(daemon.pane_endpoint()).list().unwrap();
+        let actual = actual.iter().find(|p| p.pane_id == agent).unwrap();
+        assert_eq!(
+            actual.runtime.engine, "herdr-core",
+            "native fallback cannot pass hc acceptance"
+        );
+        assert!(actual.runtime.terminal.is_some());
+    }
 
     // File it to the right of the caller, the way `hitty split --h` would.
     let hello = ControlHello::host_rpc("e2e-layout", "e2e-layout");
@@ -831,6 +938,10 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
     ]);
     assert_eq!(answer["pane"].as_u64(), Some(agent), "{answer}");
     assert_eq!(answer["answered"], true, "{answer}");
+    assert_eq!(
+        answer["delivery"], "delivered",
+        "the request retains its delivery outcome"
+    );
     assert_eq!(answer["reply_source"], "agent", "{answer}");
     assert_eq!(answer["session_id"], "e2e-session", "{answer}");
     let reply = answer["reply"].as_str().expect("the answer is text");
@@ -865,6 +976,20 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
     );
 
     // The answer is also where `wait` leaves it, and stays out of the survey.
+    let request = answer["request_id"]
+        .as_str()
+        .expect("ask retains its request identity");
+    let resumed = json_of(&[
+        "wait",
+        "right",
+        "--request",
+        request,
+        "--timeout",
+        "5",
+        "--json",
+    ]);
+    assert_eq!(resumed["reply"].as_str(), Some(reply), "{resumed}");
+    assert_eq!(resumed["request_id"], request, "resume does not send again");
     let waited = json_of(&["wait", "right", "--until", "done", "--json"]);
     assert_eq!(waited["reply"].as_str(), Some(reply), "{waited}");
     let agents = json_of(&["agents", "--json"]);
@@ -876,6 +1001,121 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
     let text = screen["text"].as_str().expect("capture prints text");
     assert!(text.contains("thinking about it"), "{text}");
     assert!(!text.contains("ANSWER["), "{text}");
+
+    let timeout = from_caller(&["ask", "right", "SLOW_QUESTION", "--timeout", "0", "--json"]);
+    assert_eq!(timeout.status.code(), Some(124));
+    let pending: serde_json::Value = serde_json::from_slice(&timeout.stdout).unwrap();
+    let resumed = json_of(&[
+        "wait",
+        "right",
+        "--request",
+        pending["request_id"].as_str().unwrap(),
+        "--timeout",
+        "10",
+        "--json",
+    ]);
+    assert!(
+        resumed["reply"]
+            .as_str()
+            .unwrap()
+            .starts_with("ANSWER[SLOW_QUESTION]")
+    );
+    for (question, reason) in [
+        ("NO_REPLY", "missing_reply"),
+        ("OVERSIZED_REPLY", "oversized_reply"),
+    ] {
+        let output = from_caller(&["ask", "right", question, "--timeout", "10", "--json"]);
+        assert_eq!(output.status.code(), Some(1));
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["answered"], false);
+        assert_eq!(result["reason"], reason);
+        assert_eq!(result["reply"], serde_json::Value::Null);
+    }
+
+    for question in ["STALE_STOP", "DUPLICATE_STOP"] {
+        let reply = json_of(&["ask", "right", question, "--timeout", "10", "--json"]);
+        assert!(
+            reply["reply"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("ANSWER[{question}]"))
+        );
+    }
+    let output = from_caller(&[
+        "ask",
+        "right",
+        "HUMAN_INTERVENTION",
+        "--timeout",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let superseded: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(superseded["status"], "superseded");
+    assert_eq!(superseded["reply"], serde_json::Value::Null);
+
+    let output = from_caller(&["ask", "right", "PERMISSION", "--timeout", "10", "--json"]);
+    assert_eq!(output.status.code(), Some(3));
+    let blocked: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let rejected = from_caller(&["ask", "right", "MUST_NOT_APPROVE", "--no-wait"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("waiting on its user"));
+    std::thread::sleep(Duration::from_secs(2));
+    let resumed = json_of(&[
+        "wait",
+        "right",
+        "--request",
+        blocked["request_id"].as_str().unwrap(),
+        "--timeout",
+        "10",
+        "--json",
+    ]);
+    assert!(
+        resumed["reply"]
+            .as_str()
+            .unwrap()
+            .starts_with("ANSWER[PERMISSION]")
+    );
+
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+        // A person is editing a draft. The queued request belongs to the old
+        // conversation, so replacing that conversation must cancel the send.
+        let address = format!("%{agent}");
+        daemon.run_ok(&["send", &address, "unfinished human draft"]);
+        let queued = json_of(&[
+            "ask",
+            "right",
+            "MUST_NOT_REACH_REPLACEMENT",
+            "--no-wait",
+            "--json",
+        ]);
+        std::thread::sleep(Duration::from_millis(100));
+        daemon.run_ok(&["send", &address, "HITTY_REPLACE_SESSION"]);
+        let request = queued["request_id"].as_str().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let output = from_caller(&[
+                "wait",
+                &address,
+                "--request",
+                request,
+                "--timeout",
+                "0",
+                "--json",
+            ]);
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            if result["delivery"] == "cancelled" {
+                assert_eq!(result["status"], "replaced");
+                assert_eq!(result["prompt_accepted"], false);
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "replacement must retain the original send cancellation: {result}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 
     let nobody = from_caller(&["ask", "left", "anyone?"]);
     assert_eq!(nobody.status.code(), Some(1));

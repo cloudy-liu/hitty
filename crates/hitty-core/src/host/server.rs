@@ -38,6 +38,32 @@ pub trait PaneDirectory: Send + Sync {
         None
     }
     fn remember_screen_activity(&self, _pane: u64, _activity: machine::AgentActivity) {}
+    fn supports_collaboration(&self) -> bool {
+        false
+    }
+    fn agent_send(
+        &self,
+        _pane: u64,
+        _request: String,
+        _session: String,
+        _text: String,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent collaboration unavailable",
+        ))
+    }
+    fn agent_wait(
+        &self,
+        _pane: u64,
+        _request: &str,
+        _timeout_ms: u64,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent collaboration unavailable",
+        ))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -382,6 +408,13 @@ fn handshake<R: Read>(
     if services.machine.is_some() {
         features.push(feature::MACHINE_TREE.to_string());
         features.push(feature::PANE_ACTIVITY.to_string());
+    }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_collaboration())
+    {
+        features.push(feature::AGENT_COLLABORATION.into());
     }
     // The pane daemon's features ride along, same as `protocol_version` above:
     // a pane connection answers exactly one message, so a client that wanted
@@ -881,6 +914,45 @@ fn run_request(
             (ReplyOk::Unit, Vec::new())
         }
 
+        ControlRequest::AgentSend {
+            pane,
+            request_id,
+            session_id,
+            text,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_send(pane, request_id, session_id, text)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentWait {
+            pane,
+            request_id,
+            timeout_ms,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_wait(pane, &request_id, timeout_ms)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
         ControlRequest::AgentStates => (
             ReplyOk::AgentStates(
                 conn.panes

@@ -184,28 +184,42 @@ calling pane (`left`, `right`, `up`, `down`), or an agent's name (`claude`,
 same workspace, then the machine — and is an error listing the candidates when
 two are equally near. Directions use the rule the window moves focus by.
 
-- Nothing is sent to an agent that is `working`, or `waiting` on its own user.
-  Both are judged as the window judges them — hooks and screen together — so
-  agents without hooks (Cursor, Antigravity, Amp, Hermes) can be asked, and a
-  prompt the hooks do not announce (Codex approvals) still stops the send or
-  ends the wait with exit `3`.
-- The message is pasted whole (newlines included), prefixed with one line
-  saying which pane asked, then submitted.
-- The answer is the agent's own final text where its hook reports one (Claude
-  Code and Codex: `"reply_source": "agent"`), otherwise the last 40 lines of
-  its screen (`"reply_source": "screen"`).
-- `--timeout` defaults to 600 seconds. `--no-wait` returns once delivered.
+- Busy, blocked, unknown, or uncorrelated agent conversations are refused.
+  Hooks provide session identity; screen status adds permission safeguards.
+- The message carries a stable request ID and the asking pane. Herdr-core
+  panes use guarded `terminal.send` and retain hc's protection for human drafts.
+- Only complete text matched to the request, conversation and accepted turn
+  counts as an answer (`"reply_source": "agent"`). Missing, oversized, or
+  uncorrelated replies fail explicitly. A screen excerpt never counts as one.
+- `--timeout` defaults to 600 seconds. `--no-wait` returns a request record;
+  delivery can still be pending. Keep its `request_id` and `resume` command.
+- Session replacement or a permission prompt cancels a send still queued
+  behind a draft. `delivery: "cancelled"` requires the original send's confirmed
+  cancellation. Typing that already began may finish; an uncertain result
+  never triggers an automatic resend.
 
 | Exit | Meaning |
 |---|---|
-| `0` | answered (or delivered, with `--no-wait`) |
+| `0` | answered (or request registered, with `--no-wait`) |
 | `3` | the agent stopped to ask its user something; nothing was answered for them |
-| `124` | still working at the timeout; the message was delivered |
-| `1` | refused before sending, or the agent or pane ended |
+| `124` | request still pending at timeout; delivery may still be queued |
+| `1` | refused, unavailable reply, superseded conversation, or ended pane |
 
-JSON: `{"pane","agent","sent","status","session_id","answered","reply","reply_source"}`;
-`reply` and `reply_source` only when answered, `"timed_out": true` on 124,
-`"message"` on 3.
+JSON includes `pane`, `agent`, `request_id`, `session_id`, `terminal`, `status`,
+`delivery`, `prompt_accepted`, `turn_id`, `answered`, `reply`, and `resume`.
+`delivery` is `pending`, `delivered`, `cancelled`, `rejected`, or `uncertain`.
+`reply_source` is `agent` only when answered; `timed_out: true` accompanies 124.
+The daemon retains at most 16 requests per pane until that daemon ends.
+
+Continue the same request without sending it again:
+
+```bash
+hitty wait %42 --request REQUEST_ID --timeout 600 --json
+```
+
+This form returns the same request and exit-code contract as `ask`. It does not
+use `--until` or `--changed`. Unknown or expired IDs are errors; inspect the
+target before deciding whether a new task is needed.
 
 ### `hitty wait [%PANE] [--until STATE,…] [--changed] [--timeout SECS] [--interval MS]`
 
