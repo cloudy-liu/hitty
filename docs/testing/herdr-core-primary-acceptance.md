@@ -104,6 +104,67 @@ All local build caches, temporary files and generated test artifacts are on
 the D drive. The relocated caches were verified before their old paths were
 replaced with junctions; the original contributor checkout was not modified.
 
+## Review corrections and repeated Windows acceptance
+
+The four deterministic review findings were corrected at `05a9cc9`: ordinary
+CLI wait retains the live title, stale human completion cannot finish a newer
+request, an acknowledged initial-attach failure retains the created identity,
+and screen-only permission detection cancels the matching pending send while
+preserving its actual delivery outcome. See the
+[red/green regression record](herdr-primary-review-fixes.md).
+
+Both locked workspace commands above passed on that source: 3,447 libtest
+passes, 15 ignored fixtures, and 14 executed native CLI end-to-end cases.
+The two new screen-only cases require an isolated hc and are not counted as
+live checks from the ordinary workspace invocation. The Windows herdr-engine
+suite completed with 22 passes and one explicitly ignored Cmder fixture.
+
+The complete official hc harness passed again at `3b93442`, whose product
+implementation is unchanged from `05a9cc9`:
+
+| Check | Executed result |
+| --- | --- |
+| Official distribution | 8 passed |
+| Real protocol | 1 passed |
+| Windows lifecycle and peer messages | 5 passed |
+| Controlled correlated collaboration | 1 passed |
+| Screen-only queued and completed-delivery permission cases | 2 passed |
+| Private core shutdown | Exit 0 |
+
+Two harness defects were reproduced before correction. Disabling hc notes
+removed sender metadata required by the existing peer fixture; the harness
+now retains the runtime default. The new completed-delivery fixture's five
+second precondition was shorter than hc's unchanged startup/paste/working
+observation sequence; it now uses the existing bounded settle deadline.
+Neither correction adds input, weakens delivery assertions or changes hc.
+Logs and source identities are in `review-final-runtime-complete` under the
+D-drive build evidence root; the linked regression record retains the results.
+
+The independent review of `05a9cc9` confirms those four source corrections.
+It found another lifecycle gap: a lost or delayed GUI Spawn reply can omit
+the recovery identity and permit duplicate creation on Retry. That finding
+is being corrected separately; this successful run does not close B or D.
+
+## Platform and packaged candidate checkpoints
+
+Release workflow `46268714560` completed successfully on `d9c4169`. All twelve
+program assets and `checksums.txt` were downloaded to a fresh D-drive directory
+and passed the repository's release-asset verifier for version 0.5.5.
+Five downloaded package receipts passed input/output, GUI restart recovery and
+CLI wait: Windows installed and portable, Linux x86_64, macOS ARM64 and Intel.
+Every package receipt reports the native engine. These results verify that
+packaged checkpoint; they do not establish hc acceptance or the later fixes.
+
+CI `46268714589` on the same older source passed workspace and updater tests
+on Linux and macOS ARM64 before the Unix controlled collaboration fixture
+exited before attach. An isolated WSL reproduction identified an early
+fixture hook arriving before its pane was registered; the correction and
+final-source cross-platform run remain pending. The Windows job ended
+abruptly during the fake-core suite without a Rust failure summary; its
+subsequent artifact and post steps also failed. The cause is not established.
+The rustfmt failure in that run is corrected at `05a9cc9`. These old checks
+are not substituted for a final-source run.
+
 ## Native application acceptance
 
 The [GUI acceptance record](herdr-gui-acceptance.md) contains 37 inspected
@@ -129,17 +190,18 @@ windows are not established by these Windows captures.
 At this integration point, the following are still pending and are not
 implied by the passing runtime checks:
 
-- Genuine Claude/Codex complete-answer conversations and shared Codex server
-  routing. The live Codex `done` state is refused by hc 0.1.21's exact-idle
-  predicate; two successive autonomous asks have not passed. The configured
-  Claude provider returned HTTP 502 after delivery, so the retained request
-  also does not establish a successful answer roundtrip. Neither outcome is
-  counted as an acceptance pass.
-- The [independent Standards/Spec review](herdr-primary-review.md) completed
-  at `e230b72`. Four implementation findings, including a subsequent public-CLI
-  reproduction of missing screen-only permission cancellation, are being fixed;
-  their regressions and final-delta review remain pending. The session-cancel
-  ordering contract described above is still unresolved.
+- The [genuine-provider record](herdr-real-agent-acceptance.md) retains 43
+  sanitized receipts and five inspected native images. One exact correlated
+  Codex ask passed; the immediate second ask was safely refused by hc 0.1.21's
+  exact-idle predicate. Two successive Claude and Codex asks remain unmet.
+  The configured Claude provider returned HTTP 502, some delivered prompts
+  stayed unsubmitted in the composer, and same-directory shared Codex routing
+  remains incomplete. Distinct-directory attribution passed the observed case.
+  A manually obtained large answer is not a successful large-answer ask.
+- The [independent Standards/Spec review](herdr-primary-review.md) now covers
+  the four repairs at `05a9cc9`. Lost/late Spawn-reply recovery and its final
+  review remain pending. The session-cancel ordering contract described above
+  is unresolved; cancelling a pending worker alone does not close that gap.
 - Final-source cross-platform runtime results and all 12 packaged program
   assets plus checksums. The earlier seam CI and packaging runs do not prove
   acceptance of this completed feature.

@@ -80,3 +80,64 @@ remains distinct even after the missing cancellation path is corrected.
 The reviewers did not run builds, inspect user credentials, drive live providers,
 or independently recheck every native image. Executed runtime, GUI and package
 evidence belongs in the [acceptance record](herdr-core-primary-acceptance.md).
+
+## Independent review after the four repairs
+
+Fresh reviewers separately examined
+`d3cd85fb98a3d4fcadc9e53469c4805962de4f87...05a9cc9fb7983e329fd6830248e5c8dc46c4e609`,
+with particular attention to the repairs since the initial review. This is a
+source review of that immutable revision. The
+[fix validation record](herdr-primary-review-fixes.md) supplies execution evidence.
+
+### Standards
+
+**No confirmed documented-standard violation.** Ordinary wait now consumes
+the live title alongside hook state, as required by the independent detection
+inputs in `assets/agent-detection/README.md`. Retained failed-spawn identity
+reaches GUI Retry, saved sessions and pending close. Permission observation
+preserves the original worker's delivery outcome. Dependency versions and
+existing CI action pins remain aligned with the reviewed baseline. Acceptance
+uses isolated profiles and cores and distinguishes controlled fixtures from
+genuine providers.
+
+**Nonblocking heuristic: possible Primitive Obsession.** Collaboration status
+and delivery are string-valued finite states with repeated literal comparisons.
+Small enums retaining the serialized values could improve maintainability.
+This is a judgement about the series, not a documented-standard breach or
+evidence of a new functional regression. It is outside the focused repairs.
+
+Result: zero confirmed violations, one nonblocking heuristic. The reviewer did
+not run builds, providers or cores, or independently inspect images.
+
+### Spec
+
+**P1: lost or delayed GUI Spawn replies can still duplicate terminals.** The
+spec requires identity-aware reconciliation for uncertain creation. The GUI
+reply deadline is 15 seconds, while hc creation permits 30 seconds. A late
+successful creation can remain alive after a plain GUI timeout omits the
+retained identity. GUI Retry then creates a fresh pane. EOF/reset can also
+automatically restart and repeat Spawn. The acknowledged-error repair does
+not cover lost replies. Reserve a client-visible identity before creation and
+exercise delayed/lost replies through Retry, persistence and close. This
+finding is source-derived; the review did not reproduce it live.
+
+**P1: final-gate conversation ordering remains unresolved.** A replacement
+conversation requests asynchronous cancellation, but the human-draft gate can
+release before hc receives it. Its final predicate checks terminal status,
+not the Agent conversation. Screen-block cancellation fixes the missing path;
+it does not establish atomic conversation/epoch safety. Keep adversarial
+gate-release acceptance open.
+
+**P1: genuine-provider acceptance remains incomplete.** The spec requires two
+successive real Claude asks and two successive real Codex asks with complete,
+correlated replies. The genuine record proves one exact Codex ask; native
+done blocks the next, Claude fails at its provider, and large-answer and
+same-directory shared-client cases remain unproved.
+
+The four focused repairs trace correctly: live title input, stale human Stop
+rejection, retained identity for acknowledged attach failure, and matching
+screen-block cancellation with truthful delivery results. No additional
+defect in those four repairs or confirmed scope creep was found. Result:
+three open Spec findings, including one new Hitty lifecycle defect and two
+previously recorded runtime/provider requirements. Subsequent changes need
+their own final-delta review.

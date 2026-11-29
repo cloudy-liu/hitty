@@ -1,7 +1,10 @@
 # Hitty v0.5.5
 
-Enable herdr-core for local terminals from Settings and collaborate with
-neighboring Agents through requests that return their complete answers.
+**Unreleased candidate.** Lifecycle and Agent collaboration acceptance remains
+open; this version has not been tagged or published.
+
+Enable herdr-core for local terminals from Settings and track requests and
+complete answers from supported neighboring Agents.
 
 **Upgrade note:** Existing panes retain their engine. Enable herdr-core in
 **Settings → Terminal → Terminal engine** to use it for new local panes.

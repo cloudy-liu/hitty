@@ -6,6 +6,14 @@ platform acceptance are in progress. The maintainer plans to review on
 2026-11-30; release tagging and publication follow that review and the agreed
 acceptance gates. See the [integration acceptance record](testing/herdr-core-primary-acceptance.md).
 
+Current checkpoint: Settings, runtime installation/reuse and local terminal
+parity have Windows execution evidence. The four initial deterministic review
+findings have fixes and passing regressions. A further lost/late Spawn-reply
+identity gap is being corrected. Continuous genuine-Agent collaboration and
+the core's final conversation guard remain release blockers. Existing issue
+#23 stays open and PR #46 stays draft; the historical audit below describes
+the starting point, not the current tracker state.
+
 ## Accepted in this discussion
 
 - Herdr-core becomes Hitty's primary backend for terminal execution, terminal
@@ -187,6 +195,43 @@ under hc's existing state lock after the draft/quiet gate. A future runtime
 change must be reviewed and validated separately; it has not been installed
 or substituted into this delivery. The complete real-provider workflow stays
 a release blocker, tracked in existing issue #23 and PR #46.
+
+### Conversation ordering at delivery
+
+The other required runtime contract is an Agent conversation/epoch predicate
+at the final delivery gate, or an alternative ordering guarantee covering all
+relevant output writers and viewers. Hitty's cancellation notification is
+asynchronous. A human draft can release after Hitty accepts a replacement
+conversation but before hc receives cancellation. The current final predicate
+can then allow the old request into a different conversation. This is a
+source-derived concurrent schedule, not a reproduced genuine-provider event.
+
+A Hitty-only mutex, synchronous cancel write or delayed Hitty idle publication
+does not itself serialize independent native Agent status and other viewers.
+Retain the original worker's delivered, rejected, cancelled or uncertain
+result; cancellation is not proof that no input was sent. The negotiated
+runtime API and conversation source need a separate reviewed design. The
+official 0.1.21 pin remains unchanged.
+
+Before closing collaboration and release acceptance, prove the following:
+
+- After the draft/quiet gate, allow idle or done and reject working, blocked,
+  unknown/cleared, error, exited, lost and removed targets without pasted input.
+- Hold a human draft, change done to working and separately to blocked, then
+  release the gate and prove refusal in both cases.
+- Release the gate concurrently with conversation replacement. Cover cancel
+  arriving before, during and after delivery reservation; the old request
+  must not enter the new conversation.
+- Preserve truthful delivery outcomes when cancellation loses the race.
+  Repeating a wait with the same request must not resend it.
+- Complete two successive genuine Claude and Codex asks, large replies,
+  timeout/resume, permission handoff and same-directory shared Codex routing.
+
+Those contracts do not resolve the separately observed unsubmitted composer
+drafts or the configured Claude provider's HTTP 502. Each remains in the
+[genuine-Agent record](testing/herdr-real-agent-acceptance.md). No forced send,
+unguarded send, synthetic acknowledgement, late idle overwrite, automatic
+resend or extra Enter substitutes for these acceptance results.
 
 ## Implementation sequence
 

@@ -13,8 +13,10 @@ that delivery. Reuse these records; do not open new issues or PRs for this work.
   Ready independently of B.
 - [ ] **B — Identity and lifecycle:** actual backend diagnostics, persistent hc
   identity, safe recovery/fallback, disconnected close, history and display/input
-  parity. Ready independently of A. Reopened for the reviewed initial-attach
-  failure path: GUI Retry and pending close must retain the created identity.
+  parity. Ready independently of A. Acknowledged initial-attach failures now
+  retain identity through Retry, persistence and pending close. The later
+  review found a separate lost/late Spawn-reply path that still needs durable
+  identity before creation; B stays open until that regression passes.
 - [ ] **C — Collaboration:** hc send/wait, accepted-state publication, correlated
   complete answers, permission safety and resumable waits. Uses B's identity
   seam and integrates the existing #46/#48 code. Genuine provider acceptance
