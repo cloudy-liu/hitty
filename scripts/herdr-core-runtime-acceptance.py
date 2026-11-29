@@ -91,7 +91,9 @@ def main():
     endpoints.mkdir(mode=0o700)
     core_config = owned / "core-config" / "herdr-core"
     core_config.mkdir(parents=True)
-    (core_config / "config.toml").write_text("notes = false\ndraft_wait = 10\n", encoding="utf-8")
+    # Keep sender notes enabled: the peer fixture verifies their source address.
+    # Only shorten the held-draft interval needed by the screen-block regression.
+    (core_config / "config.toml").write_text("draft_wait = 10\n", encoding="utf-8")
     archive = owned / ("release" + suffix)
     if args.archive:
         shutil.copyfile(args.archive, archive)
