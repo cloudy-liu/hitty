@@ -48,7 +48,8 @@ limitations. Verify all release assets and checksums using the
 
 - [Herdr-core primary backend integration acceptance](herdr-core-primary-acceptance.md),
   [runtime Settings](herdr-runtime-settings.md) and
-  [identity/lifecycle](herdr-identity-lifecycle.md).
+  [identity/lifecycle](herdr-identity-lifecycle.md), plus
+  [correlated Agent collaboration](herdr-agent-collaboration.md).
 - [Sidebar activity labels stay on one line](sidebar-activity-wrap.md).
 - [Codex surfaces across One Light / One Dark Pro switches](codex-theme-switch.md).
 - [Terminal startup preparation and isolated Cmder measurements](terminal-startup.md).

@@ -1,8 +1,10 @@
 # Herdr-core support: scope and delivery decisions
 
-Status: product scope accepted, implementation in progress, 2026-11-29
-(Asia/Shanghai). The target is to complete and publish the agreed feature
-today after the release acceptance gates pass.
+Status: product scope accepted; runtime, lifecycle and collaboration integrated
+on 2026-11-29 (Asia/Shanghai). Native application, genuine Agent, workspace and
+platform acceptance are in progress. The maintainer plans to review on
+2026-11-30; release tagging and publication follow that review and the agreed
+acceptance gates. See the [integration acceptance record](testing/herdr-core-primary-acceptance.md).
 
 ## Accepted in this discussion
 
@@ -72,7 +74,10 @@ remote branch without rewriting the original PR history. A and B implement
 runtime/Settings and identity/lifecycle respectively; C follows B's identity
 seam; D verifies the combined product and release gates.
 
-## Existing decisions, not new commitments
+## Historical stage-one decisions
+
+These describe the shipped optional-engine spike. The accepted Settings,
+installation and collaboration scope above supersedes its product boundary.
 
 - Native is the default engine. Selecting herdr-core affects newly created
   local panes; SSH and other remote paths retain their current backends.
@@ -137,7 +142,7 @@ those proposed reply/turn fields, and `hitty wait` does not share all of #48's
 screen-status behavior. Therefore merging the PRs unchanged does not complete
 the accepted primary-backend objective.
 
-### Runtime and collaboration facts under review
+### Initial runtime and collaboration investigation
 
 Read-only inspection found installed `hc 0.1.21`; the previous Hitty acceptance
 used 0.1.15. This discovery does not itself approve a dependency/runtime
@@ -158,9 +163,13 @@ must preserve these missing presentation/reporting capabilities through a
 defined adapter contract. It does not authorize dropping Hitty detection or
 assuming that changing the PTY automatically supplies Agent answer retrieval.
 
-Hitty already has hook helpers capable of writing to a pane's actual terminal
-output, but adding an OSC 7501 bridge remains unimplemented and unverified.
-Viewer input cannot be used as a substitute for terminal-output reporting.
+At the initial audit, Hitty had hook helpers capable of writing to a pane's
+actual terminal output, but lacked the OSC 7501 bridge. The integrated
+implementation now publishes accepted hook state after resolving the owning
+pane and Agent conversation; controlled real-core regression evidence is in
+[the collaboration record](testing/herdr-agent-collaboration.md). Genuine
+provider acceptance remains separate. Viewer input cannot substitute for
+terminal-output reporting.
 
 ## Implementation sequence
 

@@ -14,9 +14,10 @@ that delivery. Reuse these records; do not open new issues or PRs for this work.
 - [x] **B — Identity and lifecycle:** actual backend diagnostics, persistent hc
   identity, safe recovery/fallback, disconnected close, history and display/input
   parity. Ready independently of A.
-- [ ] **C — Collaboration:** hc send/wait, accepted-state publication, correlated
-  complete answers, permission safety and resumable waits. Blocked by B's identity
-  seam; integrates the existing #46/#48 code.
+- [x] **C — Collaboration:** hc send/wait, accepted-state publication, correlated
+  complete answers, permission safety and resumable waits. Uses B's identity
+  seam and integrates the existing #46/#48 code. Genuine provider acceptance
+  remains part of D.
 - [ ] **D — Acceptance and release:** public app/CLI parity, real-agent roundtrips,
   locked workspace/updater checks, independent code review, platform assets and
   release acceptance. Blocked by A, B and C.

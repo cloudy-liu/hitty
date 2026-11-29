@@ -141,20 +141,33 @@ fn main() {
                                 "daemon::hc::tests::real_core_roundtrip_when_installed", "--", "--exact", "--test-threads=1", "--nocapture"]),
         ("real-core-lifecycle", 5 if system == "windows" else 1, ["-p", "hitty-server", "--test", "herdr_engine", *target, "real_hc_", "--",
                                  "--skip", "real_hc_starts_cmder_with_isolated_history", "--test-threads=1", "--nocapture"]),
+        ("real-core-collaboration", 1, ["-p", "hitty-cli", "--test", "cli_e2e", *target]),
     ]
     report = {"version": VERSION, "platform": release, "sha256": actual, "session": session,
-              "scope": "private core, official distribution and public lifecycle; GUI/Cmder/Agents tested separately",
+              "scope": "private core, official distribution, lifecycle and controlled Agent collaboration; GUI/Cmder/genuine providers tested separately",
               "result": "failed", "checks": []}
     try:
         for name, minimum_passes, options in checks:
             command = ["cargo", "test", "--locked", *options]
+            check_env = env.copy()
+            if name == "real-core-collaboration":
+                # The CLI harness routes its own adapter through this outer shim,
+                # keeping its daemon and terminals on the same private core that
+                # this script stops. It uses controlled Agent events, not providers.
+                check_env.update(HITTY_CLI_E2E_HC=str(shim), HITTY_TEST_FILTER="ask_reaches")
             print(name, flush=True)
             with (evidence / (name + ".log")).open("wb") as log:
-                result = subprocess.run(command, cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT,
+                result = subprocess.run(command, cwd=REPO, env=check_env, stdout=log, stderr=subprocess.STDOUT,
                                         timeout=900, **flags)
             output = (evidence / (name + ".log")).read_text(encoding="utf-8", errors="replace")
             counts = re.findall(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", output)
             passed = sum(map(int, counts))
+            if name == "real-core-collaboration":
+                # cli_e2e is an existing harness=false executable, so require its
+                # exact completed case instead of the standard libtest summary.
+                passed = len(re.findall(
+                    r"^test ask_reaches_the_agent_on_the_right_and_returns_its_answer \.\.\. ok$",
+                    output, re.MULTILINE))
             report["checks"].append({"name": name, "command": command,
                                      "exit_code": result.returncode, "passed": passed})
             if result.returncode:

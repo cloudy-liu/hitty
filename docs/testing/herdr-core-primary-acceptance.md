@@ -8,13 +8,16 @@ core and the original contributor checkout are outside the test scope.
 
 ## Integrated runtime and lifecycle
 
-Windows x86_64, November 29, 2026, integration `5a37a2d`:
+Windows x86_64, November 29, 2026. Runtime/lifecycle checks first passed on
+integration `5a37a2d`; the distribution, protocol and lifecycle checks were
+repeated successfully with collaboration integrated at `d08ed46`:
 
 | Check | Result |
 | --- | --- |
 | Runtime discovery, install, selection and failure handling | 8 passed |
 | Real pinned hc protocol roundtrip | 1 passed |
 | Real hc lifecycle, input and peer messaging | 5 passed |
+| Real hc correlated collaboration with controlled Agent events | 1 expanded end-to-end case passed |
 | Isolated fake-core lifecycle regressions | 15 passed |
 | Protocol negotiation and adapter regressions | 7 passed |
 | Settings native Before/After | 19 inspected images |
@@ -30,7 +33,9 @@ remains mandatory. CI passes `--target <cargo-target>` and runs this command
 on Windows x86_64, Linux x86_64 and both macOS architectures. Each invocation
 extracts the complete fixed 0.1.21 distribution, builds a shim that forces a
 unique private core session/config/state, checks executed test counts and
-refuses skipped live checks. It stops that private core after testing.
+refuses skipped live checks. It also runs the CLI collaboration regression
+against that same isolated core, with controlled Agent events. It stops that
+private core after testing.
 Per-check logs and `result.json` are retained in the requested evidence
 directory and uploaded as `herdr-runtime-<target>` by CI.
 
@@ -48,13 +53,30 @@ graphics replies being treated as human input. See the
 the [runtime record](herdr-runtime-settings.md) for installer boundaries,
 localized native images and setup isolation.
 
+## Integrated collaboration
+
+The final collaboration branch passed 1,321 core tests (four ignored), 153 CLI
+unit tests and all 14 native CLI end-to-end cases. The expanded actual-hc case
+also passed through the unified runtime script: 15 selected checks in total,
+with successful private-core shutdown. It covers two complete answers larger
+than 8 KiB, timeout/resume without resend, missing/oversized replies,
+stale/duplicate completion, intervening human input, permission rejection and
+resume, core error/clear outcomes, and cancellation during a draft-held send
+when the Agent conversation changes. See [the detailed record](herdr-agent-collaboration.md).
+
+This proves the actual hc transport and public Hitty CLI with deterministic
+Agent events. Genuine Claude/Codex provider conversations remain a separate
+acceptance gate. The final native build and existing localization regression
+(four tests) passed after exempting the unchanged `herdr-core` brand name
+from the translation test. No product name translation was introduced.
+
 ## Remaining acceptance
 
 At this integration point, the following are still pending and are not
 implied by the passing runtime checks:
 
-- Final correlated collaboration implementation and genuine Claude/Codex
-  provider conversations, including interrupted/blocked requests.
+- Genuine Claude/Codex provider conversations, including interrupted/blocked
+  requests and shared Codex server routing.
 - Current Cmder wrapper parity through actual GUI keyboard/input paths,
   native IME composition and the online Settings install-and-enable flow.
 - Final locked workspace/updater checks and independent Standards/Spec review.
