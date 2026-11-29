@@ -171,6 +171,23 @@ pane and Agent conversation; controlled real-core regression evidence is in
 provider acceptance remains separate. Viewer input cannot substitute for
 terminal-output reporting.
 
+### Runtime contract found during real Codex acceptance
+
+Codex 0.172.0 emits native OSC 7501 `done` after the Hitty hook reports its
+accepted completion. That state can persist until human interaction. The
+pinned hc 0.1.21 `terminal.send` predicate accepts only exact `idle` or
+`working`; its final guarded send correctly refuses `done`. Reading, waiting,
+or focusing a terminal does not provide a supported status acknowledgement.
+
+An earlier `done` observation cannot authorize a later unconditional send or
+`idle` overwrite: a new working turn or permission dialog may have appeared
+while hc was protecting a human draft. Keep the rejection explicit. The
+smallest compatible runtime extension is an `idle | done` predicate checked
+under hc's existing state lock after the draft/quiet gate. A future runtime
+change must be reviewed and validated separately; it has not been installed
+or substituted into this delivery. The complete real-provider workflow stays
+a release blocker, tracked in existing issue #23 and PR #46.
+
 ## Implementation sequence
 
 1. Start an isolated worktree at current `main`, integrate the ask/status

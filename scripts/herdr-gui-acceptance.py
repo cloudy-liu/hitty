@@ -5,15 +5,14 @@ binaries and the current prepared Cmder wrapper. Every run owns its Hitty
 profile, Cmder history, hc config/state, and a unique Windows named pipe.
 """
 import argparse
-import ctypes
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
-import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +22,15 @@ spec.loader.exec_module(native)
 
 
 def write_json(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_bytes((json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
+def build_record(app):
+    receipt = app.parent / "hashes.json"
+    result = json.loads(receipt.read_text(encoding="utf-8-sig")) if receipt.exists() else {}
+    result["app"] = str(app)
+    result["app_sha256"] = hashlib.sha256(app.read_bytes()).hexdigest()
+    return result
 
 
 def clean_environment():
@@ -67,7 +74,7 @@ def run_json(executable, argv, env, timeout=30):
 
 
 def capture(process, output, name, scale, click=None):
-    point = click or (1080, 30)
+    point = click or (600, 15)
     command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                str(ROOT / "scripts/capture-native-window.ps1"), "-ProcId", str(process.pid),
                "-Out", str(output / f"{name}.png"), "-MoveTo",
@@ -149,7 +156,7 @@ class Driver:
         self.wait(lambda: self.pane()["at_prompt"] and self.pane()["prompt_seq"] > before
                   and expected in [line.strip() for line in self.pane()["screen"].splitlines()], value)
 
-    def checkpoint(self, name):
+    def checkpoint(self, name, connection="connected"):
         self.request("snapshot")
         record = capture(self.process, self.output, name, self.state["display_scale"])
         record["gui"] = self.state
@@ -163,7 +170,7 @@ class Driver:
                 assert pane["runtime"].get("fallback_reason"), pane
             if expected == "herdr-core":
                 assert pane["runtime"].get("terminal") and pane["runtime"].get("owner"), pane
-                assert pane["runtime"].get("connection") == "connected", pane
+                assert pane["runtime"].get("connection") == connection, pane
         self.records.append(record)
         write_json(self.output / "native-events.json", self.records)
         return record
@@ -191,11 +198,87 @@ class Driver:
                 run_json(self.env["HITTY_HC_BIN"], ["server", "stop", "--json"], self.env)
 
 
+def create_connect_gate(root, hc):
+    gate = root / "connect-gate"
+    gate.mkdir()
+    (gate / "owned-fixture").touch()
+    (gate / "hc.path").write_text(str(hc.resolve()), encoding="utf-8")
+    executable = gate / "herdr-connect-gate.exe"
+    subprocess.run(["rustc", "--edition", "2024", str(ROOT / "scripts/herdr-connect-gate.rs"),
+                    "-o", str(executable)], check=True, capture_output=True, timeout=60)
+    return executable
+
+
+def process_record(pid):
+    command = (f"Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}' | "
+               "Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress")
+    run = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], check=True,
+                         capture_output=True, text=True, encoding="utf-8", timeout=15,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    return json.loads(run.stdout)
+
+
+def disconnected_input(driver, hc):
+    gate = Path(driver.env["HITTY_HC_BIN"]).parent
+    marker = gate / "paused"
+    driver.command("echo GUI_BEFORE_DISCONNECT", "GUI_BEFORE_DISCONNECT")
+    before = driver.checkpoint("02-before-disconnect")
+    original = before["diagnostics"]["panes"][0]
+    core_before = run_json(hc, ["server", "status", "--json"], driver.env)
+    terminal_before = run_json(hc, ["get", original["runtime"]["terminal"], "--json"], driver.env)
+    connection = json.loads((gate / "connection.json").read_text())
+    gate_process = process_record(connection["gate_pid"])
+    transport = process_record(connection["connect_pid"])
+    daemon = process_record(gate_process["ParentProcessId"])
+    assert Path(gate_process["ExecutablePath"]).resolve() == Path(driver.env["HITTY_HC_BIN"]).resolve()
+    assert Path(transport["ExecutablePath"]).resolve() == hc.resolve()
+    assert transport["ParentProcessId"] == gate_process["ProcessId"]
+    assert "connect" in transport["CommandLine"]
+    assert Path(daemon["ExecutablePath"]).resolve() == driver.app.resolve()
+    assert "--daemon" in daemon["CommandLine"]
+    assert daemon["ParentProcessId"] == driver.process.pid
+    marker.touch()
+    try:
+        # Only the verified connect child is terminated, never the core server.
+        os.kill(connection["connect_pid"], signal.SIGTERM)
+        def runtime():
+            return run_json(driver.cli, ["pane", "ls", "--all", "--json"], driver.env)["panes"][0]
+        native.wait_for(lambda: runtime()["runtime"]["connection"] == "reconnecting",
+                        "real transport disconnect")
+        driver.request("text", "echo GUI_INPUT_MUST_NOT_REPLAY>input-must-not-exist.txt")
+        driver.request("key", "enter")
+        driver.wait(lambda: "input delivery failed" in " ".join(driver.pane()["screen"].split())
+                    and "input was not retried" in " ".join(driver.pane()["screen"].split()),
+                    "visible GUI input error", seconds=30)
+        driver.checkpoint("03-input-error", connection="reconnecting")
+        core_during = run_json(hc, ["server", "status", "--json"], driver.env)
+    finally:
+        marker.unlink(missing_ok=True)
+    native.wait_for(lambda: runtime()["runtime"]["connection"] == "connected", "real transport recovery")
+    driver.command("echo GUI_AFTER_RECONNECT", "GUI_AFTER_RECONNECT")
+    after = driver.checkpoint("04-reconnected")
+    restored = after["diagnostics"]["panes"][0]
+    terminal_after = run_json(hc, ["get", restored["runtime"]["terminal"], "--json"], driver.env)
+    assert original["pane"] == restored["pane"]
+    for field in ("engine", "terminal", "owner"):
+        assert original["runtime"][field] == restored["runtime"][field], field
+    assert core_before["pid"] == core_during["pid"], "core server changed during transport interruption"
+    assert terminal_before["pid"] == terminal_after["pid"] and terminal_after["pid"], "shell PID changed"
+    assert not (driver.root / "project/input-must-not-exist.txt").exists(), "failed input was replayed"
+    return {"status": "passed", "before": original["runtime"], "after": restored["runtime"],
+            "core_before": core_before, "core_during": core_during,
+            "terminal_before": terminal_before, "terminal_after": terminal_after,
+            "terminated_transport": transport, "gate": gate_process, "daemon": daemon,
+            "failed_command_side_effect": "absent after recovery"}
+
+
 def parity(args):
     root, output = args.scratch.resolve(), args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     output.mkdir(parents=True, exist_ok=True)
     profile, env = isolated_environment(root, root / "missing-hc.exe" if args.fallback else args.hc.resolve())
+    if args.disconnect:
+        env["HITTY_HC_BIN"] = str(create_connect_gate(root, args.hc))
     launcher, hashes = prepare_cmder(args.cmder.resolve(), root / "cmder")
     project = root / "project"
     project.mkdir()
@@ -211,12 +294,17 @@ def parity(args):
         "install_cli_on_path": False, "show_tray_icon": False})
     (profile / "terminal-startup-fixture").touch()
     driver = Driver(args.app.resolve(), args.cli.resolve(), root, output, env, args.fallback)
-    result = {"engine": args.engine, "source_hashes": hashes,
+    result = {"engine": args.engine, "build": build_record(args.app.resolve()), "source_hashes": hashes,
               "input_path": "production GPUI KeyDown and TerminalView::paste",
               "ime": "not exercised by Unicode paste", "checks": []}
     try:
         driver.start(project)
         driver.checkpoint("01-ready")
+        if args.native_ime:
+            ime_spec = importlib.util.spec_from_file_location("native_ime", ROOT / "scripts/herdr-gui-ime.py")
+            ime = importlib.util.module_from_spec(ime_spec)
+            ime_spec.loader.exec_module(ime)
+            result["ime"] = ime.run(driver)
         if args.hold_ime:
             write_json(root / "ime-ready.json", {"pid": driver.process.pid, "hwnd": driver.hwnd,
                                                 "control": str(driver.control), "sequence": driver.sequence})
@@ -227,6 +315,11 @@ def parity(args):
             driver.command("echo GUI_FALLBACK_INTERACTIVE", "GUI_FALLBACK_INTERACTIVE")
             driver.checkpoint("02-fallback-interactive")
             result.update(status="passed", checks=["visible safe fallback remains interactive"])
+            return
+        if args.disconnect:
+            result["transport"] = disconnected_input(driver, args.hc.resolve())
+            result.update(status="passed", checks=["visible input delivery error", "same terminal reconnect",
+                                                  "same live core process", "no input replay"])
             return
         driver.command("hitty-startup-fixture", "73421")
         result["checks"].append("current-wrapper alias")
@@ -300,8 +393,10 @@ def parity(args):
         driver.request("key", "alt-left")
         assert driver.state["focused"] != split, "focus did not move to left pane"
         driver.request("key", "ctrl-tab")
+        driver.request("key", "enter")
         assert driver.state["active_tab"] == 0, "tab navigation did not select first tab"
         driver.request("key", "ctrl-tab")
+        driver.request("key", "enter")
         driver.checkpoint("09-tabs-split-focus")
         result["checks"].append("tabs, split, pane focus and tab navigation")
         before = [p["dimensions"] for p in driver.state["panes"]]
@@ -337,7 +432,8 @@ def online_install(args):
                          "height": 820, "hold_seconds": 300})
     log = root / "settings.log"
     process = None
-    result = {"isolation": json.loads((root / "isolation.json").read_text()), "captures": []}
+    result = {"build": build_record(args.app.resolve()),
+              "isolation": json.loads((root / "isolation.json").read_text()), "captures": []}
     managed = profile / "runtimes/herdr-core/0.1.21/herdr-core.exe"
     try:
         with log.open("wb") as stream:
@@ -397,6 +493,8 @@ def main():
     parser.add_argument("--online-install", action="store_true")
     parser.add_argument("--fallback", action="store_true")
     parser.add_argument("--hold-ime", action="store_true")
+    parser.add_argument("--native-ime", action="store_true")
+    parser.add_argument("--disconnect", action="store_true")
     parser.add_argument("--scale", type=float, default=2)
     args = parser.parse_args()
     if os.name != "nt":
@@ -406,6 +504,8 @@ def main():
     else:
         if not all((args.cli, args.hc, args.cmder, args.engine)):
             parser.error("parity requires --cli, --hc, --cmder and --engine")
+        if args.disconnect and (args.engine != "herdr-core" or args.fallback):
+            parser.error("disconnect requires herdr-core without fallback")
         parity(args)
 
 

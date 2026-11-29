@@ -61,6 +61,10 @@ using complete-answer collaboration (cloudy-liu/hitty#46).
 - Complete answers require supported Agent hooks. Screen excerpts are not
   returned as complete answers, and tool permissions remain human decisions
   (cloudy-liu/hitty#46).
+- With hc 0.1.21, Agents that retain native `done` status, including Codex
+  0.172.0, reject a subsequent guarded ask until they return to `idle`.
+  Hitty reports the rejection without typing or retrying the task
+  (cloudy-liu/hitty#46).
 - Reconnection preserves a still-running terminal. It does not restart a
   dead shell or keep processes alive through an operating-system reboot
   (cloudy-liu/hitty#46).

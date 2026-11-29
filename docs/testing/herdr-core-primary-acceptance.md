@@ -64,6 +64,13 @@ stale/duplicate completion, intervening human input, permission rejection and
 resume, core error/clear outcomes, and cancellation during a draft-held send
 when the Agent conversation changes. See [the detailed record](herdr-agent-collaboration.md).
 
+That cancellation fixture keeps the draft held until the cancellation response.
+Independent review found an uncovered ordering: a replacement can be accepted
+locally, then the draft can release before hc receives the asynchronous cancel.
+The final hc send predicate checks status but has no Agent session/epoch. This
+is a source-derived contract gap, not a live reproduction. It remains a release
+blocker; the existing fixture does not prove arbitrary replacement ordering.
+
 This proves the actual hc transport and public Hitty CLI with deterministic
 Agent events. Genuine Claude/Codex provider conversations remain a separate
 acceptance gate. The final native build and existing localization regression
@@ -97,16 +104,41 @@ All local build caches, temporary files and generated test artifacts are on
 the D drive. The relocated caches were verified before their old paths were
 replaced with junctions; the original contributor checkout was not modified.
 
+## Native application acceptance
+
+The [GUI acceptance record](herdr-gui-acceptance.md) contains 37 inspected
+PrintWindow captures and public runtime identity records from immutable
+`d08ed46` binaries. Both native and actual hc panes passed the same current
+Cmder wrapper sequence: Tab menu, Up/Down history and draft restoration,
+suggestions, Ctrl+R, Unicode paste, Shift+Enter, Ctrl+C, tabs/splits/focus,
+window resizing and theme changes. Physical Windows IME input produced marked
+composition, committed Chinese text and the exact submitted output on both.
+
+The actual online Settings action installed the complete official distribution,
+validated its private core and persisted the selection while preserving the
+shell. Missing hc produced an interactive native fallback. Interrupting only
+the owned hc connect subprocess exposed the input error and recovered the same
+pane, terminal, owner, core PID and shell PID; the failed command was not replayed.
+The long fallback remediation tail is clipped by the initial Cmder prompt at
+the captured width; its native-backend reason remains visible and the complete
+reason is present in public JSON. Other platforms and external IME candidate
+windows are not established by these Windows captures.
+
 ## Remaining acceptance
 
 At this integration point, the following are still pending and are not
 implied by the passing runtime checks:
 
-- Genuine Claude/Codex provider conversations, including interrupted/blocked
-  requests and shared Codex server routing.
-- Current Cmder wrapper parity through actual GUI keyboard/input paths,
-  native IME composition and the online Settings install-and-enable flow.
-- Independent Standards/Spec review and any checks required by later fixes.
+- Genuine Claude/Codex complete-answer conversations and shared Codex server
+  routing. The live Codex `done` state is refused by hc 0.1.21's exact-idle
+  predicate; two successive autonomous asks have not passed. The configured
+  Claude provider returned HTTP 502 after delivery, so the retained request
+  also does not establish a successful answer roundtrip. Neither outcome is
+  counted as an acceptance pass.
+- The [independent Standards/Spec review](herdr-primary-review.md) completed
+  at `e230b72`. Three deterministic implementation findings are being fixed;
+  their regressions and final-delta review remain pending. The session-cancel
+  ordering contract described above is still unresolved.
 - Final-source cross-platform runtime results and all 12 packaged program
   assets plus checksums. The earlier seam CI and packaging runs do not prove
   acceptance of this completed feature.
