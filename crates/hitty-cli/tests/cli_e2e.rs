@@ -971,7 +971,9 @@ fn screen_only_permission(daemon: &Daemon, hold_draft: bool) {
         ])
     };
     if !hold_draft {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // hc waits five seconds for Working after typing. This silent fixture
+        // deliberately never emits it, so allow the normal send to finish.
+        let deadline = Instant::now() + SETTLE_WITHIN;
         loop {
             let output = wait();
             let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
