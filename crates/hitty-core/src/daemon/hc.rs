@@ -1350,16 +1350,24 @@ impl Session {
             // started=false only says no working transition was observed.
             // The text was already typed and must never be sent again.
             Ok(_) => Delivery::Delivered,
-            Err(error) => match error
-                .downcast_ref::<RpcError>()
-                .and_then(|e| e.kind.as_deref())
-            {
-                Some("cancelled") => Delivery::Cancelled,
-                Some(
-                    "blocked" | "status_mismatch" | "finished" | "not_found" | "invalid_params"
-                    | "config",
-                ) => Delivery::Rejected(error.to_string()),
-                _ => Delivery::Uncertain(error.to_string()),
+            Err(error) => match error.downcast_ref::<RpcError>() {
+                Some(rpc)
+                    if rpc.kind.as_deref() == Some("status_mismatch")
+                        && rpc.message == format!("{} is done, not idle", self.address) =>
+                {
+                    Delivery::Rejected(format!(
+                        "{error}; automatic delivery from done is unsupported by this hc version; nothing was typed. Return the agent to its normal idle prompt before starting a new request"
+                    ))
+                }
+                Some(rpc) => match rpc.kind.as_deref() {
+                    Some("cancelled") => Delivery::Cancelled,
+                    Some(
+                        "blocked" | "status_mismatch" | "finished" | "not_found" | "invalid_params"
+                        | "config",
+                    ) => Delivery::Rejected(error.to_string()),
+                    _ => Delivery::Uncertain(error.to_string()),
+                },
+                None => Delivery::Uncertain(error.to_string()),
             },
         }
     }
@@ -2080,6 +2088,91 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn guarded_send_uses_final_core_status_after_a_done_snapshot() {
+        use crate::daemon::collaboration::Delivery;
+        for final_state in ["idle", "done", "working", "blocked"] {
+            let (read, write, mut fake_read, mut fake_write) = transport();
+            let mut original = terminal_doc("t7", "live");
+            original["labels"] = pane_labels(7, &owner_key(), None);
+            original["status"] = json!({"state":"done", "app":"codex"});
+            let attached = original.clone();
+            let fake = std::thread::spawn(move || {
+                read_json_line(&mut fake_read);
+                write_line_reply(
+                    &mut fake_write,
+                    0,
+                    hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+                );
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let attach: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(attach["method"], "terminal.attach");
+                write_json_reply(
+                    &mut fake_write,
+                    attach["id"].as_u64().unwrap(),
+                    json!({"channel":7, "terminal":attached}),
+                );
+                let (channel, kind, _) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (7, CREDIT));
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let get: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(get["method"], "terminal.get");
+                write_json_reply(&mut fake_write, get["id"].as_u64().unwrap(), attached);
+                // The human can start a turn or reach a permission prompt
+                // after get and while hc waits for their unfinished draft.
+                // No acknowledgement key, status rewrite or unguarded send
+                // may be inserted between this snapshot and delivery.
+                let (channel, kind, payload) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (0, DATA));
+                let send: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(send["method"], "terminal.send");
+                assert_eq!(send["params"]["if"], "idle");
+                assert_eq!(send["params"]["force"], false);
+                assert_eq!(send["params"]["caller"], "stable-request");
+                let reply = match final_state {
+                    "idle" => {
+                        json!({"jsonrpc":"2.0", "id":send["id"], "result":{"status":"idle", "turn":3, "started":false}})
+                    }
+                    "blocked" => {
+                        json!({"jsonrpc":"2.0", "id":send["id"], "error":{"code":-32000, "message":"t7 is blocked (permission)", "data":{"kind":"blocked"}}})
+                    }
+                    state => {
+                        json!({"jsonrpc":"2.0", "id":send["id"], "error":{"code":-32000, "message":format!("t7 is {state}, not idle"), "data":{"kind":"status_mismatch"}}})
+                    }
+                };
+                write_frame_to(&mut fake_write, 0, DATA, reply.to_string().as_bytes());
+            });
+            let core = Core::from_transport(read, write, None).unwrap();
+            let (session, _reader) = Session::attach(
+                core,
+                &parse_terminal(&original).unwrap(),
+                WinSize {
+                    cols: 80,
+                    rows: 24,
+                    cell_w: 8,
+                    cell_h: 16,
+                },
+                0,
+            )
+            .unwrap();
+            let result = session.send_guarded(
+                "exact task".into(),
+                "stable-request".into(),
+                &AtomicBool::new(false),
+            );
+            match final_state {
+                "idle" => assert!(matches!(result, Delivery::Delivered)),
+                "done" => assert!(matches!(result, Delivery::Rejected(reason) if
+                    reason.contains("automatic delivery from done is unsupported")
+                    && reason.contains("nothing was typed"))),
+                state => assert!(matches!(result, Delivery::Rejected(reason) if
+                    reason.contains(state)
+                    && !reason.contains("automatic delivery from done"))),
+            }
+            fake.join().unwrap();
+        }
+    }
+
+    #[test]
     fn handshake_refuses_a_newer_generation() {
         let (read, write, mut fake_read, mut fake_write) = transport();
         let fake = std::thread::spawn(move || {
@@ -2520,13 +2613,13 @@ pub(crate) mod tests {
             vec![
                 "cmd.exe".into(),
                 "/C".into(),
-                "echo HITTYTEST %HC_TERMINAL_ID% & exit /b 3".into(),
+                "set /p hitty_test_ready= & echo HITTYTEST %HC_TERMINAL_ID% & exit /b 3".into(),
             ]
         } else {
             vec![
                 "/bin/sh".into(),
                 "-c".into(),
-                "echo HITTYTEST $HC_TERMINAL_ID; exit 3".into(),
+                "read hitty_test_ready; echo HITTYTEST $HC_TERMINAL_ID; exit 3".into(),
             ]
         };
         let terminal = core
@@ -2540,6 +2633,9 @@ pub(crate) mod tests {
         let (channel, _attached, rx) = core
             .attach(&terminal.address, 80, 24, 0, false)
             .expect("attach the test terminal");
+        // A short-lived shell may exit before terminal.run returns. Release
+        // this test program only after the real output stream is attached.
+        core.input(channel, b"\r").expect("release the test program");
 
         let mut output = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -2556,8 +2652,6 @@ pub(crate) mod tests {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        let _ = channel; // kept for readability: the stream ends by itself here
-
         // Record the exit code before removing the terminal.
         let mut code = None;
         for _ in 0..20 {

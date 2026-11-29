@@ -79,8 +79,16 @@ def main():
     digest = DIGESTS[release]
     suffix = ".zip" if system == "windows" else ".tar.gz"
     url = f"https://releases.herdr.dev/core/{VERSION}/herdr-core-{release}{suffix}"
-    owned = Path(tempfile.mkdtemp(prefix="hitty-hc-contract-"))
+    # macOS CI's default temporary directory can already be too long for a
+    # Unix socket. hc adds the session, holder suffix and holder ID. Keep the
+    # runtime private and short; the caller's full evidence path is unchanged.
+    owned = Path(tempfile.mkdtemp(prefix="hitty-hc-contract-")) if system == "windows" else Path(
+        tempfile.mkdtemp(prefix="hc-", dir="/tmp"))
     (owned / ".hitty-test-owned").write_text("private runtime acceptance\n", encoding="utf-8")
+    temporary = owned / "tmp"
+    endpoints = owned / "run"
+    temporary.mkdir(mode=0o700)
+    endpoints.mkdir(mode=0o700)
     archive = owned / ("release" + suffix)
     if args.archive:
         shutil.copyfile(args.archive, archive)
@@ -102,13 +110,15 @@ def main():
     source = owned / "hc-isolated.rs"
     constants = "\n".join(f"const {name}: &str = {rust_string(value)};" for name, value in (
         ("PROGRAM", program), ("SESSION", session),
-        ("CONFIG", owned / "core-config"), ("STATE", owned / "core-state")))
+        ("CONFIG", owned / "core-config"), ("STATE", owned / "core-state"),
+        ("TEMPORARY", temporary), ("ENDPOINTS", endpoints)))
     source.write_text(constants + "\n" + """
 fn main() {
     let mut command = std::process::Command::new(PROGRAM);
     command.args(std::env::args_os().skip(1))
         .env("HC_SESSION", SESSION).env_remove("HC_SOCKET")
-        .env("XDG_CONFIG_HOME", CONFIG).env("XDG_STATE_HOME", STATE);
+        .env("XDG_CONFIG_HOME", CONFIG).env("XDG_STATE_HOME", STATE)
+        .env("TMPDIR", TEMPORARY).env("XDG_RUNTIME_DIR", ENDPOINTS);
     if std::env::args().nth(1).as_deref() == Some("connect") {
         command.env_remove("HC_TERMINAL_ID");
     }
@@ -128,6 +138,7 @@ fn main() {
            if key != "HITTY" and not key.startswith("HITTY_") and key not in ("HC_SESSION", "HC_SOCKET", "HC_TERMINAL_ID")}
     env.update(HITTY_TEST_HC_ARCHIVE=str(archive), HITTY_TEST_ISOLATED_HC_BIN=str(shim),
                HITTY_HC_BIN=str(shim), CARGO_INCREMENTAL="0")
+    env.update(TMPDIR=str(temporary), XDG_RUNTIME_DIR=str(endpoints))
     if os.name == "nt":
         git = shutil.which("git")
         if git:
@@ -145,6 +156,7 @@ fn main() {
         ("real-core-collaboration", 1, ["-p", "hitty-cli", "--test", "cli_e2e", *target]),
     ]
     report = {"version": VERSION, "platform": release, "sha256": actual, "session": session,
+              "owned_runtime": str(owned), "temporary": str(temporary), "endpoints": str(endpoints),
               "scope": "private core, official distribution, lifecycle and controlled Agent collaboration; GUI/Cmder/genuine providers tested separately",
               "result": "failed", "checks": []}
     try:
