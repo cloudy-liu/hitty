@@ -14,8 +14,8 @@ section something is in.
     Theme, sync with system, typography, cursor, transparency, language.
   </Card>
   <Card title="Terminal" icon="terminal">
-    Shell and start directory, scrollback and scrolling, mouse, bell, per-pane
-    history.
+    Terminal engine, shell and start directory, scrollback and scrolling,
+    mouse, bell, per-pane history.
   </Card>
   <Card title="Input" icon="keyboard">
     Prompt features, selection & clipboard, keyboard (Option as Meta), links.
@@ -36,6 +36,43 @@ section something is in.
     Version and official release updates.
   </Card>
 </CardGroup>
+
+## Terminal engine
+
+**Settings → Terminal → Terminal engine** selects the default for new local
+panes. **Built-in** uses Hitty's local PTY engine. **herdr-core** hosts local
+terminals in the shared Herdr core. Existing panes keep their current engine
+and continue running when you change this preference; SSH and WSL are unchanged.
+Search Settings for `hc`, `herdr`, `runtime`, or `install` to reach this control.
+
+Settings first checks installed binaries without starting a core. A compatible
+installation offers **Enable herdr-core**. If none is found, **Install and
+enable** downloads the fixed official **0.1.21** distribution, verifies its
+SHA-256 digest, and installs it in the active Hitty profile. The Windows install
+includes ConPTY and license notices. The macOS install retains the signed
+Herdr Core app bundle and uses its executable.
+
+Enabling requires both the binary and the running core to be **0.1.21 or newer**,
+with the protocol generation and methods Hitty requires. The preference is
+saved only after those checks succeed. An older or incompatible installation
+or shared core is reported without replacing or restarting it. Downloads can
+be cancelled, and failures leave the saved engine unchanged. Hitty does not
+automatically upgrade herdr-core.
+
+The selection is a preference, not a claim about every pane's actual engine.
+Existing panes retain their engine; a new pane may report a built-in fallback
+if the selected core cannot serve it. The adapter's **0.1.15** compatibility
+floor remains for existing configurations; the new Settings enable flow uses
+the reviewed **0.1.21** floor. The pane's public identity reports its actual
+engine and any fallback reason.
+
+`HITTY_HC_BIN` can point to a specific installation. Settings and pane creation
+use the same discovery order: this override, or PATH and standard installation
+locations, then the profile-managed runtime. An incompatible candidate is
+reported rather than silently replaced. `HITTY_PANE_ENGINE` overrides the
+saved engine for development and tests: `herdr-core` or `herdr` selects hc;
+any other value selects built-in. Settings discloses this override. Launch
+Hitty and its daemon without it to use the saved choice.
 
 ## The settings file
 

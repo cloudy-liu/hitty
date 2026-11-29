@@ -965,6 +965,7 @@ pub struct DaemonPane {
     /// kitty-graphics query replies (`\x1b_G…;OK\x1b\\`) back to the PTY inline
     /// with the sniff, without routing through `write_input`.
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    input_failed: AtomicBool,
     /// Set during teardown so the reader doesn't emit a spurious exit.
     shutting_down: Arc<AtomicBool>,
     gate: Arc<OutputGate>,
@@ -1515,8 +1516,9 @@ fn herdr_pty_parts(
     spawn: &SpawnConfig,
     size: WinSize,
     workspace: Option<&str>,
+    recovered: Option<crate::daemon::hc::Terminal>,
 ) -> anyhow::Result<PtyParts> {
-    use crate::daemon::hc;
+    use crate::daemon::{hc, hc_lifecycle};
 
     let core = hc::core()?;
     let argv = pane_argv(&spawn.cmd);
@@ -1525,33 +1527,48 @@ fn herdr_pty_parts(
     if let Some(dir) = &spawn.integration_dir {
         labels["hitty.integration"] = dir.to_string_lossy().into_owned().into();
     }
-    let mut adopted = false;
-
-    let terminal = match core.find_by_pane_labels(id, &owner)? {
-        Some(existing) if existing.state == "live" => {
-            adopted = true;
-            existing
-        }
-        Some(finished) => {
-            let _ = core.remove(&finished.address);
-            start_herdr_terminal(&core, &argv, spawn, labels)?
-        }
-        None => start_herdr_terminal(&core, &argv, spawn, labels)?,
-    };
-
-    let attached = hc::Session::attach(core.clone(), &terminal, size, 2000);
-    let (session, reader) = match attached {
-        Ok(pair) => pair,
-        Err(e) => {
-            // A created terminal must not become an orphan if attachment fails.
-            // Only the record tagged for this pane/profile is ever cleaned up.
-            if !adopted {
-                let _ = core.kill(&terminal.address);
-                let _ = core.remove(&terminal.address);
+    let mut adopted = recovered.is_some();
+    let terminal = if let Some(terminal) = recovered {
+        anyhow::ensure!(
+            terminal.state == "live",
+            "hc terminal {} has finished; no replacement was created",
+            terminal.address
+        );
+        terminal
+    } else {
+        match core.find_by_pane_labels(id, &owner)? {
+            Some(existing) => {
+                adopted = true;
+                anyhow::ensure!(
+                    existing.state == "live",
+                    "hc pane %{id} has finished; no replacement was created"
+                );
+                existing
             }
-            return Err(e);
+            None => {
+                hc_lifecycle::begin(id)?;
+                match start_herdr_terminal(&core, &argv, spawn, labels) {
+                    Ok(terminal) => terminal,
+                    Err(error) => {
+                        // The request may have succeeded before its reply was lost.
+                        // Reconcile labels, never issue a second terminal.run.
+                        let reconciled = core
+                            .ensure_connected()
+                            .and_then(|_| core.find_by_pane_labels(id, &owner));
+                        match reconciled {
+                            Ok(Some(terminal)) if terminal.state == "live" => terminal,
+                            _ => anyhow::bail!(
+                                "hc pane %{id} creation is uncertain: {error:#}; identity retained for recovery; no replacement was created"
+                            ),
+                        }
+                    }
+                }
+            }
         }
     };
+    hc_lifecycle::remember(id, &terminal)?;
+    let (session, reader) = hc::Session::attach(core.clone(), &terminal, size, 2000)
+        .map_err(|e| anyhow::anyhow!("hc pane %{id} terminal {} could not attach: {e:#}; existing terminal retained for recovery", terminal.address))?;
     let integration_dir = if adopted {
         // Recovery keeps the old shell's redirectors. Discard only the freshly
         // prepared directory that the adopted shell will never use.
@@ -1664,6 +1681,49 @@ impl DaemonPane {
         restore: Option<Restore>,
         on_dead: impl FnOnce() + Send + 'static,
     ) -> anyhow::Result<Arc<Self>> {
+        Self::spawn_with_terminal(
+            id, cwd, size, shell, owner, workspace, restore, None, on_dead,
+        )
+    }
+
+    pub(crate) fn recover_hc(
+        id: u64,
+        terminal: crate::daemon::hc::Terminal,
+        shell: Option<ShellSpec>,
+        on_dead: impl FnOnce() + Send + 'static,
+    ) -> anyhow::Result<Arc<Self>> {
+        let size = WinSize {
+            cols: terminal.cols.unwrap_or(80),
+            rows: terminal.rows.unwrap_or(24),
+            cell_w: 0,
+            cell_h: 0,
+        };
+        let cwd = Some(PathBuf::from(&terminal.cwd));
+        let workspace = terminal.labels.get("hitty.ws").cloned();
+        Self::spawn_with_terminal(
+            id,
+            cwd,
+            size,
+            shell,
+            None,
+            workspace,
+            None,
+            Some(terminal),
+            on_dead,
+        )
+    }
+
+    fn spawn_with_terminal(
+        id: u64,
+        cwd: Option<PathBuf>,
+        size: WinSize,
+        shell: Option<ShellSpec>,
+        owner: Option<String>,
+        workspace: Option<String>,
+        restore: Option<Restore>,
+        recovered: Option<crate::daemon::hc::Terminal>,
+        on_dead: impl FnOnce() + Send + 'static,
+    ) -> anyhow::Result<Arc<Self>> {
         let pty_size = pty_size(size);
 
         // Before the shell exists, not after: a ConPTY child inherits the
@@ -1681,9 +1741,11 @@ impl DaemonPane {
         // The engine decides where the PTY lives: opened here, or hosted by a
         // herdr-core terminal (`hc`). Everything downstream of `parts` is
         // engine-blind, which is the point of the spike (#23).
-        let parts = if spawn.remote.is_none() && pane_engine(&config) == PaneEngine::Herdr {
+        let parts = if let Some(terminal) = recovered {
+            herdr_pty_parts(id, &spawn, size, workspace.as_deref(), Some(terminal))?
+        } else if spawn.remote.is_none() && pane_engine(&config) == PaneEngine::Herdr {
             match crate::daemon::hc::core() {
-                Ok(_) => herdr_pty_parts(id, &spawn, size, workspace.as_deref())?,
+                Ok(_) => herdr_pty_parts(id, &spawn, size, workspace.as_deref(), None)?,
                 Err(err) => {
                     log::warn!("herdr-core unavailable ({err:#}); using the native pane engine");
                     let mut parts = native_pty_parts(&spawn, pty_size)?;
@@ -1794,6 +1856,7 @@ impl DaemonPane {
                 fallback_reason,
             }),
             writer: writer.clone(),
+            input_failed: AtomicBool::new(false),
             shutting_down: shutting_down.clone(),
             gate: gate.clone(),
             state: state.clone(),
@@ -2094,6 +2157,7 @@ impl DaemonPane {
                 connection: connection.clone(),
             }),
             writer: writer.clone(),
+            input_failed: AtomicBool::new(false),
             shutting_down: shutting_down.clone(),
             gate: gate.clone(),
             state: state.clone(),
@@ -2855,8 +2919,14 @@ impl DaemonPane {
     }
 
     pub fn write_input(&self, bytes: &[u8]) {
+        if let Err(error) = self.try_write_input(bytes) {
+            self.report_input_failure(&error);
+        }
+    }
+
+    pub(crate) fn try_write_input(&self, bytes: &[u8]) -> io::Result<()> {
         if bytes.is_empty() {
-            return;
+            return Ok(());
         }
         dismiss_pending_restore_on_submit(self.id, bytes);
         let activity = {
@@ -2874,22 +2944,57 @@ impl DaemonPane {
         if let Some(activity) = activity {
             publish_terminal_activity(self.id, Some(activity));
         }
-        self.write_to_terminal(bytes);
+        self.write_to_terminal(bytes)
     }
 
     pub(super) fn write_passive_input(&self, bytes: &[u8]) {
         if let PaneBackend::NativeSsh(backend) = &self.backend {
             backend.handle.passive_input(bytes);
-        } else {
-            self.write_to_terminal(bytes);
+        } else if let Some(hc) = self.hc_session() {
+            if let Err(error) = hc.automatic_input(bytes) {
+                self.report_input_failure(&io::Error::other(format!(
+                    "pane {} input delivery failed: {error}; input was not retried",
+                    self.id
+                )));
+            }
+        } else if let Err(error) = self.write_to_terminal(bytes) {
+            self.report_input_failure(&error);
         }
     }
 
-    fn write_to_terminal(&self, bytes: &[u8]) {
-        if let Ok(mut writer) = self.writer.lock() {
-            let _ = writer.write_all(bytes);
-            let _ = writer.flush();
+    fn write_to_terminal(&self, bytes: &[u8]) -> io::Result<()> {
+        let result = self
+            .writer
+            .lock()
+            .map_err(|_| io::Error::other("terminal writer is unavailable"))
+            .and_then(|mut writer| writer.write_all(bytes).and_then(|_| writer.flush()));
+        match result {
+            Ok(()) => {
+                self.input_failed.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+            Err(error) => Err(io::Error::other(format!(
+                "pane {} input delivery failed: {error}; delivery may be partial; input was not retried",
+                self.id
+            ))),
         }
+    }
+
+    fn report_input_failure(&self, error: &io::Error) {
+        log::warn!("{error}");
+        if self.input_failed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let message: String = error
+            .to_string()
+            .chars()
+            .take(500)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let bytes = format!("\r\n[Hitty: {message}]\r\n");
+        let mut state = self.state.lock().unwrap();
+        state.ring.append(bytes.as_bytes());
+        fan_out_output(&mut state, bytes.as_bytes(), Vec::new(), &self.gate);
     }
 
     pub fn resume_agent(&self, resume: &crate::daemon::protocol::AgentResume) -> io::Result<()> {
@@ -2905,8 +3010,7 @@ impl DaemonPane {
             return Ok(());
         }
         drop(state);
-        self.write_input(format!("{}\r", resume.command).as_bytes());
-        Ok(())
+        self.try_write_input(format!("{}\r", resume.command).as_bytes())
     }
 
     pub fn procs(&self) -> crate::daemon::protocol::PaneProcs {
@@ -3257,7 +3361,9 @@ impl Drop for DaemonPane {
         // was seeded from. A handoff does not come through here: nothing is
         // dropped across an `exec`, which is exactly right, because the pane on
         // the other side is the same pane and still owns its file.
-        crate::daemon::history::retire(self.id);
+        if !preserved {
+            crate::daemon::history::retire(self.id);
+        }
     }
 }
 
@@ -4232,7 +4338,7 @@ fn note_agent_input(st: &mut PaneState, bytes: &[u8]) {
 
 /// Startup capability/color answers and focus reports do not start a chat.
 /// Unknown input is conservative: it may have selected history or sent text.
-fn only_terminal_replies(mut bytes: &[u8]) -> bool {
+pub(crate) fn only_terminal_replies(mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
         if let Some(csi) = bytes.strip_prefix(b"\x1b[") {
             let Some(end) = csi.iter().position(|b| (0x40..=0x7e).contains(b)) else {
@@ -4272,6 +4378,23 @@ fn only_terminal_replies(mut bytes: &[u8]) -> bool {
                 [7, rest @ ..] | [0x1b, b'\\', rest @ ..] => rest,
                 _ => return false,
             };
+        } else if let Some(graphics) = bytes.strip_prefix(b"\x1b_G") {
+            let Some(end) = graphics.windows(2).position(|w| w == b"\x1b\\") else {
+                return false;
+            };
+            let Some(separator) = graphics[..end].iter().position(|b| *b == b';') else {
+                return false;
+            };
+            let id = &graphics[..separator];
+            let status = &graphics[separator + 1..end];
+            if id.len() < 3
+                || !matches!(&id[..2], b"i=" | b"I=")
+                || !id[2..].iter().all(u8::is_ascii_digit)
+                || !matches!(status, b"OK" | b"ENOTSUPPORTED")
+            {
+                return false;
+            }
+            bytes = &graphics[end + 2..];
         } else {
             return false;
         }
@@ -4856,6 +4979,8 @@ mod tests {
             return;
         }
 
+        let profile = tempfile::tempdir().expect("isolated hc test profile");
+        crate::core::config::set_config_dir(profile.path().to_path_buf());
         let (read, write, mut fake_read, mut fake_write) = transport();
         let fake = std::thread::spawn(move || {
             let hello = read_json_line(&mut fake_read);
@@ -4893,6 +5018,7 @@ mod tests {
             }
             let run = run.unwrap();
             let params = &run["params"];
+            doc["labels"] = params["labels"].clone();
             assert_eq!(params["labels"]["hitty.pane"], "%7");
             assert_eq!(params["env"]["HITTY_PANE"], "7");
             assert_eq!(params["env"]["TERM_PROGRAM"], "hitty");
@@ -6438,6 +6564,7 @@ mod tests {
                     connection: Arc::new(Mutex::new(Weak::new())),
                 }),
                 writer: writer.clone(),
+                input_failed: AtomicBool::new(false),
                 shutting_down: Arc::new(AtomicBool::new(false)),
                 gate: Arc::new(OutputGate::new()),
                 state: state.clone(),

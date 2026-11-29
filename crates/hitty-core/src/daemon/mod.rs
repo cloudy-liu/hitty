@@ -14,6 +14,8 @@ pub mod handoff;
 /// herdr-core (`hc`) client: hosts pane PTYs in a Herdr core when
 /// `pane_engine` selects it (spike, cloudy-liu/hitty#23).
 pub mod hc;
+pub(crate) mod hc_lifecycle;
+pub mod hc_runtime;
 pub mod history;
 pub mod install;
 pub mod pane;

@@ -42,6 +42,7 @@ pub mod remote_workspace;
 pub mod reorder;
 pub mod right_panel;
 pub mod rounding;
+pub(crate) mod runtime_settings;
 pub mod scm;
 pub mod scrollbar;
 pub mod settings;

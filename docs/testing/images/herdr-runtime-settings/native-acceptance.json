@@ -1,0 +1,156 @@
+{
+  "profile": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-runtime-settings-_egmkvii",
+  "app": "C:\\Users\\cloudy\\.codex\\worktrees\\80ae\\hc-runtime\\target\\debug\\hitty-app.exe",
+  "isolated_hc": "D:\\gh-prj\\hitty-runtime-accept-af6aba95\\hc-isolated.exe",
+  "scale": 2.0,
+  "logical_viewport": [
+    1200,
+    820
+  ],
+  "terminal_before": {
+    "address": "t3",
+    "argv": [
+      "powershell.exe",
+      "-NoLogo",
+      "-NoProfile",
+      "-NoExit",
+      "-Command",
+      "Write-Output HITTY_RUNTIME_SETTINGS_SENTINEL"
+    ],
+    "cols": 200,
+    "created_ms": 1795891706177,
+    "cwd": "C:\\Users\\cloudy\\.codex\\worktrees\\80ae\\hc-runtime",
+    "die_with_parent": false,
+    "exit_code": null,
+    "finished_ms": null,
+    "identity": "ghostty",
+    "keep": false,
+    "labels": {},
+    "name": "runtime-settings-77b0aac2",
+    "notify": false,
+    "parent": null,
+    "pid": 26648,
+    "reason": null,
+    "reported": false,
+    "rm": false,
+    "rows": 120,
+    "screen": "exact",
+    "signal": null,
+    "state": "live",
+    "status": null,
+    "status_ms": null,
+    "template": null,
+    "title": "",
+    "turn": 0
+  },
+  "terminal_after": {
+    "address": "t3",
+    "argv": [
+      "powershell.exe",
+      "-NoLogo",
+      "-NoProfile",
+      "-NoExit",
+      "-Command",
+      "Write-Output HITTY_RUNTIME_SETTINGS_SENTINEL"
+    ],
+    "cols": 200,
+    "created_ms": 1795891706177,
+    "cwd": "C:\\Users\\cloudy\\.codex\\worktrees\\80ae\\hc-runtime",
+    "die_with_parent": false,
+    "exit_code": null,
+    "finished_ms": null,
+    "foreground": {
+      "argv": [
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "-NoLogo",
+        "-NoProfile",
+        "-NoExit",
+        "-Command",
+        "Write-Output HITTY_RUNTIME_SETTINGS_SENTINEL"
+      ],
+      "cwd": "C:\\Users\\cloudy\\.codex\\worktrees\\80ae\\hc-runtime",
+      "name": "powershell.exe",
+      "pid": 26648
+    },
+    "identity": "ghostty",
+    "keep": false,
+    "labels": {},
+    "name": "runtime-settings-77b0aac2",
+    "notify": false,
+    "parent": null,
+    "pid": 26648,
+    "reason": null,
+    "reported": false,
+    "rm": false,
+    "rows": 120,
+    "screen": "exact",
+    "signal": null,
+    "state": "live",
+    "status": null,
+    "status_ms": null,
+    "template": null,
+    "title": "",
+    "turn": 0
+  },
+  "persisted_engine": "native",
+  "preserved_shell": {
+    "program": "powershell.exe",
+    "args": [
+      "-NoLogo"
+    ]
+  },
+  "records": [
+    {
+      "scene": "native-available",
+      "capture": "hwnd=7015106 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=160565"
+    },
+    {
+      "scene": "native-enabled",
+      "capture": "hwnd=7015106 client=2400x1640 frame=2404x1642 printwindow=True pointer=click=1920,284 size=162796"
+    },
+    {
+      "scene": "native-selected",
+      "capture": "hwnd=7015106 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=160586"
+    },
+    {
+      "scene": "native-persisted",
+      "capture": "hwnd=2230502 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=160586"
+    },
+    {
+      "scene": "native-search-focus",
+      "capture": "hwnd=2230502 client=2400x1640 frame=2404x1642 printwindow=True pointer=click=200,174 size=162866"
+    },
+    {
+      "scene": "native-keyboard-focus",
+      "capture": "hwnd=2230502 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=161129"
+    },
+    {
+      "scene": "native-builtin",
+      "capture": "hwnd=2230502 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=160565"
+    },
+    {
+      "scene": "native-search-input",
+      "capture": "hwnd=2230502 client=2400x1640 frame=2404x1642 printwindow=True pointer=click=200,174 size=162846"
+    },
+    {
+      "scene": "native-search-hc",
+      "capture": "hwnd=2230502 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=167065"
+    },
+    {
+      "scene": "native-missing",
+      "capture": "hwnd=2951402 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=155829"
+    },
+    {
+      "scene": "native-incompatible",
+      "capture": "hwnd=8456408 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=161196"
+    },
+    {
+      "scene": "native-live-incompatible",
+      "capture": "hwnd=3737896 client=2400x1640 frame=2404x1642 printwindow=True pointer=click=1920,284 size=172736"
+    },
+    {
+      "scene": "native-override",
+      "capture": "hwnd=2623682 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=2280,140 size=165935"
+    }
+  ]
+}

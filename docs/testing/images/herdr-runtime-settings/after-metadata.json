@@ -1,0 +1,18 @@
+{
+    "revision":  "4c8ff563ae0e9375ba2935717990ca445caf48b3",
+    "platform":  "Windows / GPUI / PrintWindow",
+    "viewport":  [
+                     1200,
+                     820
+                 ],
+    "display_scale":  2.0,
+    "activity_reference_secs":  1795890288,
+    "source":  "Production HittyApp render; deterministic daemon messages, no live agent.",
+    "scenes":  [
+                   "runtime-settings-en",
+                   "runtime-settings-zh",
+                   "runtime-settings-ja"
+               ],
+    "source_state":  "Runtime Settings implementation working tree based on revision; formatting-only cleanup followed captures.",
+    "binary_sha256":  "7fc4d614898a56351ffba6c03841e34f19cba57597c4653fdca246be62134b27"
+}
