@@ -2635,7 +2635,8 @@ pub(crate) mod tests {
             .expect("attach the test terminal");
         // A short-lived shell may exit before terminal.run returns. Release
         // this test program only after the real output stream is attached.
-        core.input(channel, b"\r").expect("release the test program");
+        core.input(channel, b"\r")
+            .expect("release the test program");
 
         let mut output = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(15);

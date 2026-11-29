@@ -203,6 +203,7 @@ impl PaneSession {
         reply_wait: Duration,
     ) -> io::Result<PaneSession> {
         ClientMsg::Spawn {
+            recoverable_errors: true,
             cwd,
             size,
             shell,
@@ -229,6 +230,7 @@ impl PaneSession {
             Ok(DaemonMsg::Error(message)) => {
                 Err(io::Error::other(format!("daemon refused Spawn: {message}")))
             }
+            Ok(DaemonMsg::SpawnFailed(failure)) => Err(io::Error::other(failure)),
             Ok(other) => Err(unexpected_reply("Spawn", &other)),
             Err(e) if would_block(&e) => Err(io::Error::new(
                 io::ErrorKind::TimedOut,

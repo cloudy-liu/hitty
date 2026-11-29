@@ -728,6 +728,11 @@ fn fake_hc_failed_attach_recovers_existing_terminal_when_service_returns() {
         error.to_string().contains("existing terminal retained"),
         "{error}"
     );
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("a failed attach must return the identity the client can retry or close");
     std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let info = loop {
@@ -741,6 +746,10 @@ fn fake_hc_failed_attach_recovers_existing_terminal_when_service_returns() {
         std::thread::sleep(Duration::from_millis(50));
     };
     assert_eq!(info.runtime.terminal.as_deref(), Some("t1"));
+    assert_eq!(
+        info.pane_id, retained,
+        "retry must attach the original pane"
+    );
     assert_eq!(info.runtime.engine, "herdr-core");
     assert!(!instance.dir.path().join("terminal-t2").exists());
     instance
@@ -749,6 +758,49 @@ fn fake_hc_failed_attach_recovers_existing_terminal_when_service_returns() {
         .unwrap()
         .kill()
         .unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_failed_attach_can_be_closed_before_recovery() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "attach-fail").unwrap();
+    instance.start();
+    let error = instance
+        .panes()
+        .spawn(None, size(), None, None, None)
+        .unwrap_err();
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("the client must be able to close the retained terminal");
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: retained }
+        .encode(&mut close)
+        .unwrap();
+    assert!(matches!(
+        DaemonMsg::read(&mut close),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof
+    ));
+    // The server closes the connection after recording the close intention.
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while instance.dir.path().join("terminal-t1").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "closed retained terminal was not removed"
+        );
+        assert!(instance.panes().list().unwrap().is_empty());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    instance.stop();
+    instance.start();
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert!(!instance.dir.path().join("terminal-t2").exists());
     instance.stop();
 }
 
@@ -783,6 +835,7 @@ fn fake_hc_missing_or_finished_identity_never_restores_a_replacement_shell() {
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         ClientMsg::Spawn {
+            recoverable_errors: false,
             cwd: None,
             size: size(),
             shell: None,

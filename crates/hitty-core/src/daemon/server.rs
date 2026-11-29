@@ -99,6 +99,10 @@ impl crate::host::server::PaneDirectory for Registry {
         true
     }
 
+    fn supports_screen_block(&self) -> bool {
+        true
+    }
+
     fn agent_send(
         &self,
         pane: u64,
@@ -120,6 +124,17 @@ impl crate::host::server::PaneDirectory for Registry {
         self.get(pane)
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
             .collaboration_wait(request, timeout_ms)
+    }
+
+    fn agent_screen_blocked(
+        &self,
+        pane: u64,
+        request: &str,
+        session: &str,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .collaboration_screen_blocked(request, session)
     }
 
     fn pane_count(&self) -> u64 {
@@ -889,6 +904,17 @@ fn exit_now() -> ! {
     std::process::exit(0)
 }
 
+fn spawn_failure(message: String, retained_pane: Option<u64>, recoverable: bool) -> DaemonMsg {
+    if recoverable {
+        DaemonMsg::SpawnFailed(crate::daemon::protocol::SpawnFailure {
+            retained_pane,
+            message,
+        })
+    } else {
+        DaemonMsg::Error(message)
+    }
+}
+
 fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
     let mut read_stream = stream;
 
@@ -915,6 +941,7 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             owner,
             workspace,
             restore,
+            recoverable_errors,
         } => {
             let lifecycle = registry.lifecycle.lock().unwrap();
             if let Some(previous) = restore.as_ref().map(|r| r.pane_id) {
@@ -923,7 +950,10 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                     .any(|i| i.pane == previous && !i.closed)
                 {
                     let mut w = write_stream;
-                    DaemonMsg::Error(format!("hc pane %{previous} retains its original terminal; wait for recovery or close it explicitly before starting a new shell")).encode(&mut w)?;
+                    let message = format!(
+                        "hc pane %{previous} retains its original terminal; wait for recovery or close it explicitly before starting a new shell"
+                    );
+                    spawn_failure(message, Some(previous), recoverable_errors).encode(&mut w)?;
                     return Ok(());
                 }
             }
@@ -954,7 +984,15 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                         // The daemon's own error is already a sentence; a second
                         // "spawn failed:" in front of it only pads the one the
                         // window ends up showing.
-                        let _ = DaemonMsg::Error(format!("{e}")).encode(&mut w);
+                        let retained = crate::daemon::hc_lifecycle::identities()
+                            .map(|identities| identities.iter().any(|i| i.pane == id && !i.closed))
+                            // If the identity journal cannot be read, retaining
+                            // the allocated ID is safer than inviting a retry
+                            // that can start a second shell.
+                            .unwrap_or(true)
+                            .then_some(id);
+                        let _ = spawn_failure(format!("{e}"), retained, recoverable_errors)
+                            .encode(&mut w);
                         return Err(e);
                     }
                 };

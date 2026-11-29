@@ -206,9 +206,12 @@ pub fn ask(args: AskArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Ou
 }
 
 fn require_collaboration(backend: &mut dyn Backend) -> Result<()> {
-    if !backend.hello()?.has_feature(feature::AGENT_COLLABORATION) {
+    let hello = backend.hello()?;
+    if !hello.has_feature(feature::AGENT_COLLABORATION)
+        || !hello.has_feature(feature::AGENT_SCREEN_BLOCK)
+    {
         bail!(
-            "this server does not support correlated agent collaboration; update the target server before sending"
+            "this server does not support correlated agent collaboration with screen-block cancellation; update the target server before sending"
         );
     }
     Ok(())
@@ -260,7 +263,14 @@ pub(crate) fn wait_request(
             ) == Some(AgentStatus::Waiting)
                 && !result.finished()
             {
-                result.status = "waiting".into();
+                result = request(
+                    backend,
+                    ControlRequest::AgentScreenBlocked {
+                        pane,
+                        request_id: request_id.into(),
+                        session_id: result.session_id.clone(),
+                    },
+                )?;
             }
         }
         if result.finished() || result.status == "waiting" {
@@ -565,6 +575,34 @@ mod tests {
         );
         assert_eq!(code, 0);
         assert_eq!(result["status"], "waiting");
+    }
+
+    #[test]
+    fn wait_reports_the_same_permission_title_as_peers_with_stale_done_hooks() {
+        let mut backend = backend();
+        backend.machine.panes[1].osc_title = Some("Action Required".into());
+        backend.capture_segments = shows(CODEX_READY);
+        script(
+            &mut backend,
+            vec![
+                vec![codex(AgentStatus::Done, 3)],
+                vec![codex(AgentStatus::Done, 3)],
+            ],
+        );
+        let (code, peers) = json_of(run(&["peers"], &mut backend).unwrap());
+        assert_eq!(code, 0);
+        assert_eq!(peers["peers"][0]["status"], "waiting");
+
+        let (code, waited) = json_of(
+            run(
+                &["wait", "%52", "--until", "waiting", "--timeout", "0"],
+                &mut backend,
+            )
+            .unwrap(),
+        );
+        assert_eq!(code, 0, "the current title must override stale Done hooks");
+        assert_eq!(waited["status"], peers["peers"][0]["status"]);
+        assert_eq!(waited["matched"], true);
     }
 
     #[test]

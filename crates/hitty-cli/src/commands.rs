@@ -1009,8 +1009,8 @@ fn event_line(event: &ControlEvent) -> String {
 /// A poll rather than an `events` subscription on purpose: a one-shot,
 /// stateless question composes into scripts (`hitty wait %3 && hitty capture %3
 /// --plain`), survives a server restart mid-wait, and needs no cursor
-/// management. At the default 500ms interval an agent wait costs one aggregate
-/// control request per tick — the same request `hitty agents` makes once.
+/// management. Each poll reads hook state and the pane's current title before
+/// reconciling them with the captured screen.
 fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
     use hitty_core::core::cli_agent::AgentStatus;
     use std::time::{Duration, Instant};
@@ -1019,8 +1019,7 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
     /// snapshot carries no liveness of its own and the daemon keeps a dead
     /// pane in its registry until it is closed, so an agent that died
     /// mid-turn would otherwise report `working` until the timeout. Every
-    /// few polls is cheap; the fast path — the first poll already answers —
-    /// still costs exactly one request.
+    /// few polls is cheap; a matching first poll still answers immediately.
     const LIVENESS_EVERY: u32 = 4;
 
     /// Where the pane stood the moment we looked. `None` is "no agent state
@@ -1047,14 +1046,8 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
         let entry = agent_states(backend)?
             .into_iter()
             .find(|s| s.pane_id == pane);
-        let machine = if entry.is_none() {
-            Some(fetch_machine(backend)?)
-        } else {
-            None
-        };
-        let record = machine
-            .as_ref()
-            .and_then(|m| m.panes.iter().find(|p| p.id == pane && p.live));
+        let machine = fetch_machine(backend)?;
+        let record = machine.panes.iter().find(|p| p.id == pane && p.live);
         let agent = entry
             .as_ref()
             .and_then(|e| e.agent)
@@ -1084,8 +1077,7 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
             // shell, or an agent whose hooks never got installed — and a dead
             // or vanished one has exited. Reporting `idle` here (as this once
             // did) made `--until idle` answer "finished" about a pane that was
-            // midway through a build. The machine tree is only fetched on this
-            // branch — while an agent is reporting, its state alone answers.
+            // midway through a build.
             None if record.is_some() => WaitState::NoAgent,
             None => WaitState::Exit,
         };
@@ -3046,7 +3038,7 @@ mod tests {
         });
     }
 
-    /// The happy path is one aggregate poll: a matching agent state answers
+    /// The happy path is one poll: a matching agent state answers
     /// immediately, carrying the event's message and native session id — the
     /// two things an orchestrator needs to act on the wake-up.
     #[test]
@@ -3068,8 +3060,10 @@ mod tests {
         // …and flagged as a state we merely walked in on, not one we watched
         // the pane move into: it may be answering a previous turn.
         assert_eq!(json["stale"], true);
-        // The machine tree was never consulted — the agent state alone answered.
-        assert_eq!(backend.control_calls, vec![ControlRequest::AgentStates]);
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::AgentStates, ControlRequest::MachineGet]
+        );
     }
 
     /// `--changed` is the fix for a level-triggered status: right after a

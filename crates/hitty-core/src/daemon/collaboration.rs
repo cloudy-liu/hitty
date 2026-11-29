@@ -57,6 +57,8 @@ impl RequestResult {
 pub(crate) struct Requests {
     records: VecDeque<RequestResult>,
     active: Option<String>,
+    session_id: Option<String>,
+    prompt: Option<String>,
     turn_id: Option<String>,
     pending_send: Option<(String, Arc<AtomicBool>)>,
 }
@@ -117,7 +119,7 @@ impl Requests {
             match result {
                 Delivery::Delivered => {
                     record.delivery = "delivered".into();
-                    if !record.prompt_accepted && !finished {
+                    if !record.prompt_accepted && !finished && record.status != "waiting" {
                         record.status = "delivered".into();
                     }
                 }
@@ -140,7 +142,7 @@ impl Requests {
                     if !record.prompt_accepted {
                         record.delivery = "uncertain".into();
                     }
-                    if !record.prompt_accepted && !finished {
+                    if !record.prompt_accepted && !finished && record.status != "waiting" {
                         record.status = "delivery_uncertain".into();
                     }
                     record.message = Some(error);
@@ -157,11 +159,45 @@ impl Requests {
             }
         }
         self.active = None;
+        self.session_id = None;
+        self.prompt = None;
         self.turn_id = None;
     }
 
     pub(crate) fn sending(&mut self, request: String, cancelled: Arc<AtomicBool>) {
         self.pending_send = Some((request, cancelled));
+    }
+
+    pub(crate) fn screen_blocked(&mut self, id: &str, session: &str) -> io::Result<RequestResult> {
+        let record = self
+            .records
+            .iter_mut()
+            .find(|r| r.request_id == id)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "unknown or expired collaboration request",
+                )
+            })?;
+        if record.session_id != session {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "screen observation belongs to another Agent conversation",
+            ));
+        }
+        if !record.finished() {
+            record.status = "waiting".into();
+            record.reason = Some("screen_blocked".into());
+            record.message = Some("the Agent screen needs human input".into());
+            if let Some((request, cancelled)) = &self.pending_send {
+                if request == id {
+                    cancelled.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        // Only the original delivery worker can say cancelled, delivered or
+        // uncertain. An observation is never proof that no bytes were typed.
+        Ok(record.clone())
     }
 
     fn cancel_pending(&self) {
@@ -171,6 +207,11 @@ impl Requests {
     }
 
     pub(crate) fn session(&mut self, session_id: Option<&str>) {
+        if self.session_id.as_deref() != session_id {
+            self.session_id = session_id.map(str::to_owned);
+            self.prompt = None;
+            self.turn_id = None;
+        }
         if self
             .records
             .iter()
@@ -205,6 +246,17 @@ impl Requests {
         {
             return false;
         }
+        // Claude has no turn ID, and a delayed completion can belong to a
+        // human prompt as well as an older ask. Reject known foreign turns
+        // before they mutate the Agent state or publish idle to the core.
+        if event
+            .prompt
+            .as_ref()
+            .zip(self.prompt.as_ref())
+            .is_some_and(|(a, b)| a != b)
+        {
+            return false;
+        }
         if let Some(active) = &self.active {
             if event
                 .prompt
@@ -225,6 +277,7 @@ impl Requests {
             }
             AgentEventKind::SessionEnd => self.ended("exited"),
             AgentEventKind::PromptSubmit => {
+                self.session(event.session_id.as_deref());
                 let accepted = event.prompt.as_deref().and_then(request_in_prompt);
                 if let Some(previous) = &self.active {
                     if let Some(record) =
@@ -236,6 +289,7 @@ impl Requests {
                     }
                 }
                 self.active = None;
+                self.prompt = event.prompt.clone();
                 self.turn_id = event.turn_id.clone();
                 if let Some(record) = self.records.iter_mut().find(|r| {
                     Some(r.request_id.as_str()) == accepted

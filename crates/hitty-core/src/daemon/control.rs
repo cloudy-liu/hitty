@@ -122,6 +122,7 @@ pub mod feature {
     pub const MACHINE_TREE: &str = "machine-tree";
     pub const PANE_ACTIVITY: &str = "pane-activity";
     pub const AGENT_COLLABORATION: &str = "agent-collaboration-v1";
+    pub const AGENT_SCREEN_BLOCK: &str = "agent-screen-block-v1";
     pub const STDIO_BRIDGE: &str = "stdio-bridge";
 }
 
@@ -329,6 +330,11 @@ pub enum ControlRequest {
         request_id: String,
         timeout_ms: u64,
     },
+    AgentScreenBlocked {
+        pane: u64,
+        request_id: String,
+        session_id: String,
+    },
     Routes,
     Status,
 }
@@ -419,7 +425,9 @@ impl ControlRequest {
             | PaneSetRatio { .. }
             | PaneMove { .. }
             | PaneReplace { .. } => Duration::from_secs(10),
-            AgentSend { .. } | AgentWait { .. } => Duration::from_secs(10),
+            AgentSend { .. } | AgentWait { .. } | AgentScreenBlocked { .. } => {
+                Duration::from_secs(10)
+            }
             RecordPaneActivity { .. } | AgentStates | Routes | Status => Duration::from_secs(5),
         }
     }

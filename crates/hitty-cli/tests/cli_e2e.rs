@@ -96,6 +96,14 @@ fn main() {
             ask_reaches_the_agent_on_the_right_and_returns_its_answer,
         ),
         (
+            "screen_only_permission_cancels_a_queued_ask",
+            screen_only_permission_cancels_a_queued_ask,
+        ),
+        (
+            "screen_only_permission_preserves_completed_delivery",
+            screen_only_permission_preserves_completed_delivery,
+        ),
+        (
             "status_reports_the_live_server",
             status_reports_the_live_server,
         ),
@@ -196,6 +204,22 @@ fn run_agent_fixture() {
     println!("\x1b[?2004hHITTY_AGENT_READY");
     std::io::stdout().flush().expect("flush fixture readiness");
 
+    let screen_block = std::env::args().any(|arg| arg == "--screen-block");
+    let profile = PathBuf::from(std::env::var_os("HITTY_DATA_DIR").unwrap());
+    if screen_block {
+        let profile = profile.clone();
+        std::thread::spawn(move || {
+            while !profile.join("show-permission").exists() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // Neither a permission hook nor a native status report accompanies
+            // this screen: the CLI safeguard must stop the queued delivery.
+            print!(
+                "\x1b[2J\x1b[HDo you want to proceed?\r\n1. Yes\r\n2. No\r\nEnter to confirm\r\nEsc to cancel\r\n"
+            );
+            std::io::stdout().flush().unwrap();
+        });
+    }
     let mut input = Vec::new();
     let mut chunk = [0_u8; 1024];
     loop {
@@ -206,6 +230,10 @@ fn run_agent_fixture() {
             return;
         }
         input.extend_from_slice(&chunk[..read]);
+        if screen_block {
+            std::fs::write(profile.join("fixture-input"), &input).unwrap();
+            continue;
+        }
         if input
             .windows(b"HITTY_REPLACE_SESSION".len())
             .any(|s| s == b"HITTY_REPLACE_SESSION")
@@ -273,6 +301,14 @@ fn run_agent_fixture() {
             report(
                 serde_json::json!({"agent":"claude", "event":"stop", "session_id":"e2e-session", "prompt":"[hitty ask request=00000000-0000-4000-8000-000000000001]", "reply":"STALE_ANSWER"}),
             );
+        }
+        if question == "STALE_HUMAN_STOP" {
+            // A hook adapter can report the human turn's completion twice,
+            // with the duplicate arriving after this peer request began.
+            report(
+                serde_json::json!({"agent":"claude", "event":"stop", "session_id":"e2e-session", "prompt":"intervening human question", "reply":"HUMAN_ONLY_ANSWER"}),
+            );
+            std::thread::sleep(Duration::from_secs(2));
         }
         // Repaint, as a TUI does: what is on screen is not the answer.
         println!("thinking about it…");
@@ -384,6 +420,13 @@ impl Daemon {
         let own = std::env::current_exe().expect("own test binary path");
         let mut command = Command::new(&own);
         if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+            let config = dir.path().join("hc-config/herdr-core");
+            std::fs::create_dir_all(&config).unwrap();
+            std::fs::write(
+                config.join("config.toml"),
+                "notes = false\ndraft_wait = 10\n",
+            )
+            .unwrap();
             std::fs::write(
                 dir.path().join("config.json"),
                 r#"{"pane_engine":"herdr-core"}"#,
@@ -831,6 +874,163 @@ fn send_enter_submits_in_a_paste_aware_raw_mode_tui(daemon: &Daemon) {
     collect_pane_output_until(&mut pane, b"HITTY_PASTE_AWARE_SUBMITTED");
 }
 
+fn screen_only_permission_cancels_a_queued_ask(daemon: &Daemon) {
+    screen_only_permission(daemon, true);
+}
+
+fn screen_only_permission_preserves_completed_delivery(daemon: &Daemon) {
+    screen_only_permission(daemon, false);
+}
+
+fn screen_only_permission(daemon: &Daemon, hold_draft: bool) {
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_none() {
+        eprintln!("queued draft regression requires HITTY_CLI_E2E_HC");
+        return;
+    }
+    use hitty_core::core::machine::{Axis, PaneSeed};
+    use hitty_core::daemon::control::ControlRequest;
+
+    let created = daemon.run_json(&["new", &workdir()]);
+    let workspace = created["id"].as_str().unwrap();
+    let caller = created["pane"].as_u64().unwrap();
+    let fixture = std::env::current_exe().unwrap();
+    #[cfg(unix)]
+    let fixture = {
+        let named = daemon.dir.path().join("claude");
+        std::os::unix::fs::symlink(&fixture, &named).unwrap();
+        named
+    };
+    let mut pane = PaneClient::at(daemon.pane_endpoint())
+        .spawn(
+            None,
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            Some(ShellSpec {
+                program: fixture.display().to_string(),
+                args: vec![AGENT_FIXTURE_ARG.into(), "--screen-block".into()],
+                args_are_hitty_defaults: false,
+            }),
+            Some(workspace.into()),
+            Some(workspace.into()),
+        )
+        .unwrap();
+    pane.set_recv_timeout(Some(SETTLE_WITHIN)).unwrap();
+    collect_pane_output_until(&mut pane, b"HITTY_AGENT_READY");
+    let id = pane.pane_id();
+    let actual = PaneClient::at(daemon.pane_endpoint()).list().unwrap();
+    assert_eq!(
+        actual
+            .iter()
+            .find(|p| p.pane_id == id)
+            .unwrap()
+            .runtime
+            .engine,
+        "herdr-core"
+    );
+    ControlClient::connect_at(
+        &daemon.control_endpoint(),
+        &ControlHello::host_rpc("e2e", "e2e"),
+    )
+    .unwrap()
+    .request(ControlRequest::PaneSplit {
+        workspace: workspace.parse().unwrap(),
+        pane: caller,
+        axis: Axis::Horizontal,
+        ratio: 0.5,
+        new: PaneSeed {
+            pane: id,
+            cwd: None,
+            ssh_spec: None,
+            agent: None,
+            shell: None,
+        },
+        first: false,
+    })
+    .unwrap();
+    let address = format!("%{id}");
+    if hold_draft {
+        daemon.run_ok(&["send", &address, "unfinished human draft"]);
+    }
+    let drafted = Instant::now();
+    let queued = daemon.run_json(&["ask", &address, "MUST_NOT_REACH_PERMISSION", "--no-wait"]);
+    assert_eq!(queued["delivery"], "pending", "{queued}");
+    let request = queued["request_id"].as_str().unwrap();
+    let wait = || {
+        daemon.run(&[
+            "wait",
+            &address,
+            "--request",
+            request,
+            "--timeout",
+            "0",
+            "--json",
+        ])
+    };
+    if !hold_draft {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let output = wait();
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            if result["delivery"] == "delivered" {
+                break;
+            }
+            assert!(Instant::now() < deadline, "send never finished: {result}");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let received = loop {
+            let received =
+                std::fs::read(daemon.dir.path().join("fixture-input")).unwrap_or_default();
+            if received.ends_with(b"\r") {
+                break received;
+            }
+            assert!(Instant::now() < deadline, "fixture did not receive Enter");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(String::from_utf8_lossy(&received).contains("MUST_NOT_REACH_PERMISSION"));
+    }
+    std::fs::write(daemon.dir.path().join("show-permission"), "show").unwrap();
+    collect_pane_output_until(&mut pane, b"Esc to cancel");
+    let observed = wait();
+    let observed_json: serde_json::Value = serde_json::from_slice(&observed.stdout).unwrap();
+    assert_eq!(observed.status.code(), Some(3), "{observed_json}");
+    assert_eq!(observed_json["status"], "waiting");
+    assert_eq!(
+        observed_json["delivery"],
+        if hold_draft { "pending" } else { "delivered" }
+    );
+    let states = daemon.run_json(&["agents"]);
+    assert_eq!(states["agents"][0]["state"]["status"], "idle", "{states}");
+
+    if !hold_draft {
+        let settled = wait();
+        let result: serde_json::Value = serde_json::from_slice(&settled.stdout).unwrap();
+        assert_eq!(settled.status.code(), Some(3), "{result}");
+        assert_eq!(
+            result["delivery"], "delivered",
+            "a late observation cannot claim safe cancellation"
+        );
+        return;
+    }
+    // Outlast the real core's ten-second draft guard without any more input.
+    // The old bug pasted the queued ask and Enter into this unchanged screen.
+    std::thread::sleep(Duration::from_secs(12).saturating_sub(drafted.elapsed()));
+    let received = std::fs::read(daemon.dir.path().join("fixture-input")).unwrap();
+    assert_eq!(
+        received, b"unfinished human draft",
+        "queued ask reached a permission screen"
+    );
+    let settled = wait();
+    let settled_json: serde_json::Value = serde_json::from_slice(&settled.stdout).unwrap();
+    assert_eq!(settled.status.code(), Some(1), "{settled_json}");
+    assert_eq!(settled_json["status"], "rejected");
+    assert_eq!(settled_json["delivery"], "cancelled");
+    assert_eq!(settled_json["prompt_accepted"], false);
+}
+
 /// The whole path a user's "ask the Claude on the right" takes: a direction
 /// resolved against the real layout, a multi-line message pasted into a raw-mode
 /// program and submitted, the turn awaited, and the agent's own answer — longer
@@ -1063,6 +1263,25 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
     let superseded: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(superseded["status"], "superseded");
     assert_eq!(superseded["reply"], serde_json::Value::Null);
+
+    let reply = json_of(&[
+        "ask",
+        "right",
+        "STALE_HUMAN_STOP",
+        "--timeout",
+        "10",
+        "--interval",
+        "50",
+        "--json",
+    ]);
+    assert_eq!(reply["answered"], true, "{reply}");
+    assert!(
+        reply["reply"]
+            .as_str()
+            .unwrap()
+            .starts_with("ANSWER[STALE_HUMAN_STOP]"),
+        "a delayed human completion must not end the peer request: {reply}"
+    );
 
     let output = from_caller(&["ask", "right", "PERMISSION", "--timeout", "10", "--json"]);
     assert_eq!(output.status.code(), Some(3));

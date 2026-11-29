@@ -2706,6 +2706,15 @@ impl DaemonPane {
         }
     }
 
+    pub(crate) fn collaboration_screen_blocked(
+        &self,
+        request_id: &str,
+        session_id: &str,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        let mut state = self.state.lock().unwrap();
+        state.requests.screen_blocked(request_id, session_id)
+    }
+
     pub(crate) fn collaboration_wait(
         &self,
         request_id: &str,

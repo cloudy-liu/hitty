@@ -89,6 +89,9 @@ def main():
     endpoints = owned / "run"
     temporary.mkdir(mode=0o700)
     endpoints.mkdir(mode=0o700)
+    core_config = owned / "core-config" / "herdr-core"
+    core_config.mkdir(parents=True)
+    (core_config / "config.toml").write_text("notes = false\ndraft_wait = 10\n", encoding="utf-8")
     archive = owned / ("release" + suffix)
     if args.archive:
         shutil.copyfile(args.archive, archive)
@@ -154,6 +157,7 @@ fn main() {
         ("real-core-lifecycle", 5 if system == "windows" else 1, ["-p", "hitty-server", "--test", "herdr_engine", *target, "real_hc_", "--",
                                  "--skip", "real_hc_starts_cmder_with_isolated_history", "--test-threads=1", "--nocapture"]),
         ("real-core-collaboration", 1, ["-p", "hitty-cli", "--test", "cli_e2e", *target]),
+        ("real-core-screen-permission", 2, ["-p", "hitty-cli", "--test", "cli_e2e", *target]),
     ]
     report = {"version": VERSION, "platform": release, "sha256": actual, "session": session,
               "owned_runtime": str(owned), "temporary": str(temporary), "endpoints": str(endpoints),
@@ -163,11 +167,12 @@ fn main() {
         for name, minimum_passes, options in checks:
             command = ["cargo", "test", "--locked", *options]
             check_env = env.copy()
-            if name == "real-core-collaboration":
+            if name in ("real-core-collaboration", "real-core-screen-permission"):
                 # The CLI harness routes its own adapter through this outer shim,
                 # keeping its daemon and terminals on the same private core that
                 # this script stops. It uses controlled Agent events, not providers.
-                check_env.update(HITTY_CLI_E2E_HC=str(shim), HITTY_TEST_FILTER="ask_reaches")
+                case = "ask_reaches" if name == "real-core-collaboration" else "screen_only_permission"
+                check_env.update(HITTY_CLI_E2E_HC=str(shim), HITTY_TEST_FILTER=case)
             print(name, flush=True)
             with (evidence / (name + ".log")).open("wb") as log:
                 result = subprocess.run(command, cwd=REPO, env=check_env, stdout=log, stderr=subprocess.STDOUT,
@@ -180,6 +185,10 @@ fn main() {
                 # exact completed case instead of the standard libtest summary.
                 passed = len(re.findall(
                     r"^test ask_reaches_the_agent_on_the_right_and_returns_its_answer \.\.\. ok$",
+                    output, re.MULTILINE))
+            elif name == "real-core-screen-permission":
+                passed = len(re.findall(
+                    r"^test screen_only_permission_(?:cancels_a_queued_ask|preserves_completed_delivery) \.\.\. ok$",
                     output, re.MULTILINE))
             report["checks"].append({"name": name, "command": command,
                                      "exit_code": result.returncode, "passed": passed})

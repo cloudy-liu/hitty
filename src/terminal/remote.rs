@@ -595,12 +595,21 @@ impl RemoteTerminal {
                         "daemon not running ({first_err}); starting one failed: {start_err}"
                     ));
                 }
-                Self::spawn_once(route, size, cell_w, cell_h, retry_cwd, retry_shell, retry_owner, retry_restore)
-                    .map_err(|second_err| {
-                        anyhow::anyhow!(
-                            "daemon not running ({first_err}); started one but Spawn still failed: {second_err}"
-                        )
-                    })
+                Self::spawn_once(
+                    route,
+                    size,
+                    cell_w,
+                    cell_h,
+                    retry_cwd,
+                    retry_shell,
+                    retry_owner,
+                    retry_restore,
+                )
+                .map_err(|second_err| {
+                    second_err.context(format!(
+                        "daemon not running ({first_err}); started one but Spawn still failed"
+                    ))
+                })
             }
             Err(first_err)
                 if route.is_local() && daemon_disconnected_before_spawn_reply(&first_err) =>
@@ -611,9 +620,9 @@ impl RemoteTerminal {
                     ));
                 }
                 Self::spawn_once(route, size, cell_w, cell_h, retry_cwd, retry_shell, retry_owner, retry_restore).map_err(|second_err| {
-                    anyhow::anyhow!(
-                        "daemon disconnected before Spawn reply ({first_err}); restarted daemon but Spawn still failed: {second_err}"
-                    )
+                    second_err.context(format!(
+                        "daemon disconnected before Spawn reply ({first_err}); restarted daemon but Spawn still failed"
+                    ))
                 })
             }
             Err(err) => Err(err),
@@ -677,6 +686,10 @@ impl RemoteTerminal {
             owner,
             workspace,
             restore,
+            recoverable_errors: route.is_local()
+                && crate::daemon::spawn::local_daemon_supports(
+                    crate::daemon::protocol::FEATURE_SPAWN_FAILURE_IDENTITY,
+                ),
         }
         .encode(&mut stream)?;
         let pane_id = match spawn_reply(&mut stream, SPAWN_REPLY_WAIT, "Spawn")? {
@@ -684,6 +697,7 @@ impl RemoteTerminal {
             // Passed through, not wrapped: the caller already logs which
             // spawn this was, and the window shows only this text.
             DaemonMsg::Error(msg) => return Err(anyhow::anyhow!(msg)),
+            DaemonMsg::SpawnFailed(failure) => return Err(failure.into()),
             other => {
                 return Err(anyhow::anyhow!(
                     "unexpected daemon reply to Spawn: {other:?}"

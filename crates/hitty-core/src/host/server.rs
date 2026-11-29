@@ -41,6 +41,20 @@ pub trait PaneDirectory: Send + Sync {
     fn supports_collaboration(&self) -> bool {
         false
     }
+    fn supports_screen_block(&self) -> bool {
+        false
+    }
+    fn agent_screen_blocked(
+        &self,
+        _pane: u64,
+        _request: &str,
+        _session: &str,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "screen-block cancellation unavailable",
+        ))
+    }
     fn agent_send(
         &self,
         _pane: u64,
@@ -415,6 +429,13 @@ fn handshake<R: Read>(
         .is_some_and(|p| p.supports_collaboration())
     {
         features.push(feature::AGENT_COLLABORATION.into());
+    }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_screen_block())
+    {
+        features.push(feature::AGENT_SCREEN_BLOCK.into());
     }
     // The pane daemon's features ride along, same as `protocol_version` above:
     // a pane connection answers exactly one message, so a client that wanted
@@ -944,6 +965,25 @@ fn run_request(
                 .as_ref()
                 .ok_or_else(|| io::Error::other("no pane service"))?;
             let result = panes.agent_wait(pane, &request_id, timeout_ms)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentScreenBlocked {
+            pane,
+            request_id,
+            session_id,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_screen_blocked(pane, &request_id, &session_id)?;
             (
                 ReplyOk::Output(crate::host::Output {
                     status: Some(0),
