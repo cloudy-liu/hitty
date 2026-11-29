@@ -497,6 +497,16 @@ fn settings_search_entries() -> &'static [SearchEntry] {
         },
         SearchEntry {
             section: Terminal,
+            title: SettingsRuntime,
+            keywords: SettingsRuntimeSearch,
+        },
+        SearchEntry {
+            section: Terminal,
+            title: SettingsRuntimeCore,
+            keywords: SettingsRuntimeSearch,
+        },
+        SearchEntry {
+            section: Terminal,
             title: SettingsScrollSpeed,
             keywords: SettingsSearchScrollSpeedKeywords,
         },
@@ -919,6 +929,7 @@ pub(crate) struct SettingsState {
     pub(crate) agent_hooks_states: AgentHooksView,
     pub(crate) agent_hooks_seq: u64,
     pub(crate) agent_hooks_note: Option<(crate::core::agent_hooks::HookAgent, String)>,
+    pub(crate) hc_runtime: crate::ui::runtime_settings::RuntimeSettings,
     pub(crate) agent_launch_inputs: std::collections::HashMap<String, Entity<InputState>>,
     pub(crate) _subs: Vec<Subscription>,
 }
@@ -5311,6 +5322,166 @@ impl HittyApp {
             .into_any_element()
     }
 
+    fn render_runtime_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        use hitty_core::daemon::hc_runtime::{Availability, FailureKind, Progress};
+        let Some(settings) = self.active_settings() else {
+            return div().into_any_element();
+        };
+        let runtime = &settings.hc_runtime;
+        let selected = matches!(
+            cx.global::<Config>().pane_engine.as_deref(),
+            Some("herdr-core" | "herdr")
+        );
+        let engine_override = std::env::var_os("HITTY_PANE_ENGINE").map(|value| {
+            let engine = if matches!(value.to_str(), Some("herdr-core" | "herdr")) {
+                "herdr-core"
+            } else {
+                t(L10nKey::SettingsRuntimeBuiltin)
+            };
+            t_fmt(L10nKey::SettingsRuntimeOverride, &[("engine", engine)])
+        });
+        let busy = runtime.progress.is_some();
+        let incompatible = matches!(
+            runtime.availability,
+            Some(Availability::Incompatible { .. })
+        );
+        let missing = matches!(runtime.availability, Some(Availability::Missing));
+        let checking = runtime.availability.is_none();
+        let (status, detail) = match (&runtime.progress, &runtime.availability) {
+            (Some(Progress::Downloading { received, total }), _) => {
+                let amount = if let Some(total) = total.filter(|total| *total > 0) {
+                    format!(
+                        "{:.1} / {:.1} MB",
+                        *received as f64 / 1_000_000.,
+                        total as f64 / 1_000_000.
+                    )
+                } else {
+                    format!("{:.1} MB", *received as f64 / 1_000_000.)
+                };
+                (
+                    format!("{} {amount}", t(L10nKey::SettingsRuntimeDownload)),
+                    None,
+                )
+            }
+            (Some(progress), _) => (
+                t(match progress {
+                    Progress::Checking => L10nKey::SettingsRuntimeChecking,
+                    Progress::Verifying => L10nKey::SettingsRuntimeVerify,
+                    Progress::Installing => L10nKey::SettingsRuntimeInstallProgress,
+                    Progress::Connecting => L10nKey::SettingsRuntimeConnect,
+                    Progress::Downloading { .. } => unreachable!(),
+                })
+                .to_string(),
+                None,
+            ),
+            (_, Some(Availability::Compatible(runtime))) => (
+                t_fmt(
+                    L10nKey::SettingsRuntimeAvailable,
+                    &[("version", &runtime.version)],
+                ),
+                Some(runtime.path.display().to_string()),
+            ),
+            (_, Some(Availability::Incompatible { path, reason })) => (
+                t(L10nKey::SettingsRuntimeIncompatible).to_string(),
+                Some(format!("{}: {reason}", path.display())),
+            ),
+            (_, Some(Availability::Missing)) => {
+                (t(L10nKey::SettingsRuntimeMissing).to_string(), None)
+            }
+            _ => (t(L10nKey::SettingsRuntimeChecking).to_string(), None),
+        };
+        let failure = runtime.failure.as_ref().map(|error| {
+            let key = match error.kind {
+                FailureKind::Cancelled => L10nKey::SettingsRuntimeCancelled,
+                FailureKind::Incompatible => L10nKey::SettingsRuntimeIncompatible,
+                FailureKind::Download => L10nKey::SettingsRuntimeDownloadError,
+                FailureKind::Verification => L10nKey::SettingsRuntimeVerifyError,
+                FailureKind::Installation => L10nKey::SettingsRuntimeInstallError,
+                FailureKind::LiveCore => L10nKey::SettingsRuntimeLiveError,
+                FailureKind::Unsupported => L10nKey::SettingsRuntimeUnsupported,
+            };
+            format!("{}\n{}", t(key), error.detail)
+        });
+        let engine = self.segmented(
+            "term-engine",
+            &[t(L10nKey::SettingsRuntimeBuiltin), "herdr-core"],
+            usize::from(selected),
+            cx,
+            |this, index, _, cx| {
+                if index == 0 {
+                    this.use_builtin_runtime(cx);
+                } else {
+                    this.enable_hc_runtime(cx);
+                }
+            },
+        );
+        let action = if busy {
+            Button::new("hc-setup-cancel")
+                .small()
+                .label(t(L10nKey::Cancel))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_hc_setup(cx)))
+                .into_any_element()
+        } else if selected {
+            Button::new("hc-runtime-builtin")
+                .small()
+                .label(t(L10nKey::SettingsRuntimeUseBuiltin))
+                .on_click(cx.listener(|this, _, _, cx| this.use_builtin_runtime(cx)))
+                .into_any_element()
+        } else if incompatible {
+            Button::new("hc-runtime-check")
+                .small()
+                .label(t(L10nKey::SettingsRuntimeCheck))
+                .on_click(cx.listener(|this, _, _, cx| this.refresh_hc_runtime(cx)))
+                .into_any_element()
+        } else {
+            Button::new("hc-runtime-enable")
+                .small()
+                .primary()
+                .disabled(checking)
+                .label(t(if missing {
+                    L10nKey::SettingsRuntimeInstall
+                } else {
+                    L10nKey::SettingsRuntimeEnable
+                }))
+                .on_click(cx.listener(|this, _, _, cx| this.enable_hc_runtime(cx)))
+                .into_any_element()
+        };
+        let muted = cx.theme().muted_foreground;
+        let danger = cx.theme().danger;
+        v_flex()
+            .child(self.settings_row(
+                t(L10nKey::SettingsRuntime),
+                t(L10nKey::SettingsRuntimeDesc),
+                engine,
+                cx,
+            ))
+            .when_some(engine_override, |view, note| {
+                view.child(div().text_sm().text_color(muted).pb_2().child(note))
+            })
+            .child(self.settings_row(t(L10nKey::SettingsRuntimeCore), &status, action, cx))
+            .when_some(detail, |view, detail| {
+                view.child(
+                    div()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .pb_2()
+                        .child(detail),
+                )
+            })
+            .when_some(failure, |view, failure| {
+                view.child(
+                    div()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(danger)
+                        .pb_2()
+                        .child(failure),
+                )
+            })
+            .into_any_element()
+    }
+
     fn render_settings_terminal(&self, cx: &mut Context<Self>) -> AnyElement {
         let foreground = cx.theme().foreground;
         let cfg = cx.global::<Config>();
@@ -5495,6 +5666,8 @@ impl HittyApp {
             .into_any_element();
 
         v_flex()
+            .child(self.render_runtime_settings(cx))
+            .child(self.section_rule(cx))
             .child(self.render_shell_group(cx))
             .child(self.section_rule(cx))
             .child(self.section_header(t(L10nKey::SettingsScrolling), cx))

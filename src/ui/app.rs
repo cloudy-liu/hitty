@@ -6020,6 +6020,7 @@ impl HittyApp {
             agent_hooks_states: crate::ui::settings::AgentHooksView::Loading,
             agent_hooks_seq: 0,
             agent_hooks_note: None,
+            hc_runtime: crate::ui::runtime_settings::RuntimeSettings::default(),
             agent_launch_inputs,
             _subs: subs,
         });
@@ -6033,6 +6034,7 @@ impl HittyApp {
         }
         self.rebuild_theme_editor(window, cx);
         self.ensure_agent_hooks_loaded(cx);
+        self.refresh_hc_runtime(cx);
         cx.notify();
     }
 
