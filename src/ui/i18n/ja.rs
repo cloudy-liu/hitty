@@ -2,6 +2,54 @@ use super::L10nKey;
 
 pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
     Some(match key {
+        L10nKey::SettingsRuntime => "ターミナルエンジン",
+        L10nKey::SettingsRuntimeCore => "herdr-core",
+        L10nKey::SettingsRuntimeDesc => {
+            "新しいローカルペインに適用します。既存のペインは現在のエンジンで動作を続けます。SSH と WSL は変わりません。"
+        }
+        L10nKey::SettingsRuntimeSearch => {
+            "herdr hc ランタイム バックエンド インストール 有効化 エンジン ターミナル"
+        }
+        L10nKey::SettingsRuntimeBuiltin => "内蔵エンジン",
+        L10nKey::SettingsRuntimeUseBuiltin => "内蔵エンジンを使用",
+        L10nKey::SettingsRuntimeOverride => {
+            "HITTY_PANE_ENGINE により現在は {engine} が優先されます。保存した選択を適用するには、この環境変数を外して Hitty とデーモンを起動してください。"
+        }
+        L10nKey::SettingsRuntimeAvailable => {
+            "hc {version} をインストール済み。有効化時に実行中の共有 core を確認します。"
+        }
+        L10nKey::SettingsRuntimeMissing => {
+            "未インストールです。herdr-core 0.1.21 をダウンロードして検証後に有効化します。"
+        }
+        L10nKey::SettingsRuntimeIncompatible => {
+            "現在のインストールは非互換です。互換性のある hc を指定して再確認してください。Hitty は置換や再起動を行いません。"
+        }
+        L10nKey::SettingsRuntimeInstall => "インストールして有効化",
+        L10nKey::SettingsRuntimeEnable => "herdr-core を有効化",
+        L10nKey::SettingsRuntimeCheck => "再確認",
+        L10nKey::SettingsRuntimeChecking => "インストール済みのランタイムを確認中…",
+        L10nKey::SettingsRuntimeDownload => "herdr-core をダウンロード中…",
+        L10nKey::SettingsRuntimeVerify => "ダウンロードを検証中…",
+        L10nKey::SettingsRuntimeInstallProgress => "検証済みランタイムをインストール中…",
+        L10nKey::SettingsRuntimeConnect => "実行中の core を確認中…",
+        L10nKey::SettingsRuntimeDownloadError => {
+            "ダウンロードに失敗しました。接続やプロキシを確認して再試行してください。"
+        }
+        L10nKey::SettingsRuntimeVerifyError => {
+            "ダウンロードの検証に失敗しました。再試行して新しくダウンロードしてください。"
+        }
+        L10nKey::SettingsRuntimeInstallError => {
+            "設定を完了できませんでした。ディレクトリの権限とディスク空き容量を確認して再試行してください。"
+        }
+        L10nKey::SettingsRuntimeLiveError => {
+            "実行中の core が利用できないか非互換です。hc のインストールで解決してから再試行してください。Hitty は再起動を行いません。"
+        }
+        L10nKey::SettingsRuntimeUnsupported => {
+            "このプラットフォーム用の検証済み herdr-core はありません。"
+        }
+        L10nKey::SettingsRuntimeCancelled => {
+            "設定をキャンセルしました。選択中のエンジンは変わりません。"
+        }
         L10nKey::SearchTabs => "タブを検索…",
         L10nKey::SearchFiles => "ファイルを検索…",
         L10nKey::SearchThemes => "テーマを検索…",

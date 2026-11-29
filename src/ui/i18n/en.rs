@@ -2,6 +2,50 @@ use super::L10nKey;
 
 pub fn translate_en(key: L10nKey) -> &'static str {
     match key {
+        L10nKey::SettingsRuntime => "Terminal engine",
+        L10nKey::SettingsRuntimeCore => "herdr-core",
+        L10nKey::SettingsRuntimeDesc => {
+            "For new local panes. Existing panes keep running with their current engine. SSH and WSL are unchanged."
+        }
+        L10nKey::SettingsRuntimeSearch => "herdr hc runtime backend install enable engine terminal",
+        L10nKey::SettingsRuntimeBuiltin => "Built-in",
+        L10nKey::SettingsRuntimeUseBuiltin => "Use built-in",
+        L10nKey::SettingsRuntimeOverride => {
+            "HITTY_PANE_ENGINE currently forces {engine}. Launch Hitty and its daemon without this override to apply the saved choice."
+        }
+        L10nKey::SettingsRuntimeAvailable => {
+            "Installed: hc {version}. Enabling checks the running shared core."
+        }
+        L10nKey::SettingsRuntimeMissing => {
+            "Not installed. Download and verify herdr-core 0.1.21 to enable it."
+        }
+        L10nKey::SettingsRuntimeIncompatible => {
+            "This installation is incompatible. Choose a compatible hc installation, then check again. Hitty will not replace or restart it."
+        }
+        L10nKey::SettingsRuntimeInstall => "Install and enable",
+        L10nKey::SettingsRuntimeEnable => "Enable herdr-core",
+        L10nKey::SettingsRuntimeCheck => "Check again",
+        L10nKey::SettingsRuntimeChecking => "Checking the installed runtime…",
+        L10nKey::SettingsRuntimeDownload => "Downloading herdr-core…",
+        L10nKey::SettingsRuntimeVerify => "Verifying the download…",
+        L10nKey::SettingsRuntimeInstallProgress => "Installing the verified runtime…",
+        L10nKey::SettingsRuntimeConnect => "Checking the running core…",
+        L10nKey::SettingsRuntimeDownloadError => {
+            "Download failed. Check your connection or proxy, then try again."
+        }
+        L10nKey::SettingsRuntimeVerifyError => {
+            "The download failed verification. Try again to download a fresh copy."
+        }
+        L10nKey::SettingsRuntimeInstallError => {
+            "Setup could not finish. Check directory access and available disk space, then try again."
+        }
+        L10nKey::SettingsRuntimeLiveError => {
+            "The running core is unavailable or incompatible. Resolve it in your hc installation, then try again. Hitty will not restart it."
+        }
+        L10nKey::SettingsRuntimeUnsupported => {
+            "No reviewed herdr-core release is available for this platform."
+        }
+        L10nKey::SettingsRuntimeCancelled => "Setup cancelled. Your selected engine is unchanged.",
         L10nKey::SearchTabs => "Search tabs…",
         L10nKey::SearchFiles => "Search files…",
         L10nKey::SearchThemes => "Search themes…",

@@ -165,6 +165,7 @@ pub(crate) struct Core {
     alive: AtomicBool,
     epoch: AtomicU64,
     watching: AtomicBool,
+    version: Mutex<String>,
     mirror: Mutex<Mirror>,
     changed: Condvar,
     #[cfg(test)]
@@ -259,6 +260,7 @@ impl Core {
             alive: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             watching: AtomicBool::new(false),
+            version: Mutex::new(String::new()),
             mirror: Mutex::new(Mirror::default()),
             changed: Condvar::new(),
             #[cfg(test)]
@@ -321,6 +323,10 @@ impl Core {
         if let Err(problem) = check_hello(&reply) {
             return fail(child, anyhow::anyhow!("incompatible herdr-core: {problem}"));
         }
+        *self.version.lock().unwrap() = reply.get("result").unwrap_or(&reply)["version"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         *self.conn.lock().unwrap() = Some(Conn {
             child,
             writer: Box::new(writer),
@@ -956,7 +962,17 @@ fn spawn_connect_child() -> anyhow::Result<(
     Option<StdChild>,
 )> {
     let binary = locate()?;
-    let mut command = Command::new(&binary);
+    spawn_connect_binary(&binary)
+}
+
+fn spawn_connect_binary(
+    binary: &std::path::Path,
+) -> anyhow::Result<(
+    Box<dyn Read + Send>,
+    Box<dyn Write + Send>,
+    Option<StdChild>,
+)> {
+    let mut command = Command::new(binary);
     command
         .arg("connect")
         .env_remove("HC_SESSION")
@@ -986,40 +1002,34 @@ fn spawn_connect_child() -> anyhow::Result<(
     Ok((Box::new(stdout), Box::new(stdin), Some(child)))
 }
 
+/// Validate the running shared core, closing only our probe transport. This
+/// never sends an update, restart, or terminal-management request.
+pub(crate) fn validate_live(binary: &std::path::Path) -> anyhow::Result<()> {
+    let (read, write, child) = spawn_connect_binary(binary)?;
+    let core = Core::from_transport(read, write, child)?;
+    let version = core.version.lock().unwrap().clone();
+    core.on_connection_lost(core.epoch.load(Ordering::SeqCst));
+    anyhow::ensure!(
+        !version_lt(&version, super::hc_runtime::INSTALL_VERSION),
+        "running hc {version} is older than {}; update it explicitly when its work can be interrupted",
+        super::hc_runtime::INSTALL_VERSION
+    );
+    Ok(())
+}
+
 /// Find the `hc` binary. `HITTY_HC_BIN` wins (tests, unusual installs); then
 /// PATH; then the standard install locations.
 pub(crate) fn locate() -> anyhow::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("HITTY_HC_BIN") {
-        let path = PathBuf::from(path);
-        validate_hc(&path)?;
-        return Ok(path);
-    }
-    let mut candidates: Vec<PathBuf> = vec![PathBuf::from("hc")];
-    #[cfg(windows)]
-    {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            let dir = PathBuf::from(local).join("Programs").join("herdr-core");
-            candidates.push(dir.join("hc.exe"));
-            candidates.push(dir.join("herdr-core.exe"));
+    use super::hc_runtime::{Availability, RuntimeManager};
+    match RuntimeManager::for_current_profile()?.discover_for_version(MIN_VERSION) {
+        Availability::Compatible(runtime) => Ok(runtime.path),
+        Availability::Incompatible { path, reason } => {
+            anyhow::bail!("{}: {reason}", path.display())
+        }
+        Availability::Missing => {
+            anyhow::bail!("herdr-core (`hc`) not found; install and enable it in Terminal settings")
         }
     }
-    #[cfg(not(windows))]
-    {
-        if let Some(home) = std::env::var_os("HOME") {
-            candidates.push(PathBuf::from(&home).join(".local/bin/hc"));
-            candidates.push(PathBuf::from(&home).join(".cargo/bin/hc"));
-        }
-        candidates.push(PathBuf::from("/usr/local/bin/hc"));
-        candidates.push(PathBuf::from("/opt/homebrew/bin/hc"));
-    }
-    let mut tried = Vec::new();
-    for candidate in &candidates {
-        if validate_hc(candidate).is_ok() {
-            return Ok(candidate.clone());
-        }
-        tried.push(candidate.display().to_string());
-    }
-    anyhow::bail!("herdr-core (`hc`) not found (tried: {})", tried.join(", "))
 }
 
 pub(crate) fn validate_hc(path: &std::path::Path) -> anyhow::Result<String> {
@@ -1126,7 +1136,7 @@ pub(crate) fn check_hello(reply: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn version_lt(have: &str, want: &str) -> bool {
+pub(crate) fn version_lt(have: &str, want: &str) -> bool {
     fn parts(text: &str) -> Option<(u64, u64, u64)> {
         let mut numbers = text.split(['.', '-', '+']).take(3);
         let major = numbers.next()?.parse().ok()?;
