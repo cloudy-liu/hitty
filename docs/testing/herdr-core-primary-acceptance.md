@@ -1,0 +1,68 @@
+# Herdr-core primary backend acceptance
+
+Issue #23 and PR #46 deliver the accepted
+[primary-backend specification](../specs/herdr-core-primary.md). This record
+distinguishes executed checks from remaining acceptance. All local checks use
+independent Hitty profiles and private hc endpoints. The ordinary installed
+core and the original contributor checkout are outside the test scope.
+
+## Integrated runtime and lifecycle
+
+Windows x86_64, November 29, 2026, integration `5a37a2d`:
+
+| Check | Result |
+| --- | --- |
+| Runtime discovery, install, selection and failure handling | 8 passed |
+| Real pinned hc protocol roundtrip | 1 passed |
+| Real hc lifecycle, input and peer messaging | 5 passed |
+| Isolated fake-core lifecycle regressions | 15 passed |
+| Protocol negotiation and adapter regressions | 7 passed |
+| Settings native Before/After | 19 inspected images |
+
+The real distribution and runtime checks are reproducible with:
+
+```sh
+python scripts/herdr-core-runtime-acceptance.py --output <new-evidence-directory>
+```
+
+`--archive <path>` can reuse a local official archive; its reviewed SHA-256
+remains mandatory. CI passes `--target <cargo-target>` and runs this command
+on Windows x86_64, Linux x86_64 and both macOS architectures. Each invocation
+extracts the complete fixed 0.1.21 distribution, builds a shim that forces a
+unique private core session/config/state, checks executed test counts and
+refuses skipped live checks. It stops that private core after testing.
+Per-check logs and `result.json` are retained in the requested evidence
+directory and uploaded as `herdr-runtime-<target>` by CI.
+
+The initial Windows invocation passed all 14 selected checks and returned
+zero from private-core cleanup. Its official archive SHA-256 was
+`a8984634c35b58ba82d0aec078d5a5e6004da01d5a25b3daf822ab5e31c7312b`.
+The lifecycle suite includes original-identity recovery after daemon restart
+and a new-pane selection change, signed Windows exit codes, external-editor
+input ownership, Win32 key/Chinese text transport and two peer message/wait
+roundtrips. Chinese text transport does not establish native IME composition.
+
+The fake-core suite reproduced and fixed offline history removal and kitty
+graphics replies being treated as human input. See the
+[lifecycle record](herdr-identity-lifecycle.md) for other failure cases and
+the [runtime record](herdr-runtime-settings.md) for installer boundaries,
+localized native images and setup isolation.
+
+## Remaining acceptance
+
+At this integration point, the following are still pending and are not
+implied by the passing runtime checks:
+
+- Final correlated collaboration implementation and genuine Claude/Codex
+  provider conversations, including interrupted/blocked requests.
+- Current Cmder wrapper parity through actual GUI keyboard/input paths,
+  native IME composition and the online Settings install-and-enable flow.
+- Final locked workspace/updater checks and independent Standards/Spec review.
+- Final-source cross-platform runtime results and all 12 packaged program
+  assets plus checksums. The earlier seam CI and packaging runs do not prove
+  acceptance of this completed feature.
+
+The candidate workspace version is 0.5.5; release notes remain unreleased.
+The maintainer plans to review on November 30, 2026. Follow the
+[release procedure](../maintenance/hitty-release.md): tag the accepted commit
+after review, verify the complete draft and then publish explicitly.
