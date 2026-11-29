@@ -87,16 +87,21 @@ The owned native app server, PID 20656, listened on the private profile's
 the Hitty environment. Two normal clients used the same `agents/project` cwd.
 They produced sessions `01a22781-e4e6-7500-aad4-00130a79e7c5` and
 `01a22782-4a7a-7a50-9754-38db302b1735`, with exact A/B replies in their separate
-transcripts. Codex's log database attributes both sessions and hook started /
-completed events to that same server process. Hooks were enabled and the three
-commands named the corrected absolute helper.
+transcripts. Codex's log database attributes both sessions to that server
+process, and both session feedback records report the hooks feature enabled.
+The configured hook commands named the corrected absolute helper. This does
+not prove that the same-directory clients invoked those hooks.
 
 Hitty still reported null conversation IDs for both clients. Their native
 command lines lacked a per-pane environment override, and several Codex
-candidates shared the same directory. There is no recorded Hitty hook-ingress
-receipt, so this does not distinguish a fixture/configuration issue from a
-product routing defect. Session metadata was never forced. The same-directory
-multi-client requirement remains unmet.
+candidates shared the same directory. The fixture explicitly disables
+`restore_agent_sessions`, which also disables the normal per-pane Codex
+launcher. Its absence therefore does not establish failed launcher injection.
+The normal launcher supplies per-pane ownership through embedded backends;
+testing that mode alone would not establish true shared-server acceptance.
+There is no recorded Hitty hook-ingress receipt, so this does not distinguish
+a fixture/configuration issue from a product routing defect. Session metadata
+was never forced. The same-directory multi-client requirement remains unmet.
 
 A separate comparison changed each owned shell cwd and launched normal clients
 with matching `codex -C .../project/shared-a` and `.../project/shared-b`. Both
@@ -106,6 +111,16 @@ session `01a22789-0687-7be1-8d28-77b812c5246f`. Their later asks retained those
 exact session/terminal pairs and each refused `done, not idle`. This is an
 observed attribution pass when directory ownership is unambiguous. It does not
 resolve the same-directory case or demonstrate automatic shared-client asks.
+
+A later read-only audit found that all 12 retained PID 20656 hook started /
+completed notifications occurred at 21:41:50–21:42:07 Asia/Shanghai on
+November 29, during this distinct-directory comparison. No such notification
+was recorded in the same-directory window at 21:32–21:35. The retained
+notifications have null thread IDs and cannot prove first-run invocation or
+ownership. A decisive repeat needs sanitized per-hook ingress and candidate
+ownership receipts, alongside verified shared-server identity. Ambiguous
+ownership remains a safe refusal; choosing a pane by directory order would
+not resolve the missing evidence.
 
 ## Actual application captures
 

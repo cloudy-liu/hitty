@@ -156,10 +156,15 @@ Every package receipt reports the native engine. These results verify that
 packaged checkpoint; they do not establish hc acceptance or the later fixes.
 
 CI `46268714589` on the same older source passed workspace and updater tests
-on Linux and macOS ARM64 before the Unix controlled collaboration fixture
-exited before attach. An isolated WSL reproduction identified an early
-fixture hook arriving before its pane was registered; the correction and
-final-source cross-platform run remain pending. The Windows job ended
+on Linux and both macOS architectures before the Unix controlled collaboration
+fixture exited before attach. An isolated WSL reproduction identified an early
+fixture hook arriving before its pane was registered. The correction at
+`d34d760` waits for the fixture's public pane-list entry before reporting its
+first hook; two fast-start failures became two passes. The complete Linux
+official harness passed distribution 8, protocol 1, lifecycle 1, collaboration
+1 and screen permission 2, with private-core shutdown exit 0. All 14 applicable
+native CLI cases passed. See the [Unix regression record](herdr-agent-collaboration.md).
+Final-source cross-platform CI still needs to run. The Windows job ended
 abruptly during the fake-core suite without a Rust failure summary; its
 subsequent artifact and post steps also failed. The cause is not established.
 The rustfmt failure in that run is corrected at `05a9cc9`. These old checks
