@@ -105,6 +105,10 @@ human decisions.
 - For hc panes, use guarded terminal message delivery and bounded wait calls
   with the same stable caller/request identity. A wait ending is not necessarily
   a successful answer; blocked, exit, error, clear and timeout remain distinct.
+- Cancel a queued send when its target Agent session ends or is replaced. The
+  core's request cancellation applies while delivery is still waiting for a
+  human draft; once typing begins, retain the original delivery outcome and
+  never infer that cancellation made it safe to resend.
 - Publish accepted, correctly routed hook state through the actual terminal
   output in order. Stale or unresolved shared Codex hooks must not publish to
   the inherited pane. GUI Done may map to hc idle for guarded subsequent sends.
@@ -135,6 +139,8 @@ human decisions.
 - Demonstrate two successive real Claude asks and two successive real Codex asks
   returning their corresponding complete answers; also exercise busy, permission,
   timeout/resume, session replacement, stale answer and large-payload cases.
+- Cover session replacement while a send is held behind a human draft. Rejecting
+  a replacement session's answer alone does not prove the task was not misdelivered.
 - Capture actual Before/After Settings images from the same application state,
   viewport, scale and settings. Inspect and retain the images, then embed them in
   the PR. A missing required capture leaves visual acceptance unverified.

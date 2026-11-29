@@ -37,7 +37,7 @@ today after the release acceptance gates pass.
   and answer extraction as adapters for capabilities hc does not provide;
   integrate the useful parts of #46/#48 around this boundary.
 
-## Verified starting point
+## Verified starting point (before this implementation)
 
 The live GitHub repository is `cloudy-liu/hitty`. Its current `main` is
 `d3cd85fb98a3d4fcadc9e53469c4805962de4f87` (PR #72). The latest published
@@ -53,11 +53,24 @@ from current `main` in an isolated worktree once the design is agreed.
 | [#46](https://github.com/cloudy-liu/hitty/pull/46) | Open, draft, conflicting with main | `hitty ask` / `peers`, pane targeting, and hook-reported answers; does not automatically select herdr-core. |
 | [#48](https://github.com/cloudy-liu/hitty/pull/48) | Open, based on #46 | CLI status detection shared with the GUI; hookless agents and permission/session guards. |
 
-The only open issues are #24, #25, and #26, concerning appearance preview,
-sidebar group icons, and pane cards. There is no open issue specifying full
-herdr-core productization. PR #48's mergeable state applies to
+At the initial audit the only open issues were #24, #25, and #26, concerning appearance preview,
+sidebar group icons, and pane cards. There was no open issue specifying full
+herdr-core productization. PR #48's mergeable state applied to
 `feat/agent-ask`, not current `main`. Both open PRs were last validated on
 their November 17 heads.
+
+On November 29 the maintainer requested reuse of the existing records. Issue
+#23 is reopened with the [accepted specification](specs/herdr-core-primary.md)
+and A-D dependency graph. Existing PR #46 is the combined delivery record;
+#48's source and ancestry are integrated into its branch, which caused GitHub
+to mark #48 merged into that branch. This is not a merge into `main` or a release.
+Duplicate issues #73-77 were closed and point back to #23.
+
+Implementation runs in independent worktrees. The integration branch is
+`feat/herdr-core-primary`; it fast-forwards the existing PR's `feat/agent-ask`
+remote branch without rewriting the original PR history. A and B implement
+runtime/Settings and identity/lifecycle respectively; C follows B's identity
+seam; D verifies the combined product and release gates.
 
 ## Existing decisions, not new commitments
 
