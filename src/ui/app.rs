@@ -3543,9 +3543,11 @@ impl HittyApp {
                         return;
                     }
                     pending.update(cx, |p, _| p.spawn.restore_pane = Some(pane_id));
-                    self.save_session(cx);
                 }
                 pending.update(cx, |p, cx| p.fail(format!("{reason:#}"), cx));
+                if still_there {
+                    self.save_session(cx);
+                }
                 return;
             }
         };
@@ -9091,14 +9093,18 @@ fn start_pane_spawn(
         };
         if let Some(pane_id) = reserved_pane {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            let mut recorded = false;
             loop {
                 let saved = this.update_in(cx, |app, _window, cx| {
                     if !app.tabs.iter().any(|tab| tab.pane.leaves().iter().any(|leaf| leaf.entity_id() == slot_id)) {
                         kill_pane_off_thread(crate::terminal::PaneRoute::Local, pane_id, cx);
                         return None;
                     }
-                    pending.update(cx, |p, _| p.spawn.restore_pane = Some(pane_id));
-                    app.save_session(cx);
+                    if !recorded {
+                        pending.update(cx, |p, _| p.spawn.restore_pane = Some(pane_id));
+                        app.save_session(cx);
+                        recorded = true;
+                    }
                     Some(crate::ui::tree_sync::pane_is_saved(cx, app.workspace, pane_id))
                 }).ok().flatten();
                 match saved {

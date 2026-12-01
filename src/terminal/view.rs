@@ -1094,7 +1094,12 @@ impl TerminalView {
                         restore: restore_pane.filter(|id| *id != pane_id).map(|pane_id| {
                             crate::daemon::protocol::RestoreFrom {
                                 pane_id,
-                                banner: None,
+                                banner: Some(
+                                    crate::ui::i18n::t(
+                                        crate::ui::i18n::L10nKey::PaneRestoredScreenBanner,
+                                    )
+                                    .to_string(),
+                                ),
                             }
                         }),
                         recoverable_errors: true,

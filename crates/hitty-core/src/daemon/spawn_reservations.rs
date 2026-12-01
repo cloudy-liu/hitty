@@ -78,6 +78,17 @@ pub(super) fn begin(pane: u64) -> anyhow::Result<()> {
     })
 }
 
+// A pre-creation failure that never reached hc_lifecycle::begin leaves the
+// saved reservation reusable on Retry instead of wedging it in Started.
+pub(super) fn revert_unused(pane: u64) -> anyhow::Result<()> {
+    update(|records| {
+        if records.get(&pane) == Some(&State::Started) {
+            records.insert(pane, State::Reserved);
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn retains(pane: u64) -> anyhow::Result<bool> {
     let _guard = JOURNAL.lock().unwrap();
     Ok(matches!(

@@ -1587,7 +1587,7 @@ fn real_hc_starts_cmder_with_isolated_history() {
 fn fake_hc_reopen_after_explicit_close_reserves_a_new_pane_identity() {
     let mut instance = Instance::new(fake_core(), false);
     instance.start();
-    let mut pane = instance.spawn();
+    let pane = instance.spawn();
     let first_id = pane.pane_id();
     pane.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -1740,6 +1740,149 @@ fn fake_hc_cli_client_spawn_reserves_identity_and_reports_it_on_lost_reply() {
         .unwrap()
         .kill()
         .unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_natural_exit_retires_reservation_for_subsequent_reopen() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    let first_id = pane.pane_id();
+    output_until(&mut pane, "FAKE_HC_READY");
+    pane.input(b"exit\r").unwrap();
+    loop {
+        if let DaemonMsg::Exited { code } = pane.recv().unwrap() {
+            assert_eq!(code, Some(7));
+            break;
+        }
+    }
+    drop(pane);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !instance.panes().list().unwrap().is_empty()
+        || instance.dir.path().join("terminal-t1").exists()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "natural exit did not retire the hc pane"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut reserve = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reserve
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(first_id),
+        shell: None,
+    }
+    .encode(&mut reserve)
+    .unwrap();
+    let second_id = match DaemonMsg::read(&mut reserve).unwrap() {
+        DaemonMsg::SpawnReservation {
+            pane_id: Some(second_id),
+        } => second_id,
+        other => panic!("reopen after natural exit must reserve a new pane: {other:?}"),
+    };
+    assert!(second_id > first_id);
+
+    let mut reopen = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reopen
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(second_id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: Some(hitty_core::daemon::protocol::RestoreFrom {
+                pane_id: first_id,
+                banner: None,
+            }),
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut reopen)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut reopen).unwrap(),
+        DaemonMsg::Spawned { pane_id: second_id }
+    );
+    drop(reopen);
+    instance.panes().kill(second_id).unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_pre_lifecycle_spawn_failure_reverts_reservation_for_retry() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let id = reserve_pane(&instance);
+
+    let mut failed = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    failed
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: Some(ShellSpec {
+                program: instance
+                    .dir
+                    .path()
+                    .join("no-such-shell")
+                    .to_string_lossy()
+                    .into_owned(),
+                args: Vec::new(),
+                args_are_hitty_defaults: false,
+            }),
+            owner: None,
+            workspace: None,
+            restore: None,
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut failed)
+    .unwrap();
+    assert!(matches!(
+        DaemonMsg::read(&mut failed).unwrap(),
+        DaemonMsg::SpawnFailed(failure) if failure.retained_pane == Some(id)
+    ));
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(id),
+        shell: None,
+    }
+    .encode(&mut retry)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::SpawnReservation { pane_id: Some(id) },
+        "pre-hc_lifecycle failure must revert the reservation so Retry can spawn the pane"
+    );
+
+    let mut created = send_reserved(&instance, id);
+    assert_eq!(
+        DaemonMsg::read(&mut created).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    drop(created);
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].pane_id, id);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    instance.panes().kill(id).unwrap();
     instance.stop();
 }
 

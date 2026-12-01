@@ -1031,10 +1031,6 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                     DaemonMsg::Spawned { pane_id: id }.encode(&mut &write_stream)?;
                     return stream_pane(pane, id, read_stream, write_stream, registry);
                 }
-                if let Err(error) = super::spawn_reservations::begin(id) {
-                    spawn_failure(error.to_string(), Some(id), true).encode(&mut &write_stream)?;
-                    return Ok(());
-                }
             }
             if let Some(previous) = restore.as_ref().map(|r| r.pane_id) {
                 if retains_identity(previous)? {
@@ -1056,6 +1052,12 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                 spawn_failure("reserve the hc pane before creating it; retry to use the new backend selection".into(), None, true)
                     .encode(&mut &write_stream)?;
                 return Ok(());
+            }
+            if let Some(id) = reserved {
+                if let Err(error) = super::spawn_reservations::begin(id) {
+                    spawn_failure(error.to_string(), Some(id), true).encode(&mut &write_stream)?;
+                    return Ok(());
+                }
             }
             let id = reserved.unwrap_or_else(|| registry.alloc_id());
             if let Some(dead) = restore.as_ref().map(|r| r.pane_id) {
@@ -1081,6 +1083,12 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             ) {
                 Ok(p) => p,
                 Err(e) => {
+                    let hc_started = crate::daemon::hc_lifecycle::identities()
+                        .map(|identities| identities.iter().any(|i| i.pane == id))
+                        .unwrap_or(true);
+                    if reserved.is_some() && !hc_started {
+                        let _ = super::spawn_reservations::revert_unused(id);
+                    }
                     let mut w = write_stream;
                     // The daemon's own error is already a sentence; a second
                     // "spawn failed:" in front of it only pads the one the
@@ -1130,6 +1138,12 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             {
                 Ok(p) => p,
                 Err(e) => {
+                    let hc_started = crate::daemon::hc_lifecycle::identities()
+                        .map(|identities| identities.iter().any(|i| i.pane == id))
+                        .unwrap_or(true);
+                    if reserved.is_some() && !hc_started {
+                        let _ = super::spawn_reservations::revert_unused(id);
+                    }
                     let mut w = write_stream;
                     let _ =
                         DaemonMsg::Error(format!("native ssh spawn failed: {e}")).encode(&mut w);

@@ -2386,6 +2386,12 @@ fn attach_reply_wait(route: &PaneRoute) -> std::time::Duration {
 const SPAWN_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 fn retained_spawn_error(pane_id: u64, error: anyhow::Error) -> anyhow::Error {
+    if error
+        .downcast_ref::<crate::daemon::protocol::SpawnFailure>()
+        .is_some_and(|failure| failure.retained_pane.is_some())
+    {
+        return error;
+    }
     crate::daemon::protocol::SpawnFailure {
         retained_pane: Some(pane_id),
         message: format!(
@@ -3187,6 +3193,37 @@ mod agent_resume_tests {
             );
             assert!(!daemon_disconnected_before_spawn_reply(&error));
         }
+
+        let once = retained_spawn_error(42, anyhow::anyhow!("boom"));
+        let twice = retained_spawn_error(42, once);
+        let failure = twice
+            .downcast_ref::<crate::daemon::protocol::SpawnFailure>()
+            .unwrap();
+        assert_eq!(failure.retained_pane, Some(42));
+        assert_eq!(
+            failure
+                .message
+                .matches("identity retained for recovery")
+                .count(),
+            1
+        );
+
+        let preserved = retained_spawn_error(
+            42,
+            crate::daemon::protocol::SpawnFailure {
+                retained_pane: Some(99),
+                message: "pane %99: prior identity retained".into(),
+            }
+            .into(),
+        );
+        let preserved_failure = preserved
+            .downcast_ref::<crate::daemon::protocol::SpawnFailure>()
+            .unwrap();
+        assert_eq!(preserved_failure.retained_pane, Some(99));
+        assert_eq!(
+            preserved_failure.message,
+            "pane %99: prior identity retained"
+        );
     }
 
     #[test]
