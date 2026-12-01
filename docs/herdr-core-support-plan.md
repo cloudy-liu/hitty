@@ -6,13 +6,14 @@ platform acceptance are in progress. The maintainer plans to review on
 2026-11-30; release tagging and publication follow that review and the agreed
 acceptance gates. See the [integration acceptance record](testing/herdr-core-primary-acceptance.md).
 
-Current checkpoint: Settings, runtime installation/reuse and local terminal
-parity have Windows execution evidence. The four initial deterministic review
-findings have fixes and passing regressions. A further lost/late Spawn-reply
-identity gap is being corrected. Continuous genuine-Agent collaboration and
-the core's final conversation guard remain release blockers. Existing issue
-#23 stays open and PR #46 stays draft; the historical audit below describes
-the starting point, not the current tracker state.
+Current checkpoint: Settings/Runtime (A) and Identity/Lifecycle (B) —
+including durable pre-creation spawn reservation, Retry/reopen recovery,
+natural-exit retirement, CLI parity, and independent Standards/Spec review
+through `f2042ec` — are complete and verified. Continuous genuine-Agent
+collaboration, the `idle | done` vs Codex `done` runtime predicate, and the
+core's final conversation-epoch delivery gate remain release blockers (Milestones
+C and D). Existing issue #23 stays open and PR #46 stays draft; the historical
+audit below describes the starting point, not the current tracker state.
 
 ## Accepted in this discussion
 

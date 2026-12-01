@@ -142,8 +142,25 @@ D-drive build evidence root; the linked regression record retains the results.
 
 The independent review of `05a9cc9` confirms those four source corrections.
 It found another lifecycle gap: a lost or delayed GUI Spawn reply can omit
-the recovery identity and permit duplicate creation on Retry. That finding
-is being corrected separately; this successful run does not close B or D.
+the recovery identity and permit duplicate creation on Retry.
+
+## Durable spawn reservation and Milestone B completion
+
+Commits `1bf2514`, `eb7a048`, `fe63092`, `3cad0d3`, and `f2042ec` resolve the
+lost/late Spawn-reply lifecycle gap and cross-platform test stability issues
+(Linux `ETXTBSY` hard-link copy fallback, macOS nonblocking/peer-closed socket
+timeout handling, Windows CP437 console UTF-8 encoding, and Unix stale-socket
+cleanup on dead-daemon restart). Final code revision
+`f2042ec9ba0d102a11fba433b863daf6db398134` passed all required local checks:
+
+- `cargo fmt --all -- --check` and `cargo check --locked --workspace --all-targets --features updater`: passed.
+- `cargo test --locked --workspace --features updater` (Windows): **3,462 passed, 0 failed, 15 ignored**.
+- `cargo test --locked -p hitty-cli --test cli_e2e` (Windows): **16 passed, 0 failed** (the 2 screen-only `hc` cases run in the isolated runtime harness below).
+- Official `hc 0.1.21` Windows runtime harness (`python scripts/herdr-core-runtime-acceptance.py --archive ... --output D:\gh-prj\hitty-build-20261129\spawn-final-runtime-v4`): `"result": "passed"`, **17 passed** (8 official-distribution, 1 real-core-protocol, 5 real-core-lifecycle, 1 real-core-collaboration, 2 real-core-screen-permission), `core_stop_exit_code: 0`, archive SHA-256 `a8984634c35b58ba82d0aec078d5a5e6004da01d5a25b3daf822ab5e31c7312b`.
+- Isolated Windows GUI smoke test (`D:\gh-prj\hitty-build-20261129\spawn-gui-smoke-v4`): `hitty pane ls --all --json` observed `pane 1` `live: true` on `engine: "herdr-core"`, `terminal: "t1"`, `connection: "connected"`; `spawn-reservations.json` recorded `{"1":"Started"}` and `hc-panes.json` recorded `pane: 1, terminal: "t1"`; clean shutdown left zero smoke processes.
+- Ubuntu WSL (`rustc 1.97.1`, `TMPDIR=/tmp/hitty-unix-test`): `hitty-core --lib client::pane` (**6 passed, 0 failed**), `hc_runtime` (**7 passed, 0 failed, 1 ignored**), and `herdr_engine` (**27 passed, 0 failed**).
+
+Milestone **B** (Identity and lifecycle) is complete and verified.
 
 ## Platform and packaged candidate checkpoints
 
@@ -204,12 +221,14 @@ implied by the passing runtime checks:
   remains incomplete. Distinct-directory attribution passed the observed case.
   A manually obtained large answer is not a successful large-answer ask.
 - The [independent Standards/Spec review](herdr-primary-review.md) now covers
-  the four repairs at `05a9cc9`. Lost/late Spawn-reply recovery and its final
-  review remain pending. The session-cancel ordering contract described above
-  is unresolved; cancelling a pending worker alone does not close that gap.
-- Final-source cross-platform runtime results and all 12 packaged program
-  assets plus checksums. The earlier seam CI and packaging runs do not prove
-  acceptance of this completed feature.
+  all Milestone B spawn-reservation repairs and verification cleanup through
+  `f2042ec` with zero remaining Milestone A/B review defects. The Milestone C
+  runtime contract gaps — Codex native `done` vs `hc 0.1.21` exact-idle
+  predicate and asynchronous cancellation ordering at the final `hc` delivery
+  gate — remain open blockers.
+- Final-source cross-platform CI and Release 12-asset / checksum / smoke
+  verification run against the pushed `feat/agent-ask` head and are recorded
+  in Draft PR #46 and Issue #23; Milestone D real-agent roundtrips remain open.
 
 The candidate workspace version is 0.5.5; release notes remain unreleased.
 The maintainer plans to review on November 30, 2026. Follow the

@@ -141,3 +141,35 @@ defect in those four repairs or confirmed scope creep was found. Result:
 three open Spec findings, including one new Hitty lifecycle defect and two
 previously recorded runtime/provider requirements. Subsequent changes need
 their own final-delta review.
+
+## Spawn reservation and final verification review
+
+Subsequent independent reviews tracked the Milestone B durable spawn-reservation
+corrections through final code commit `f2042ec9ba0d102a11fba433b863daf6db398134`:
+
+- **Initial `1bf2514` / `eb7a048` review:** Confirmed pre-creation reservation
+  in `spawn-reservations.json` and layout pre-saving in `TreeSync`, plus the
+  Unix stale-socket crash-restart fix and Linux/macOS/Windows CI test fixes in
+  `eb7a048`. Identified four remaining defects: closed-record blocking on
+  reopen, delayed background-ticker recovery on immediate Retry, CLI
+  `PaneClient::spawn` reservation parity, and indefinite split-tree holding
+  after unreserved leaf failure.
+- **Follow-up `fe63092` review:** Confirmed all four defects resolved, and
+  identified two moderate edge cases (`hc::Session::close` leaving
+  `spawn-reservations.json` in `State::Started` on natural exit; pre-`hc_lifecycle`
+  failures wedging `Started`) plus four minor fixes (`retained_spawn_error`
+  double wrapping, restored-screen banner parity on reserved spawns, saving
+  split tabs when unreserved leaves fail, and avoiding 25 ms `workspaces.json`
+  rewrites while polling `pane_is_saved`).
+- **Verification review (`fe63092...3cad0d3`) and cleanup (`f2042ec`):** Fresh
+  parallel Standards and Spec reviewers confirmed all six findings from
+  `fe63092` were resolved with zero Critical, Moderate, Spec-gap, or Spec-drift
+  findings. Two minor polish items noted in that verification pass (removing an
+  unreachable `revert_unused` copy in `ClientMsg::SpawnNativeSsh`, gating
+  `hc_lifecycle::identities()` on `reserved.is_some()` in `Spawn` error cleanup,
+  and logging `spawn_reservations::close` failures before `hc_lifecycle::close`)
+  were cleaned up and re-verified at `f2042ec`.
+
+Milestone C runtime contract gaps (Codex `done` vs `hc` exact-idle predicate
+and final-gate session/epoch ordering) and Milestone D genuine-provider and
+platform release gates remain open.

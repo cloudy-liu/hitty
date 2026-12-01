@@ -46,6 +46,8 @@ using complete-answer collaboration (cloudy-liu/hitty#46).
 
 ### Fixed
 
+- Reserve herdr-core pane identities prior to shell creation so lost or delayed
+  spawn replies retry without duplicating terminals (cloudy-liu/hitty#46).
 - Retain disconnected close requests and hc history through reconnection,
   and report input failures when a terminal is unavailable
   (cloudy-liu/hitty#46).
