@@ -181,11 +181,29 @@ first hook; two fast-start failures became two passes. The complete Linux
 official harness passed distribution 8, protocol 1, lifecycle 1, collaboration
 1 and screen permission 2, with private-core shutdown exit 0. All 14 applicable
 native CLI cases passed. See the [Unix regression record](herdr-agent-collaboration.md).
-Final-source cross-platform CI still needs to run. The Windows job ended
-abruptly during the fake-core suite without a Rust failure summary; its
-subsequent artifact and post steps also failed. The cause is not established.
-The rustfmt failure in that run is corrected at `05a9cc9`. These old checks
-are not substituted for a final-source run.
+
+On `d8b947b`, CI passed the Linux and both macOS architecture jobs. GitHub
+reported that the Windows runner lost communication during workspace tests.
+The Windows job was rerun on that revision. On local Windows, the locked
+workspace check and updater-enabled workspace tests passed with 3,462 libtest
+passes, 15 ignored cases, and 14 exercised native CLI cases. The isolated
+runtime harness passed all 17 official hc 0.1.21 checks, including the two
+screen-permission scenarios, and stopped its private core successfully.
+[CI run](https://github.com/cloudy-liu/hitty/actions/runs/46561903316).
+
+Release workflow `46561903357` built `d8b947b`. The downloaded artifacts passed
+`python .github/scripts/verify-release-assets.py <directory> 0.5.5 --checksums`
+for all 12 program assets. Five native package receipts passed terminal I/O,
+GUI restart and CLI wait across Windows installed and portable, Linux x86_64,
+and macOS ARM64 and Intel.
+[Release workflow](https://github.com/cloudy-liu/hitty/actions/runs/46561903357).
+
+A local smoke test of the same Windows portable build initially observed a
+workspace pane before the daemon registered its terminal. The test now waits
+for a live workspace pane in `hitty pane ls --all --json`. In isolated reruns
+with both backends, terminal I/O, CLI wait and GUI restart passed. The hc run
+retained pane `%1` and terminal `t18` after restart, and stopped its private
+core successfully.
 
 ## Native application acceptance
 
@@ -226,9 +244,13 @@ implied by the passing runtime checks:
   runtime contract gaps — Codex native `done` vs `hc 0.1.21` exact-idle
   predicate and asynchronous cancellation ordering at the final `hc` delivery
   gate — remain open blockers.
-- Final-source cross-platform CI and Release 12-asset / checksum / smoke
-  verification run against the pushed `feat/agent-ask` head and are recorded
-  in Draft PR #46 and Issue #23; Milestone D real-agent roundtrips remain open.
+- The `terminal.send` schemas in upstream hc v0.1.22 and upstream master
+  `9b1208b` still expose `idle` and `working` as exact predicates and carry no
+  target conversation identity. The release remains pinned to 0.1.21.
+  [v0.1.22 schema](https://github.com/herdrdev/herdr-core/blob/v0.1.22/schema/hc.openrpc.json)
+  and [master snapshot](https://github.com/herdrdev/herdr-core/blob/9b1208b513ec9390d7007a186767121cdbe996fb/schema/hc.openrpc.json).
+- Draft PR #46 and Issue #23 track the current-head CI and package results.
+  Milestone D real-agent roundtrips remain open.
 
 The candidate workspace version is 0.5.5; release notes remain unreleased.
 The maintainer plans to review on November 30, 2026. Follow the

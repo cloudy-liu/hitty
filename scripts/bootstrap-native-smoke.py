@@ -111,8 +111,13 @@ def main():
             def panes():
                 if process.poll() is not None:
                     raise RuntimeError(f"Application exited: {process.returncode}")
-                result = cli("pane", "ls", "--json", check=False)
-                return json.loads(result.stdout)["panes"] if result.returncode == 0 else None
+                result = cli("pane", "ls", "--all", "--json", check=False)
+                if result.returncode:
+                    return []
+                return [
+                    pane for pane in json.loads(result.stdout)["panes"]
+                    if pane["live"] and pane["workspace"]
+                ]
 
             pane = wait_for(panes, "first terminal pane")[0]
             target = "%" + str(pane["pane"])
@@ -151,9 +156,13 @@ def main():
                 process.terminate()
                 process.wait(timeout=15)
                 process = launch(log)
-                restored = wait_for(panes, "pane after GUI restart")
-                if not any(p["pane"] == pane["pane"] and p["workspace"] == pane["workspace"] for p in restored):
-                    raise AssertionError("GUI restart did not retain the existing pane and workspace")
+                wait_for(
+                    lambda: any(
+                        p["pane"] == pane["pane"] and p["workspace"] == pane["workspace"]
+                        for p in panes()
+                    ),
+                    "existing pane and workspace after GUI restart",
+                )
                 cli("send", target, command.replace("BOOTSTRAP_", "RECONNECT_"), "--enter")
                 text = wait_for(
                     lambda: (value if "RECONNECT_OK" in value else None)
