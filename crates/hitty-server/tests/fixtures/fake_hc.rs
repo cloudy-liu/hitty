@@ -139,7 +139,19 @@ fn main() {
                 let doc = format!(
                     "{{\"address\":\"t{next}\",\"pid\":null,\"state\":\"live\",\"labels\":{labels},\"cwd\":{cwd},\"argv\":{argv}}}"
                 );
+                if mode == "hold-before-run" {
+                    std::fs::write(dir.join("run-pending"), "").unwrap();
+                    while !dir.join("release-run").exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
                 std::fs::write(dir.join(format!("terminal-t{next}")), &doc).unwrap();
+                std::fs::write(dir.join("run-completed"), "").unwrap();
+                if mode == "hold-run-reply" {
+                    while !dir.join("release-run").exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
                 if mode == "uncertain-run" {
                     std::fs::write(dir.join("fake-hc-mode"), "").unwrap();
                     return;

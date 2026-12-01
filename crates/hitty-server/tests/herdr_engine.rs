@@ -700,6 +700,269 @@ fn fake_hc_passive_input_requires_both_automatic_input_negotiations() {
 }
 
 #[test]
+fn fake_hc_reserved_close_reconciles_a_create_completed_after_daemon_loss() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-before-run").unwrap();
+    instance.start();
+    let id = reserve_pane(&instance);
+    let first = send_reserved(&instance, id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !instance.dir.path().join("run-pending").exists() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut child = instance.child.take().unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    drop(first);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    instance.start();
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: id }.encode(&mut close).unwrap();
+    assert!(DaemonMsg::read(&mut close).is_err());
+    // Let a cleanup pass see no terminal yet. Absence cannot settle the
+    // original terminal.run, which is still running beyond the lost daemon.
+    std::thread::sleep(Duration::from_millis(2500));
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if instance.dir.path().join("run-completed").exists()
+            && !instance.dir.path().join("terminal-t1").exists()
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "late terminal must obey the saved close intention"
+        );
+        assert!(instance.panes().list().unwrap().is_empty());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_reserved_close_prevents_late_creation_after_restart() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let id = reserve_pane(&instance);
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: id }.encode(&mut close).unwrap();
+    assert!(DaemonMsg::read(&mut close).is_err());
+    instance.stop();
+    instance.start();
+    let mut late = send_reserved(&instance, id);
+    assert!(
+        matches!(DaemonMsg::read(&mut late).unwrap(), DaemonMsg::SpawnFailed(failure)
+        if failure.retained_pane == Some(id))
+    );
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+    assert!(
+        reserve_pane(&instance) > id,
+        "restart cannot reuse a closed identity"
+    );
+    instance.stop();
+}
+
+fn reserve_pane(instance: &Instance) -> u64 {
+    let mut stream = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: None,
+        shell: None,
+    }
+    .encode(&mut stream)
+    .unwrap();
+    match DaemonMsg::read(&mut stream).unwrap() {
+        DaemonMsg::SpawnReservation { pane_id: Some(id) } => id,
+        other => panic!("reserve pane: {other:?}"),
+    }
+}
+
+#[test]
+fn fake_hc_selection_change_after_native_preflight_cannot_create_unreserved() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"native"}"#,
+    )
+    .unwrap();
+    instance.start();
+    let mut preflight = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: None,
+        shell: None,
+    }
+    .encode(&mut preflight)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut preflight).unwrap(),
+        DaemonMsg::SpawnReservation { pane_id: None }
+    );
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"herdr-core"}"#,
+    )
+    .unwrap();
+    // Simulate settings changing after the GUI has decided no reservation was
+    // needed. The create frame must check its actual engine before any run.
+    let mut create = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    let request = serde_json::to_vec(&json!([null, {
+        "cwd": instance.dir.path(), "size": size(), "recoverable_errors": true
+    }]))
+    .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut create, 67, &request).unwrap();
+    assert!(
+        matches!(DaemonMsg::read(&mut create).unwrap(), DaemonMsg::SpawnFailed(failure)
+        if failure.retained_pane.is_none() && failure.message.contains("reserve"))
+    );
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+    let id = reserve_pane(&instance);
+    let mut create = send_reserved(&instance, id);
+    assert_eq!(
+        DaemonMsg::read(&mut create).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    instance.panes().kill(id).unwrap();
+    instance.stop();
+}
+
+fn send_reserved(instance: &Instance, pane_id: u64) -> transport::Stream {
+    let mut stream = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(pane_id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: None,
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut stream)
+    .unwrap();
+    stream
+}
+
+#[test]
+fn fake_hc_reserved_late_close_waits_for_the_original_create() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-run-reply").unwrap();
+    instance.start();
+    let id = reserve_pane(&instance);
+    let mut first = send_reserved(&instance, id);
+    first
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    assert!(DaemonMsg::read(&mut first).is_err());
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: id }.encode(&mut close).unwrap();
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    assert!(DaemonMsg::read(&mut close).is_err());
+    instance.stop();
+    instance.start();
+    assert!(instance.panes().list().unwrap().is_empty());
+    let mut retry = send_reserved(&instance, id);
+    assert!(
+        matches!(DaemonMsg::read(&mut retry).unwrap(), DaemonMsg::SpawnFailed(failure)
+        if failure.retained_pane == Some(id))
+    );
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_lost_spawn_reply_retries_the_reserved_terminal_after_restart() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-run-reply").unwrap();
+    instance.start();
+    // The creation identity must be available before terminal.run can happen.
+    let mut reservation = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reservation
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: None,
+        shell: None,
+    }
+    .encode(&mut reservation)
+    .unwrap();
+    let (kind, payload) = hitty_core::daemon::protocol::read_frame(&mut reservation)
+        .expect("reserve a client-visible pane identity before creation");
+    assert_eq!(kind, 68);
+    let id: u64 = serde_json::from_slice::<Option<u64>>(&payload)
+        .unwrap()
+        .unwrap();
+    assert!(instance.panes().list().unwrap().is_empty());
+
+    let request = serde_json::to_vec(&json!([id, {
+        "cwd": instance.dir.path(), "size": size(), "recoverable_errors": true
+    }]))
+    .unwrap();
+    let mut first = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    first
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut first, 67, &request).unwrap();
+    assert!(
+        DaemonMsg::read(&mut first).is_err(),
+        "delayed reply must reach the client deadline"
+    );
+    drop(first); // GUI timeout / EOF: the original create may still complete.
+
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut retry, 67, &request).unwrap();
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    drop(retry);
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1, "lost reply must not create a second task");
+    assert_eq!(panes[0].pane_id, id);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    instance.stop();
+    instance.start();
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut retry, 67, &request).unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    instance.panes().attach(id, size()).unwrap().kill().unwrap();
+    instance.stop();
+}
+
+#[test]
 fn fake_hc_uncertain_creation_reconciles_without_a_second_shell() {
     let mut instance = Instance::new(fake_core(), false);
     std::fs::write(instance.dir.path().join("fake-hc-mode"), "uncertain-run").unwrap();

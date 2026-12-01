@@ -125,6 +125,12 @@ pub(crate) fn cleanup(core: &Core, identity: &Identity) -> anyhow::Result<()> {
         },
         None => core.find_by_pane_labels(identity.pane, &identity.owner)?,
     };
+    // A run whose reply was lost can appear after this list query. Absence
+    // without an acknowledged address cannot settle its saved close.
+    let settled_address = terminal
+        .as_ref()
+        .map(|t| t.address.clone())
+        .or_else(|| identity.terminal.clone());
     if let Some(terminal) = terminal {
         anyhow::ensure!(
             owns(&terminal, identity.pane, &identity.owner),
@@ -136,8 +142,12 @@ pub(crate) fn cleanup(core: &Core, identity: &Identity) -> anyhow::Result<()> {
         }
         core.remove(&terminal.address)?;
     }
+    let Some(address) = settled_address else {
+        return Ok(());
+    };
     crate::daemon::history::retire(identity.pane);
     update(identity.pane, |identity| {
+        identity.terminal = Some(address);
         identity.cleaned = true;
         Ok(())
     })?;

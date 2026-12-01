@@ -554,6 +554,58 @@ fn spawn_workspace(owner: Option<&str>, route: &PaneRoute) -> Option<String> {
 }
 
 impl RemoteTerminal {
+    /// Preflight only: this request cannot create a terminal. The caller must
+    /// persist a returned identity before consuming it with spawn_reserved_on.
+    pub fn reserve_spawn_on(
+        route: &PaneRoute,
+        previous: Option<u64>,
+        shell: Option<ShellSpec>,
+    ) -> anyhow::Result<Option<u64>> {
+        if !route.is_local() {
+            return Ok(None);
+        }
+        crate::daemon::spawn::ensure_running()?;
+        if !crate::daemon::spawn::local_daemon_supports(
+            crate::daemon::protocol::FEATURE_SPAWN_RESERVATION,
+        ) {
+            return Ok(None);
+        }
+        let mut stream = connect_routed(route)?;
+        ClientMsg::ReserveSpawn { previous, shell }.encode(&mut stream)?;
+        match spawn_reply(&mut stream, SPAWN_REPLY_WAIT, "ReserveSpawn")? {
+            DaemonMsg::SpawnReservation { pane_id } => Ok(pane_id),
+            DaemonMsg::SpawnFailed(failure) => Err(failure.into()),
+            DaemonMsg::Error(message) => Err(anyhow::anyhow!(message)),
+            other => Err(anyhow::anyhow!("unexpected reservation reply: {other:?}")),
+        }
+    }
+
+    pub fn spawn_reserved_on(
+        route: &PaneRoute,
+        pane_id: u64,
+        request: crate::daemon::protocol::SpawnRequest,
+    ) -> anyhow::Result<(Self, u64)> {
+        let size = TermSize::new(
+            usize::from(request.size.cols),
+            usize::from(request.size.rows),
+        );
+        let cwd = request.cwd.clone();
+        let result = (|| {
+            let mut stream = connect_routed(route)?;
+            ClientMsg::SpawnReserved {
+                pane_id: Some(pane_id),
+                request,
+            }
+            .encode(&mut stream)?;
+            reserved_spawn_reply(&mut stream, pane_id, SPAWN_REPLY_WAIT)?;
+            let mut terminal = Self::from_stream(stream, size)?;
+            terminal.route = route.clone();
+            terminal.seed_cwd(cwd);
+            Ok((terminal, pane_id))
+        })();
+        result.map_err(|error: anyhow::Error| retained_spawn_error(pane_id, error))
+    }
+
     pub fn spawn(
         size: TermSize,
         cell_w: u16,
@@ -679,19 +731,45 @@ impl RemoteTerminal {
             None
         });
 
-        ClientMsg::Spawn {
-            cwd,
-            size: win,
-            shell,
-            owner,
-            workspace,
-            restore,
-            recoverable_errors: route.is_local()
-                && crate::daemon::spawn::local_daemon_supports(
-                    crate::daemon::protocol::FEATURE_SPAWN_FAILURE_IDENTITY,
-                ),
-        }
-        .encode(&mut stream)?;
+        let message = if route.is_local()
+            && crate::daemon::spawn::local_daemon_supports(
+                crate::daemon::protocol::FEATURE_SPAWN_RESERVATION,
+            ) {
+            ClientMsg::SpawnReserved {
+                pane_id: None,
+                request: crate::daemon::protocol::SpawnRequest {
+                    cwd,
+                    size: win,
+                    shell,
+                    owner,
+                    workspace,
+                    restore,
+                    recoverable_errors: true,
+                },
+            }
+        } else {
+            anyhow::ensure!(
+                !route.is_local()
+                    || !crate::daemon::pane::needs_spawn_reservation(
+                        &crate::core::config::Config::load(),
+                        shell.clone()
+                    ),
+                "the running daemon cannot reserve hc terminal identity; update the daemon before creating an hc pane"
+            );
+            ClientMsg::Spawn {
+                cwd,
+                size: win,
+                shell,
+                owner,
+                workspace,
+                restore,
+                recoverable_errors: route.is_local()
+                    && crate::daemon::spawn::local_daemon_supports(
+                        crate::daemon::protocol::FEATURE_SPAWN_FAILURE_IDENTITY,
+                    ),
+            }
+        };
+        message.encode(&mut stream)?;
         let pane_id = match spawn_reply(&mut stream, SPAWN_REPLY_WAIT, "Spawn")? {
             DaemonMsg::Spawned { pane_id } => pane_id,
             // Passed through, not wrapped: the caller already logs which
@@ -2307,6 +2385,33 @@ fn attach_reply_wait(route: &PaneRoute) -> std::time::Duration {
 // Match core's pane-open budget rather than the short Attach acknowledgement.
 const SPAWN_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
+fn retained_spawn_error(pane_id: u64, error: anyhow::Error) -> anyhow::Error {
+    crate::daemon::protocol::SpawnFailure {
+        retained_pane: Some(pane_id),
+        message: format!(
+            "pane %{pane_id}: {error:#}; identity retained for recovery; no replacement was created"
+        ),
+    }
+    .into()
+}
+
+fn reserved_spawn_reply(
+    stream: &mut Stream,
+    pane_id: u64,
+    wait: std::time::Duration,
+) -> anyhow::Result<()> {
+    let result = match spawn_reply(stream, wait, "SpawnReserved") {
+        Ok(DaemonMsg::Spawned { pane_id: actual }) if actual == pane_id => Ok(()),
+        Ok(DaemonMsg::SpawnFailed(failure)) => Err(failure.into()),
+        Ok(DaemonMsg::Error(message)) => Err(anyhow::anyhow!(message)),
+        Ok(other) => Err(anyhow::anyhow!(
+            "unexpected reserved Spawn reply: {other:?}"
+        )),
+        Err(error) => Err(error),
+    };
+    result.map_err(|error| retained_spawn_error(pane_id, error))
+}
+
 /// Read the daemon's answer under the caller's spawn deadline. Shell creation
 /// may take longer than Attach, but a silent daemon must still time out.
 ///
@@ -3060,6 +3165,29 @@ fn win_size(size: TermSize, cell_w: u16, cell_h: u16) -> WinSize {
 #[cfg(test)]
 mod agent_resume_tests {
     use super::*;
+
+    #[test]
+    fn reserved_spawn_timeout_and_eof_keep_the_identity_without_restart_retry() {
+        for disconnect in [false, true] {
+            let (mut client, daemon) = socket_pair();
+            let _held = if disconnect {
+                drop(daemon);
+                None
+            } else {
+                Some(daemon)
+            };
+            let error = reserved_spawn_reply(&mut client, 42, std::time::Duration::from_millis(25))
+                .unwrap_err();
+            assert_eq!(
+                error
+                    .downcast_ref::<crate::daemon::protocol::SpawnFailure>()
+                    .and_then(|failure| failure.retained_pane),
+                Some(42),
+                "uncertain creation must remain retryable as the same pane"
+            );
+            assert!(!daemon_disconnected_before_spawn_reply(&error));
+        }
+    }
 
     #[test]
     fn spawn_reply_accepts_cold_start_beyond_local_attach_deadline() {

@@ -29,6 +29,7 @@ pub mod scrollback;
 pub mod server;
 pub mod singleton;
 pub mod spawn;
+mod spawn_reservations;
 pub mod ssh;
 /// Answering the query a fresh ConPTY holds its shell back for.
 mod startup_query;

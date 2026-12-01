@@ -1468,6 +1468,22 @@ pub(crate) fn herdr_selected() -> bool {
     pane_engine(&crate::core::config::Config::load()) == PaneEngine::Herdr
 }
 
+/// Whether a new local shell needs creation identity before it can be started.
+/// Managed WSL keeps its native path even when hc is selected.
+pub fn needs_spawn_reservation(
+    config: &crate::core::config::Config,
+    shell: Option<ShellSpec>,
+) -> bool {
+    let chosen = choose_shell(
+        shell,
+        config
+            .shell
+            .as_ref()
+            .map(|s| (s.program.clone(), s.args.clone())),
+    );
+    pane_engine(config) == PaneEngine::Herdr && wsl_remote_context(chosen.as_ref()).is_none()
+}
+
 fn pane_engine(config: &crate::core::config::Config) -> PaneEngine {
     if let Some(value) = std::env::var_os("HITTY_PANE_ENGINE") {
         return match value.to_str() {
@@ -1682,7 +1698,16 @@ impl DaemonPane {
         on_dead: impl FnOnce() + Send + 'static,
     ) -> anyhow::Result<Arc<Self>> {
         Self::spawn_with_terminal(
-            id, cwd, size, shell, owner, workspace, restore, None, on_dead,
+            id,
+            cwd,
+            size,
+            shell,
+            owner,
+            workspace,
+            restore,
+            None,
+            &crate::core::config::Config::load(),
+            on_dead,
         )
     }
 
@@ -1709,11 +1734,12 @@ impl DaemonPane {
             workspace,
             None,
             Some(terminal),
+            &crate::core::config::Config::load(),
             on_dead,
         )
     }
 
-    fn spawn_with_terminal(
+    pub(super) fn spawn_with_terminal(
         id: u64,
         cwd: Option<PathBuf>,
         size: WinSize,
@@ -1722,6 +1748,7 @@ impl DaemonPane {
         workspace: Option<String>,
         restore: Option<Restore>,
         recovered: Option<crate::daemon::hc::Terminal>,
+        config: &crate::core::config::Config,
         on_dead: impl FnOnce() + Send + 'static,
     ) -> anyhow::Result<Arc<Self>> {
         let pty_size = pty_size(size);
@@ -1735,15 +1762,14 @@ impl DaemonPane {
 
         // One fresh snapshot per spawn keeps live settings changes working
         // without opening and parsing config.json for every preparation step.
-        let config = crate::core::config::Config::load();
-        let spawn = build_spawn_config(id, cwd, shell, workspace.as_deref(), &config)?;
+        let spawn = build_spawn_config(id, cwd, shell, workspace.as_deref(), config)?;
 
         // The engine decides where the PTY lives: opened here, or hosted by a
         // herdr-core terminal (`hc`). Everything downstream of `parts` is
         // engine-blind, which is the point of the spike (#23).
         let parts = if let Some(terminal) = recovered {
             herdr_pty_parts(id, &spawn, size, workspace.as_deref(), Some(terminal))?
-        } else if spawn.remote.is_none() && pane_engine(&config) == PaneEngine::Herdr {
+        } else if spawn.remote.is_none() && pane_engine(config) == PaneEngine::Herdr {
             match crate::daemon::hc::core() {
                 Ok(_) => herdr_pty_parts(id, &spawn, size, workspace.as_deref(), None)?,
                 Err(err) => {

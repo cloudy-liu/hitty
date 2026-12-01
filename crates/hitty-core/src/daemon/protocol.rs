@@ -27,6 +27,9 @@ pub const FEATURE_RESTORE_SCROLLBACK: &str = "restore-scrollback";
 /// Spawn can opt in to structured failures carrying a retained terminal's ID.
 pub const FEATURE_SPAWN_FAILURE_IDENTITY: &str = "spawn-failure-identity";
 
+/// Reserve a durable pane identity before sending a local hc create request.
+pub const FEATURE_SPAWN_RESERVATION: &str = "spawn-reservation";
+
 /// Record an explicitly selected conversation before submitting its resume
 /// command on the pane's controlling connection.
 pub const FEATURE_AGENT_RESUME: &str = "agent-resume";
@@ -63,6 +66,7 @@ impl DaemonVersion {
             FEATURE_RESIZE_ECHO.to_string(),
             FEATURE_RESTORE_SCROLLBACK.to_string(),
             FEATURE_SPAWN_FAILURE_IDENTITY.to_string(),
+            FEATURE_SPAWN_RESERVATION.to_string(),
             FEATURE_AGENT_RESUME.to_string(),
             FEATURE_PASSIVE_INPUT.to_string(),
             FEATURE_NATIVE_SSH_GIT.to_string(),
@@ -798,6 +802,15 @@ pub struct AgentResume {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientMsg {
+    ReserveSpawn {
+        previous: Option<u64>,
+        shell: Option<ShellSpec>,
+    },
+    SpawnReserved {
+        /// None permits only a native or managed WSL spawn.
+        pane_id: Option<u64>,
+        request: SpawnRequest,
+    },
     Spawn {
         cwd: Option<PathBuf>,
         size: WinSize,
@@ -919,6 +932,10 @@ impl std::error::Error for SpawnFailure {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DaemonMsg {
+    /// None keeps native creation on the existing path.
+    SpawnReservation {
+        pane_id: Option<u64>,
+    },
     Spawned {
         pane_id: u64,
     },
@@ -1017,6 +1034,8 @@ mod kind {
     pub const AGENT_EVENT: u8 = 58;
     pub const SSH_GIT: u8 = 62;
     pub const PASSIVE_INPUT: u8 = 63;
+    pub const RESERVE_SPAWN: u8 = 66;
+    pub const SPAWN_RESERVED: u8 = 67;
 
     pub const SPAWNED: u8 = 1;
     pub const SNAPSHOT: u8 = 2;
@@ -1055,6 +1074,7 @@ mod kind {
     pub const SSH_GIT_OUTPUT: u8 = 62;
     pub const MANAGED_SSH: u8 = 64;
     pub const SPAWN_FAILED: u8 = 65;
+    pub const SPAWN_RESERVATION: u8 = 68;
 }
 
 pub fn write_frame<W: Write>(w: &mut W, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -1125,21 +1145,21 @@ fn from_json<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> io::Result<T> {
     serde_json::from_slice(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct OwnedSpawn {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpawnRequest {
     #[serde(default)]
-    cwd: Option<PathBuf>,
-    size: WinSize,
+    pub cwd: Option<PathBuf>,
+    pub size: WinSize,
     #[serde(default)]
-    shell: Option<ShellSpec>,
+    pub shell: Option<ShellSpec>,
     #[serde(default)]
-    owner: Option<String>,
+    pub owner: Option<String>,
     #[serde(default)]
-    workspace: Option<String>,
+    pub workspace: Option<String>,
     #[serde(default)]
-    restore: Option<RestoreFrom>,
+    pub restore: Option<RestoreFrom>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    recoverable_errors: bool,
+    pub recoverable_errors: bool,
 }
 
 /// "This pane replaces one that died with the daemon."
@@ -1166,6 +1186,12 @@ pub struct RestoreFrom {
 impl ClientMsg {
     pub fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
         match self {
+            ClientMsg::ReserveSpawn { previous, shell } => {
+                write_frame(w, kind::RESERVE_SPAWN, &to_json(&(previous, shell))?)
+            }
+            ClientMsg::SpawnReserved { pane_id, request } => {
+                write_frame(w, kind::SPAWN_RESERVED, &to_json(&(pane_id, request))?)
+            }
             ClientMsg::Spawn {
                 recoverable_errors: false,
                 cwd,
@@ -1195,7 +1221,7 @@ impl ClientMsg {
             } => write_frame(
                 w,
                 kind::SPAWN_OWNED,
-                &to_json(&OwnedSpawn {
+                &to_json(&SpawnRequest {
                     cwd: cwd.clone(),
                     size: *size,
                     shell: shell.clone(),
@@ -1281,6 +1307,14 @@ impl ClientMsg {
 
     pub fn from_frame(k: u8, payload: Vec<u8>) -> io::Result<Self> {
         Ok(match k {
+            kind::RESERVE_SPAWN => {
+                let (previous, shell) = from_json(&payload)?;
+                ClientMsg::ReserveSpawn { previous, shell }
+            }
+            kind::SPAWN_RESERVED => {
+                let (pane_id, request) = from_json(&payload)?;
+                ClientMsg::SpawnReserved { pane_id, request }
+            }
             kind::SPAWN => {
                 let (cwd, size) = from_json(&payload)?;
                 ClientMsg::Spawn {
@@ -1306,7 +1340,7 @@ impl ClientMsg {
                 }
             }
             kind::SPAWN_OWNED => {
-                let OwnedSpawn {
+                let SpawnRequest {
                     cwd,
                     size,
                     shell,
@@ -1431,6 +1465,9 @@ impl ClientMsg {
 impl DaemonMsg {
     pub fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
         match self {
+            DaemonMsg::SpawnReservation { pane_id } => {
+                write_frame(w, kind::SPAWN_RESERVATION, &to_json(pane_id)?)
+            }
             DaemonMsg::Spawned { pane_id } => write_frame(w, kind::SPAWNED, &to_json(pane_id)?),
             DaemonMsg::SpawnFailed(failure) => {
                 write_frame(w, kind::SPAWN_FAILED, &to_json(failure)?)
@@ -1496,6 +1533,9 @@ impl DaemonMsg {
 
     pub fn from_frame(k: u8, payload: Vec<u8>) -> io::Result<Self> {
         Ok(match k {
+            kind::SPAWN_RESERVATION => DaemonMsg::SpawnReservation {
+                pane_id: from_json(&payload)?,
+            },
             kind::SPAWNED => DaemonMsg::Spawned {
                 pane_id: from_json(&payload)?,
             },

@@ -1019,6 +1019,19 @@ pub(crate) struct TreeSync {
 
 impl Global for TreeSync {}
 
+/// Creation may proceed only after the daemon acknowledged the layout that
+/// names its reserved identity. An optimistic mirror alone is not durable.
+pub(crate) fn pane_is_saved(cx: &App, workspace: WorkspaceId, pane: u64) -> bool {
+    cx.try_global::<TreeSync>()
+        .and_then(|sync| sync.windows.get(&workspace))
+        .is_some_and(|state| {
+            !state.inflight
+                && state.queue.is_empty()
+                && matches!(&state.sync, SyncPhase::Primed(mirror)
+                    if mirror.tabs.iter().any(|tab| tab.root.contains(pane)))
+        })
+}
+
 pub(crate) fn sync_window(app: &HittyApp, cx: &mut App) {
     let client_ws = app.workspace;
     if !cx.has_global::<crate::core::session::WorkspaceStore>() {

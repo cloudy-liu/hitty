@@ -9074,6 +9074,51 @@ fn start_pane_spawn(
     let slot_id = pending.entity_id();
     let font_size = spawn.font_size;
     cx.spawn_in(window, async move |this, cx| {
+        let route = crate::terminal::PaneRoute::for_workspace(spawn.workspace.as_ref());
+        let previous = spawn.restore_pane;
+        let shell = spawn.shell.clone();
+        let reservation = cx.background_executor().spawn(async move {
+            crate::terminal::RemoteTerminal::reserve_spawn_on(&route, previous, shell)
+        }).await;
+        let reserved_pane = match reservation {
+            Ok(pane) => pane,
+            Err(error) => {
+                let _ = this.update_in(cx, |app, window, cx| {
+                    app.land_pane(slot_id, &pending, Err(error), font_size, window, cx);
+                });
+                return;
+            }
+        };
+        if let Some(pane_id) = reserved_pane {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            loop {
+                let saved = this.update_in(cx, |app, _window, cx| {
+                    if !app.tabs.iter().any(|tab| tab.pane.leaves().iter().any(|leaf| leaf.entity_id() == slot_id)) {
+                        kill_pane_off_thread(crate::terminal::PaneRoute::Local, pane_id, cx);
+                        return None;
+                    }
+                    pending.update(cx, |p, _| p.spawn.restore_pane = Some(pane_id));
+                    app.save_session(cx);
+                    Some(crate::ui::tree_sync::pane_is_saved(cx, app.workspace, pane_id))
+                }).ok().flatten();
+                match saved {
+                    Some(true) => break,
+                    Some(false) if std::time::Instant::now() < deadline => {
+                        cx.background_executor().timer(std::time::Duration::from_millis(25)).await;
+                    }
+                    Some(false) => {
+                        let _ = this.update_in(cx, |app, window, cx| {
+                            app.land_pane(slot_id, &pending, Err(crate::daemon::protocol::SpawnFailure {
+                                retained_pane: Some(pane_id),
+                                message: format!("could not save reserved pane %{pane_id}; no terminal was created; retry after the daemon reconnects"),
+                            }.into()), font_size, window, cx);
+                        });
+                        return;
+                    }
+                    None => return,
+                }
+            }
+        }
         // History import and ranking do not need the shell. Start them on
         // another worker so neither disk I/O nor sorting blocks the UI, and
         // keep all history features ready when the pane is handed over.
@@ -9087,6 +9132,7 @@ fn start_pane_spawn(
                     spawn.workspace.clone(),
                     spawn.working_directory.clone(),
                     spawn.restore_pane,
+                    reserved_pane,
                     spawn.shell.clone(),
                     spawn.owner,
                 )
@@ -11619,6 +11665,105 @@ mod pending_spawn_gpui_tests {
                 cx,
             )
         })
+    }
+
+    #[gpui::test]
+    fn reserved_pane_is_saved_and_closeable_before_creation(cx: &mut TestAppContext) {
+        use crate::daemon::{
+            protocol::{ClientMsg, DaemonMsg, DaemonVersion},
+            transport,
+        };
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "HITTY_TEST_SPAWN_RESERVATION_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let name = concat!(
+                module_path!(),
+                "::reserved_pane_is_saved_and_closeable_before_creation"
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let (app, mut vcx) = test_window::harness(cx);
+        let listener = transport::bind().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let daemon = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(1))) {
+                            if err.kind() != std::io::ErrorKind::InvalidInput {
+                                panic!("set_read_timeout failed: {err}");
+                            }
+                        }
+                        transport::authenticate(&mut stream).unwrap();
+                        match ClientMsg::read(&mut stream).unwrap() {
+                            ClientMsg::Version => DaemonMsg::Version(DaemonVersion::current())
+                                .encode(&mut stream)
+                                .unwrap(),
+                            ClientMsg::ReserveSpawn { .. } => {
+                                DaemonMsg::SpawnReservation { pane_id: Some(42) }
+                                    .encode(&mut stream)
+                                    .unwrap()
+                            }
+                            ClientMsg::Kill { pane_id } => return pane_id,
+                            other => panic!("creation must wait for a saved layout: {other:?}"),
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            panic!("reserved close was not delivered");
+        });
+        let pending = app.update_in(&mut vcx, |app, window, cx| {
+            let pending = pending(cx);
+            app.tabs
+                .push(Tab::new(Pane::leaf(PaneSlot::Connecting(pending.clone()))));
+            start_pane_spawn(pending.clone(), window, cx);
+            pending
+        });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            vcx.run_until_parked();
+            let saved = app.update_in(&mut vcx, |app, _, cx| {
+                let SessionPane::Leaf { pane_id, .. } = pane_to_session(&app.tabs[0].pane, cx)
+                else {
+                    panic!()
+                };
+                pane_id
+            });
+            if saved == Some(42) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "pending pane never retained its reservation"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.update_in(&mut vcx, |app, window, cx| {
+            assert_eq!(pending.read(cx).spawn.restore_pane, Some(42));
+            app.close_tab_inner(0, true, window, cx);
+        });
+        vcx.background_executor.run_until_parked();
+        assert_eq!(daemon.join().unwrap(), 42);
+        transport::remove_stale_endpoint();
     }
 
     #[gpui::test]

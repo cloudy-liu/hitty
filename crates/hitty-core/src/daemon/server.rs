@@ -380,6 +380,9 @@ fn restored_screen(
 /// only be a way for it to turn up in some later restore.
 fn kill_pane(registry: &Registry, pane_id: u64) {
     let _lifecycle = registry.lifecycle.lock().unwrap();
+    if let Err(e) = super::spawn_reservations::close(pane_id) {
+        log::warn!("could not remember close of reserved pane {pane_id}: {e:#}");
+    }
     if let Some(pane) = registry.remove(pane_id) {
         pane.kill();
     } else if crate::daemon::hc_lifecycle::identities()
@@ -670,7 +673,10 @@ fn recover_hc_panes(registry: &Arc<Registry>) {
             return;
         }
     };
-    for identity in identities.iter().filter(|i| i.closed && !i.cleaned) {
+    for identity in identities
+        .iter()
+        .filter(|i| i.closed && (!i.cleaned || i.terminal.is_none()))
+    {
         if let Err(e) = crate::daemon::hc_lifecycle::cleanup(&core, identity) {
             log::debug!("hc close pending for pane {}: {e:#}", identity.pane);
         }
@@ -744,21 +750,23 @@ fn recover_hc_panes(registry: &Arc<Registry>) {
 fn run_with(registry: Arc<Registry>) -> anyhow::Result<()> {
     crate::daemon::control::server_started();
 
-    // A stale daemon.port whose recorded daemon is gone cannot belong to a
-    // live server: skip the probe (which would pay the OS's refusal delay on
-    // the dead port) and let the bind below overwrite the file. A live
-    // recorded daemon still gets the connect — the singleton seat is held by
-    // this process, so it can only be a foreign server worth refusing.
-    if transport::endpoint_exists() && !crate::daemon::spawn::recorded_daemon_is_dead() {
-        match transport::connect() {
-            Ok(_) => {
-                anyhow::bail!(
-                    "daemon already running at {}",
-                    transport::endpoint_display()
-                );
-            }
-            Err(_) => {
-                transport::remove_stale_endpoint();
+    // A stale endpoint whose recorded daemon is gone cannot belong to a live
+    // server: skip the connect probe (which would pay the OS's refusal delay
+    // on a dead Windows port) and unlink the stale file so Unix bind succeeds.
+    if transport::endpoint_exists() {
+        if crate::daemon::spawn::recorded_daemon_is_dead() {
+            transport::remove_stale_endpoint();
+        } else {
+            match transport::connect() {
+                Ok(_) => {
+                    anyhow::bail!(
+                        "daemon already running at {}",
+                        transport::endpoint_display()
+                    );
+                }
+                Err(_) => {
+                    transport::remove_stale_endpoint();
+                }
             }
         }
     }
@@ -782,6 +790,7 @@ fn run_with(registry: Arc<Registry>) -> anyhow::Result<()> {
         }));
     }
 
+    registry.claim_ids_past(super::spawn_reservations::next_id()?);
     recover_hc_panes(&registry);
     {
         let registry = registry.clone();
@@ -933,7 +942,64 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
     }
 
     let first = ClientMsg::from_frame(first_kind, first_payload)?;
+    let reservation_aware = matches!(first, ClientMsg::SpawnReserved { .. });
+    let (first, reserved) = match first {
+        ClientMsg::SpawnReserved { pane_id, request } => (
+            ClientMsg::Spawn {
+                cwd: request.cwd,
+                size: request.size,
+                shell: request.shell,
+                owner: request.owner,
+                workspace: request.workspace,
+                restore: request.restore,
+                recoverable_errors: true,
+            },
+            pane_id,
+        ),
+        other => (other, None),
+    };
     match first {
+        ClientMsg::ReserveSpawn { previous, shell } => {
+            let _lifecycle = registry.lifecycle.lock().unwrap();
+            let mut w = write_stream;
+            if let Some(previous) = previous {
+                if registry.get(previous).is_some() {
+                    DaemonMsg::SpawnReservation { pane_id: None }.encode(&mut w)?;
+                    return Ok(());
+                }
+                if super::spawn_reservations::unused(previous)? {
+                    DaemonMsg::SpawnReservation {
+                        pane_id: Some(previous),
+                    }
+                    .encode(&mut w)?;
+                    return Ok(());
+                }
+                if super::spawn_reservations::retains(previous)?
+                    || crate::daemon::hc_lifecycle::identities()?
+                        .iter()
+                        .any(|i| i.pane == previous)
+                {
+                    spawn_failure(
+                        format!("pane %{previous} retains its original identity; wait for recovery or close it explicitly; no replacement was created"),
+                        Some(previous),
+                        true,
+                    ).encode(&mut w)?;
+                    return Ok(());
+                }
+            }
+            let pane_id = if crate::daemon::pane::needs_spawn_reservation(
+                &crate::core::config::Config::load(),
+                shell,
+            ) {
+                let id = registry.alloc_id();
+                super::spawn_reservations::reserve(id)?;
+                Some(id)
+            } else {
+                None
+            };
+            DaemonMsg::SpawnReservation { pane_id }.encode(&mut w)?;
+            Ok(())
+        }
         ClientMsg::Spawn {
             cwd,
             size,
@@ -944,10 +1010,22 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             recoverable_errors,
         } => {
             let lifecycle = registry.lifecycle.lock().unwrap();
+            if let Some(id) = reserved {
+                if let Some(pane) = registry.get(id) {
+                    drop(lifecycle);
+                    DaemonMsg::Spawned { pane_id: id }.encode(&mut &write_stream)?;
+                    return stream_pane(pane, id, read_stream, write_stream, registry);
+                }
+                if let Err(error) = super::spawn_reservations::begin(id) {
+                    spawn_failure(error.to_string(), Some(id), true).encode(&mut &write_stream)?;
+                    return Ok(());
+                }
+            }
             if let Some(previous) = restore.as_ref().map(|r| r.pane_id) {
-                if crate::daemon::hc_lifecycle::identities()?
-                    .iter()
-                    .any(|i| i.pane == previous && !i.closed)
+                if super::spawn_reservations::retains(previous)?
+                    || crate::daemon::hc_lifecycle::identities()?
+                        .iter()
+                        .any(|i| i.pane == previous && !i.closed)
                 {
                     let mut w = write_stream;
                     let message = format!(
@@ -957,7 +1035,18 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                     return Ok(());
                 }
             }
-            let id = registry.alloc_id();
+            // Gate the actual creation against the same settings used to pick
+            // its backend. Selection may have changed since GUI preflight.
+            let config = crate::core::config::Config::load();
+            if reservation_aware
+                && reserved.is_none()
+                && crate::daemon::pane::needs_spawn_reservation(&config, shell.clone())
+            {
+                spawn_failure("reserve the hc pane before creating it; retry to use the new backend selection".into(), None, true)
+                    .encode(&mut &write_stream)?;
+                return Ok(());
+            }
+            let id = reserved.unwrap_or_else(|| registry.alloc_id());
             if let Some(dead) = restore.as_ref().map(|r| r.pane_id) {
                 // Before the spawn, because the spawn is what hands the shell
                 // the name of its history file — and this is what puts the
@@ -976,27 +1065,33 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                         .ok();
                 }
             };
-            let pane =
-                match DaemonPane::spawn(id, cwd, size, shell, owner, workspace, restore, on_dead) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        let mut w = write_stream;
-                        // The daemon's own error is already a sentence; a second
-                        // "spawn failed:" in front of it only pads the one the
-                        // window ends up showing.
-                        let retained = crate::daemon::hc_lifecycle::identities()
+            let pane = match DaemonPane::spawn_with_terminal(
+                id, cwd, size, shell, owner, workspace, restore, None, &config, on_dead,
+            ) {
+                Ok(p) => p,
+                Err(e) => {
+                    let mut w = write_stream;
+                    // The daemon's own error is already a sentence; a second
+                    // "spawn failed:" in front of it only pads the one the
+                    // window ends up showing.
+                    let retained = reserved.or_else(|| {
+                        crate::daemon::hc_lifecycle::identities()
                             .map(|identities| identities.iter().any(|i| i.pane == id && !i.closed))
                             // If the identity journal cannot be read, retaining
                             // the allocated ID is safer than inviting a retry
                             // that can start a second shell.
                             .unwrap_or(true)
-                            .then_some(id);
-                        let _ = spawn_failure(format!("{e}"), retained, recoverable_errors)
-                            .encode(&mut w);
-                        return Err(e);
-                    }
-                };
+                            .then_some(id)
+                    });
+                    let _ =
+                        spawn_failure(format!("{e}"), retained, recoverable_errors).encode(&mut w);
+                    return Err(e);
+                }
+            };
             registry.insert(pane.clone());
+            if reserved.is_some() && pane.info().runtime.engine == "native" {
+                super::spawn_reservations::native(id)?;
+            }
             drop(lifecycle);
 
             {

@@ -1053,11 +1053,12 @@ impl TerminalView {
         workspace: Option<crate::terminal::PaneWorkspace>,
         working_directory: Option<std::path::PathBuf>,
         restore_pane: Option<u64>,
+        reserved_pane: Option<u64>,
         shell: Option<ShellSpec>,
         owner: Option<crate::core::session::WorkspaceId>,
     ) -> anyhow::Result<ShellParts> {
         let route = crate::terminal::PaneRoute::for_workspace(workspace.as_ref());
-        let attached = match restore_pane {
+        let attached = match restore_pane.filter(|_| reserved_pane.is_none()) {
             Some(id) => match RemoteTerminal::attach_on(&route, TermSize::new(80, 24), 8, 17, id) {
                 Ok(terminal) => Some((terminal, id, None)),
                 Err(e) if crate::terminal::attach_unanswered(&e) => {
@@ -1078,6 +1079,38 @@ impl TerminalView {
         let (terminal, pane_id, shell_spec) = match attached {
             Some(parts) => parts,
             None => {
+                if let Some(pane_id) = reserved_pane {
+                    let request = crate::daemon::protocol::SpawnRequest {
+                        cwd: working_directory,
+                        size: crate::daemon::protocol::WinSize {
+                            cols: 80,
+                            rows: 24,
+                            cell_w: 8,
+                            cell_h: 17,
+                        },
+                        shell: shell.clone(),
+                        owner: owner.map(|id| id.to_string()),
+                        workspace: owner.map(|id| id.to_string()),
+                        restore: restore_pane.filter(|id| *id != pane_id).map(|pane_id| {
+                            crate::daemon::protocol::RestoreFrom {
+                                pane_id,
+                                banner: None,
+                            }
+                        }),
+                        recoverable_errors: true,
+                    };
+                    let (terminal, pane_id) =
+                        RemoteTerminal::spawn_reserved_on(&route, pane_id, request)?;
+                    return Ok(ShellParts {
+                        terminal,
+                        pane_id,
+                        shell_spec: shell,
+                        workspace,
+                        restored: false,
+                        owner,
+                        initial_history: None,
+                    });
+                }
                 // The pane this one stands in for is gone, but its screen may
                 // not be: if the daemon kept a copy, the new pane opens showing
                 // it, under a line saying the shell below is new. Asking costs
