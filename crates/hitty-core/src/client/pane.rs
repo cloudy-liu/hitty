@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::daemon::protocol::{
-    ClientMsg, DaemonMsg, DaemonVersion, PaneInfo, PaneProcs, ShellSpec, WinSize, is_error_kind,
-    peek_frame_kind, take_frame,
+    ClientMsg, DaemonMsg, DaemonVersion, FEATURE_SPAWN_RESERVATION, PaneInfo, PaneProcs, ShellSpec,
+    SpawnFailure, SpawnRequest, WinSize, is_error_kind, peek_frame_kind, take_frame,
 };
 use crate::daemon::router::{RouteAction, RouteChannel, RouteHeader, RouteTarget, negotiate};
 use crate::daemon::transport;
@@ -166,14 +166,70 @@ impl PaneClient {
         owner: Option<String>,
         workspace: Option<String>,
     ) -> io::Result<PaneSession> {
-        PaneSession::spawn_over(
-            self.open()?,
-            cwd,
-            size,
-            shell,
-            owner,
-            workspace,
-            OPEN_REPLY_WAIT,
+        self.spawn_with_wait(cwd, size, shell, owner, workspace, OPEN_REPLY_WAIT)
+    }
+
+    pub fn spawn_with_wait(
+        &self,
+        cwd: Option<PathBuf>,
+        size: WinSize,
+        shell: Option<ShellSpec>,
+        owner: Option<String>,
+        workspace: Option<String>,
+        reply_wait: Duration,
+    ) -> io::Result<PaneSession> {
+        if !self.version()?.has_feature(FEATURE_SPAWN_RESERVATION) {
+            return PaneSession::spawn_over(
+                self.open()?,
+                cwd,
+                size,
+                shell,
+                owner,
+                workspace,
+                reply_wait,
+            );
+        }
+        let mut reserve_stream = self.open()?;
+        ClientMsg::ReserveSpawn {
+            previous: None,
+            shell: shell.clone(),
+        }
+        .encode(&mut reserve_stream)?;
+        let _ = reserve_stream.set_read_timeout(Some(reply_wait));
+        let reserved = match DaemonMsg::read(&mut reserve_stream) {
+            Ok(DaemonMsg::SpawnReservation { pane_id }) => pane_id,
+            Ok(DaemonMsg::SpawnFailed(failure)) => return Err(io::Error::other(failure)),
+            Ok(DaemonMsg::Error(message)) => {
+                return Err(io::Error::other(format!(
+                    "daemon refused ReserveSpawn: {message}"
+                )));
+            }
+            Ok(other) => return Err(unexpected_reply("ReserveSpawn", &other)),
+            Err(e) if would_block(&e) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("no answer to ReserveSpawn within {reply_wait:?}"),
+                ));
+            }
+            Err(e) => return Err(e),
+        };
+        let stream = match reserved {
+            Some(id) => self.open().map_err(|err| retain_spawn_error(id, err))?,
+            None => self.open()?,
+        };
+        PaneSession::spawn_reserved_over(
+            stream,
+            reserved,
+            SpawnRequest {
+                cwd,
+                size,
+                shell,
+                owner,
+                workspace,
+                restore: None,
+                recoverable_errors: true,
+            },
+            reply_wait,
         )
     }
 
@@ -215,6 +271,31 @@ impl PaneSession {
             restore: None,
         }
         .encode(&mut stream)?;
+        PaneSession::finish_spawn(stream, None, "Spawn", reply_wait)
+    }
+
+    pub(crate) fn spawn_reserved_over(
+        mut stream: transport::Stream,
+        pane_id: Option<u64>,
+        request: SpawnRequest,
+        reply_wait: Duration,
+    ) -> io::Result<PaneSession> {
+        let result = (|| {
+            ClientMsg::SpawnReserved { pane_id, request }.encode(&mut stream)?;
+            PaneSession::finish_spawn(stream, pane_id, "SpawnReserved", reply_wait)
+        })();
+        match (pane_id, result) {
+            (Some(id), Err(err)) => Err(retain_spawn_error(id, err)),
+            (_, other) => other,
+        }
+    }
+
+    fn finish_spawn(
+        stream: transport::Stream,
+        expected_pane: Option<u64>,
+        what: &str,
+        reply_wait: Duration,
+    ) -> io::Result<PaneSession> {
         let mut session = PaneSession::over(stream, 0)?;
         // Best effort, deliberately not `?`: see `checked` — a daemon that has
         // already refused and hung up makes setsockopt fail, and that must not
@@ -224,17 +305,26 @@ impl PaneSession {
         let _ = session.set_recv_timeout(None);
         match first {
             Ok(DaemonMsg::Spawned { pane_id }) => {
+                if expected_pane.is_some_and(|expected| expected != pane_id) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!(
+                            "unexpected {what} pane %{pane_id}, expected %{}",
+                            expected_pane.unwrap_or_default()
+                        ),
+                    ));
+                }
                 session.input.pane_id = pane_id;
                 Ok(session)
             }
-            Ok(DaemonMsg::Error(message)) => {
-                Err(io::Error::other(format!("daemon refused Spawn: {message}")))
-            }
+            Ok(DaemonMsg::Error(message)) => Err(io::Error::other(format!(
+                "daemon refused {what}: {message}"
+            ))),
             Ok(DaemonMsg::SpawnFailed(failure)) => Err(io::Error::other(failure)),
-            Ok(other) => Err(unexpected_reply("Spawn", &other)),
+            Ok(other) => Err(unexpected_reply(what, &other)),
             Err(e) if would_block(&e) => Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!("no answer to Spawn within {reply_wait:?}"),
+                format!("no answer to {what} within {reply_wait:?}"),
             )),
             Err(e) => Err(e),
         }
@@ -436,6 +526,22 @@ fn would_block(e: &io::Error) -> bool {
     )
 }
 
+fn retain_spawn_error(pane_id: u64, err: io::Error) -> io::Error {
+    if let Some(failure) = err
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<SpawnFailure>())
+        .filter(|failure| failure.retained_pane.is_some())
+    {
+        return io::Error::other(failure.clone());
+    }
+    io::Error::other(SpawnFailure {
+        retained_pane: Some(pane_id),
+        message: format!(
+            "pane %{pane_id}: {err}; identity retained for recovery; no replacement was created"
+        ),
+    })
+}
+
 fn unexpected_reply(request: &str, got: &DaemonMsg) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -632,5 +738,56 @@ mod tests {
             other => panic!("expected Snapshot, got {other:?}"),
         }
         server.join().expect("server thread");
+    }
+
+    #[test]
+    fn reserved_spawn_errors_and_timeouts_retain_the_reserved_identity() {
+        let request = || SpawnRequest {
+            cwd: None,
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: None,
+            recoverable_errors: true,
+        };
+
+        let (client_end, mut server_end) = stream_pair();
+        let eof_server = std::thread::spawn(move || {
+            match ClientMsg::read(&mut server_end).expect("read SpawnReserved") {
+                ClientMsg::SpawnReserved { pane_id, .. } => assert_eq!(pane_id, Some(42)),
+                other => panic!("expected SpawnReserved, got {other:?}"),
+            }
+        });
+        let err = PaneSession::spawn_reserved_over(client_end, Some(42), request(), REPLY_WAIT)
+            .expect_err("eof must fail");
+        let failure = err
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<SpawnFailure>())
+            .expect("eof must retain SpawnFailure");
+        assert_eq!(failure.retained_pane, Some(42));
+        eof_server.join().expect("eof server");
+
+        let (client_end, mut server_end) = stream_pair();
+        let timeout_server = std::thread::spawn(move || {
+            match ClientMsg::read(&mut server_end).expect("read SpawnReserved") {
+                ClientMsg::SpawnReserved { pane_id, .. } => assert_eq!(pane_id, Some(43)),
+                other => panic!("expected SpawnReserved, got {other:?}"),
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        });
+        let err = PaneSession::spawn_reserved_over(
+            client_end,
+            Some(43),
+            request(),
+            Duration::from_millis(25),
+        )
+        .expect_err("timeout must fail");
+        let failure = err
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<SpawnFailure>())
+            .expect("timeout must retain SpawnFailure");
+        assert_eq!(failure.retained_pane, Some(43));
+        timeout_server.join().expect("timeout server");
     }
 }

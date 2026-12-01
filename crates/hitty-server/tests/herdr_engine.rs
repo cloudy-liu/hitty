@@ -1583,6 +1583,166 @@ fn real_hc_starts_cmder_with_isolated_history() {
     }
 }
 
+#[test]
+fn fake_hc_reopen_after_explicit_close_reserves_a_new_pane_identity() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    let first_id = pane.pane_id();
+    pane.kill().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !instance.panes().list().unwrap().is_empty()
+        || instance.dir.path().join("terminal-t1").exists()
+    {
+        assert!(Instant::now() < deadline, "explicit close did not clean up");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut reserve = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reserve
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(first_id),
+        shell: None,
+    }
+    .encode(&mut reserve)
+    .unwrap();
+    let second_id = match DaemonMsg::read(&mut reserve).unwrap() {
+        DaemonMsg::SpawnReservation {
+            pane_id: Some(second_id),
+        } => second_id,
+        other => panic!("reopen after explicit close must reserve a new pane: {other:?}"),
+    };
+    assert!(second_id > first_id);
+
+    let mut reopen = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reopen
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(second_id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: Some(hitty_core::daemon::protocol::RestoreFrom {
+                pane_id: first_id,
+                banner: None,
+            }),
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut reopen)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut reopen).unwrap(),
+        DaemonMsg::Spawned { pane_id: second_id }
+    );
+    drop(reopen);
+    instance.panes().kill(second_id).unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_reserve_spawn_recovers_retained_terminal_immediately_on_retry() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "attach-fail").unwrap();
+    instance.start();
+    let error = instance
+        .panes()
+        .spawn(None, size(), None, None, None)
+        .unwrap_err();
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("attach failure must report the retained pane identity");
+
+    let mut reserve = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reserve
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(retained),
+        shell: None,
+    }
+    .encode(&mut reserve)
+    .unwrap();
+    assert!(matches!(
+        DaemonMsg::read(&mut reserve).unwrap(),
+        DaemonMsg::SpawnFailed(failure) if failure.retained_pane == Some(retained)
+    ));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(retained),
+        shell: None,
+    }
+    .encode(&mut retry)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::SpawnReservation { pane_id: None },
+        "retry must recover the retained terminal synchronously without waiting for the ticker"
+    );
+
+    let pane = instance.panes().attach(retained, size()).unwrap();
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].pane_id, retained);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    pane.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_cli_client_spawn_reserves_identity_and_reports_it_on_lost_reply() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-run-reply").unwrap();
+    instance.start();
+    let error = instance
+        .panes()
+        .spawn_with_wait(None, size(), None, None, None, Duration::from_millis(100))
+        .unwrap_err();
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("timed out CLI spawn must retain its reserved pane identity");
+
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let info = loop {
+        if let Some(info) = instance.panes().list().unwrap().into_iter().next() {
+            break info;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "retained terminal did not appear"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(info.pane_id, retained);
+    assert_eq!(info.runtime.terminal.as_deref(), Some("t1"));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    instance
+        .panes()
+        .attach(retained, size())
+        .unwrap()
+        .kill()
+        .unwrap();
+    instance.stop();
+}
+
 /// Engine transport timing, deliberately separate from correctness assertions.
 #[cfg(windows)]
 #[test]

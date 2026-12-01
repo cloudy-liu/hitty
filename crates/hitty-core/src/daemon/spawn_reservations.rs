@@ -80,9 +80,10 @@ pub(super) fn begin(pane: u64) -> anyhow::Result<()> {
 
 pub(super) fn retains(pane: u64) -> anyhow::Result<bool> {
     let _guard = JOURNAL.lock().unwrap();
-    Ok(read()?
-        .get(&pane)
-        .is_some_and(|state| *state != State::Native))
+    Ok(matches!(
+        read()?.get(&pane),
+        Some(State::Reserved | State::Started)
+    ))
 }
 
 pub(super) fn unused(pane: u64) -> anyhow::Result<bool> {
@@ -91,7 +92,7 @@ pub(super) fn unused(pane: u64) -> anyhow::Result<bool> {
 }
 
 // A proven native fallback may use the established native restore behavior.
-pub(super) fn native(pane: u64) -> anyhow::Result<()> {
+pub(super) fn mark_native(pane: u64) -> anyhow::Result<()> {
     update(|records| {
         if records.get(&pane) == Some(&State::Started) {
             records.insert(pane, State::Native);

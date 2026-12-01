@@ -143,11 +143,19 @@ pub(crate) fn desired_tabs(
     let mut active = None;
     let mut held = Vec::new();
     for (index, tab) in app.tabs.iter().enumerate() {
-        // A fresh pending leaf has no daemon id yet. Publishing only its
-        // ready sibling would collapse the split before the spawn can land.
+        // A fresh connecting leaf has no daemon id yet. Publishing only its
+        // ready sibling would collapse the split before the spawn can land. Once
+        // that leaf fails without a retained identity, stop holding the tab so
+        // saved siblings still sync.
         if tab.pane.leaves().iter().any(|leaf| {
-            matches!(leaf, PaneSlot::Connecting(pending)
-                if pending.read(cx).spawn.restore_pane.is_none())
+            matches!(leaf, PaneSlot::Connecting(pending) if {
+                let pending = pending.read(cx);
+                pending.spawn.restore_pane.is_none()
+                    && matches!(
+                        pending.state,
+                        crate::ui::pending_pane::PendingState::Connecting
+                    )
+            })
         }) {
             held.push(tab.tree_id.get());
             continue;

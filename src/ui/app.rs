@@ -11645,6 +11645,20 @@ mod pending_spawn_gpui_tests {
     use crate::ui::pending_pane::{PendingPane, PendingSpawn, PendingState};
     use gpui::TestAppContext;
 
+    fn accept_blocking_stream(
+        listener: &crate::daemon::transport::Listener,
+    ) -> std::io::Result<crate::daemon::transport::Stream> {
+        let (mut stream, _) = listener.accept()?;
+        let _ = stream.set_nonblocking(false);
+        if let Err(err) = stream.set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            return Err(err);
+        }
+        crate::daemon::transport::authenticate(&mut stream)?;
+        Ok(stream)
+    }
+
     fn pending(cx: &mut Context<HittyApp>) -> Entity<PendingPane> {
         cx.new(|cx| {
             PendingPane::new(
@@ -11701,28 +11715,19 @@ mod pending_spawn_gpui_tests {
         let daemon = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(5);
             while Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(1))) {
-                            if err.kind() != std::io::ErrorKind::InvalidInput {
-                                panic!("set_read_timeout failed: {err}");
-                            }
-                        }
-                        transport::authenticate(&mut stream).unwrap();
-                        match ClientMsg::read(&mut stream).unwrap() {
-                            ClientMsg::Version => DaemonMsg::Version(DaemonVersion::current())
+                match accept_blocking_stream(&listener) {
+                    Ok(mut stream) => match ClientMsg::read(&mut stream).unwrap() {
+                        ClientMsg::Version => DaemonMsg::Version(DaemonVersion::current())
+                            .encode(&mut stream)
+                            .unwrap(),
+                        ClientMsg::ReserveSpawn { .. } => {
+                            DaemonMsg::SpawnReservation { pane_id: Some(42) }
                                 .encode(&mut stream)
-                                .unwrap(),
-                            ClientMsg::ReserveSpawn { .. } => {
-                                DaemonMsg::SpawnReservation { pane_id: Some(42) }
-                                    .encode(&mut stream)
-                                    .unwrap()
-                            }
-                            ClientMsg::Kill { pane_id } => return pane_id,
-                            other => panic!("creation must wait for a saved layout: {other:?}"),
+                                .unwrap()
                         }
-                    }
+                        ClientMsg::Kill { pane_id } => return pane_id,
+                        other => panic!("creation must wait for a saved layout: {other:?}"),
+                    },
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(5))
                     }
@@ -11793,6 +11798,260 @@ mod pending_spawn_gpui_tests {
             ));
             daemon
         });
+    }
+
+    #[gpui::test]
+    fn failed_unreserved_sibling_does_not_block_reserved_split_save(cx: &mut TestAppContext) {
+        let (app, mut vcx) = test_window::harness(cx);
+        app.update_in(&mut vcx, |app, _window, cx| {
+            let reserved = pending(cx);
+            reserved.update(cx, |p, _| p.spawn.restore_pane = Some(8));
+            let unreserved = pending(cx);
+            let mut pane = Pane::leaf(PaneSlot::Connecting(reserved.clone()));
+            assert!(pane.split_leaf(
+                reserved.entity_id(),
+                Axis::Horizontal,
+                false,
+                PaneSlot::Connecting(unreserved.clone()),
+            ));
+            app.tabs.push(Tab::new(pane));
+            let tab_id = app.tabs[0].tree_id.get();
+
+            let (desired, _, held) = crate::ui::tree_sync::desired_tabs(app, cx);
+            assert!(desired.is_empty());
+            assert_eq!(held, vec![tab_id]);
+
+            unreserved.update(cx, |p, _| {
+                p.state = PendingState::Failed("spawn failed".into())
+            });
+            let (desired, _, held) = crate::ui::tree_sync::desired_tabs(app, cx);
+            assert!(held.is_empty());
+            assert_eq!(desired.len(), 1);
+            assert!(matches!(
+                desired[0].root,
+                crate::ui::tree_sync::DesiredNode::Leaf { pane: 8, .. }
+            ));
+        });
+    }
+
+    #[gpui::test]
+    fn lost_reserved_spawn_reply_retains_identity_and_retries_through_reserve_spawn(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::core::session::{WindowView, WindowViews, WorkspaceStore};
+        use crate::daemon::{
+            protocol::{ClientMsg, DaemonMsg, DaemonVersion, WinSize},
+            transport,
+        };
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "HITTY_TEST_LOST_RESERVED_RETRY_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let name = concat!(
+                module_path!(),
+                "::lost_reserved_spawn_reply_retains_identity_and_retries_through_reserve_spawn"
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let (app, mut vcx) = test_window::harness(cx);
+        let listener = transport::bind().unwrap();
+        listener.set_nonblocking(true).unwrap();
+
+        let control_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let control_addr = control_listener.local_addr().unwrap();
+        let machine_path = hitty_core::core::config::config_dir_path()
+            .unwrap()
+            .join(hitty_core::core::machine::MACHINE_FILE);
+        let machine = hitty_core::core::machine::MachineStore::open(machine_path);
+        let _control_server = std::thread::spawn(move || {
+            let (server, _) = control_listener.accept().unwrap();
+            let _ = hitty_core::host::server::serve_with(
+                server,
+                hitty_core::host::local::LocalHost::new(),
+                hitty_core::host::server::Services::with_machine(machine),
+            );
+        });
+        let control_stream = std::net::TcpStream::connect(control_addr).unwrap();
+        let control = Arc::new(
+            hitty_core::daemon::control::ControlClient::over_tcp(
+                control_stream,
+                &hitty_core::daemon::control::ControlHello::gui("test-gui", "test-host"),
+                Box::new(|_| {}),
+            )
+            .unwrap(),
+        );
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_daemon = Arc::clone(&stop);
+        let daemon = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut observed = Vec::new();
+            let mut held_attach = None;
+            while Instant::now() < deadline && !stop_daemon.load(Ordering::Relaxed) {
+                match accept_blocking_stream(&listener) {
+                    Ok(mut stream) => match ClientMsg::read(&mut stream).unwrap() {
+                        ClientMsg::Version => DaemonMsg::Version(DaemonVersion::current())
+                            .encode(&mut stream)
+                            .unwrap(),
+                        ClientMsg::ReserveSpawn { previous: None, .. } => {
+                            observed.push("reserve:none");
+                            DaemonMsg::SpawnReservation { pane_id: Some(42) }
+                                .encode(&mut stream)
+                                .unwrap();
+                        }
+                        ClientMsg::SpawnReserved {
+                            pane_id: Some(42), ..
+                        } => {
+                            observed.push("spawn-reserved:42");
+                            // Drop the connection before replying so the client sees a lost reply.
+                        }
+                        ClientMsg::ReserveSpawn {
+                            previous: Some(42), ..
+                        } => {
+                            observed.push("reserve:42");
+                            DaemonMsg::SpawnReservation { pane_id: None }
+                                .encode(&mut stream)
+                                .unwrap();
+                        }
+                        ClientMsg::Attach { pane_id: 42, .. } => {
+                            observed.push("attach:42");
+                            DaemonMsg::Size(WinSize {
+                                cols: 80,
+                                rows: 24,
+                                cell_w: 8,
+                                cell_h: 17,
+                            })
+                            .encode(&mut stream)
+                            .unwrap();
+                            DaemonMsg::Snapshot(b"recovered".to_vec())
+                                .encode(&mut stream)
+                                .unwrap();
+                            held_attach = Some(stream);
+                        }
+                        other => panic!("unexpected lost-reply daemon message: {other:?}"),
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("accept lost-reply daemon stream: {error}"),
+                }
+            }
+            drop(held_attach);
+            observed
+        });
+
+        let pending = app.update_in(&mut vcx, |app, window, cx| {
+            let weak = cx.weak_entity();
+            crate::ui::windows::WindowRegistry::init(cx);
+            crate::ui::windows::WindowRegistry::register(
+                cx,
+                app.workspace,
+                window.window_handle(),
+                weak,
+            );
+            WorkspaceStore::install_for_test(
+                cx,
+                WindowViews {
+                    views: vec![WindowView {
+                        id: app.workspace,
+                        ..WindowView::default()
+                    }],
+                    active: Some(app.workspace),
+                },
+            );
+            crate::ui::local_link::LocalLink::install_for_test(cx, Arc::clone(&control));
+            let slot = new_terminal(
+                None,
+                Some(app.workspace),
+                15.0,
+                None,
+                None,
+                None,
+                window,
+                cx,
+            )
+            .unwrap();
+            let PaneSlot::Connecting(pending) = slot.clone() else {
+                panic!("expected connecting pane slot");
+            };
+            app.tabs.push(Tab::new(Pane::leaf(slot)));
+            pending
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            vcx.run_until_parked();
+            vcx.executor().advance_clock(Duration::from_millis(30));
+            let failed_with_retained = vcx.update(|_, cx| {
+                let pending = pending.read(cx);
+                matches!(pending.state, PendingState::Failed(_))
+                    && pending.spawn.restore_pane == Some(42)
+            });
+            if failed_with_retained {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "lost reserved spawn reply did not retain identity on failure"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        app.update_in(&mut vcx, |_, _, cx| {
+            pending.update(cx, |p, cx| {
+                p.retrying(cx);
+                cx.emit(crate::ui::pending_pane::RetryRequested);
+            });
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            vcx.run_until_parked();
+            vcx.executor().advance_clock(Duration::from_millis(30));
+            let landed_id = app.update_in(&mut vcx, |app, _, cx| {
+                app.tabs[0]
+                    .pane
+                    .first_leaf()
+                    .and_then(|leaf| leaf.terminal().map(|view| view.read(cx).pane_id))
+            });
+            if landed_id == Some(42) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "retrying a lost reserved spawn never attached pane 42"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(
+            daemon.join().unwrap(),
+            vec![
+                "reserve:none",
+                "spawn-reserved:42",
+                "reserve:42",
+                "attach:42"
+            ]
+        );
+        transport::remove_stale_endpoint();
     }
 
     #[gpui::test]
@@ -11891,15 +12150,8 @@ mod pending_spawn_gpui_tests {
             let deadline = Instant::now() + Duration::from_secs(3);
             let mut killed = Vec::new();
             while Instant::now() < deadline && killed.len() < 3 {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(1))) {
-                            if err.kind() != std::io::ErrorKind::InvalidInput {
-                                panic!("set_read_timeout failed: {err}");
-                            }
-                        }
-                        transport::authenticate(&mut stream).unwrap();
+                match accept_blocking_stream(&listener) {
+                    Ok(mut stream) => {
                         if let Ok(ClientMsg::Kill { pane_id }) = ClientMsg::read(&mut stream) {
                             killed.push(pane_id);
                         }

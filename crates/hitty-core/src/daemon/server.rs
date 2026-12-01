@@ -651,8 +651,19 @@ fn report_conpty_host() {
     }
 }
 
+fn retains_identity(pane: u64) -> anyhow::Result<bool> {
+    Ok(super::spawn_reservations::retains(pane)?
+        || crate::daemon::hc_lifecycle::identities()?
+            .iter()
+            .any(|i| i.pane == pane && !i.closed))
+}
+
 fn recover_hc_panes(registry: &Arc<Registry>) {
     let _lifecycle = registry.lifecycle.lock().unwrap();
+    recover_hc_panes_locked(registry);
+}
+
+fn recover_hc_panes_locked(registry: &Arc<Registry>) {
     let identities = match crate::daemon::hc_lifecycle::identities() {
         Ok(identities) => identities,
         Err(e) => {
@@ -974,11 +985,12 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                     .encode(&mut w)?;
                     return Ok(());
                 }
-                if super::spawn_reservations::retains(previous)?
-                    || crate::daemon::hc_lifecycle::identities()?
-                        .iter()
-                        .any(|i| i.pane == previous)
-                {
+                if retains_identity(previous)? {
+                    recover_hc_panes_locked(&registry);
+                    if registry.get(previous).is_some() {
+                        DaemonMsg::SpawnReservation { pane_id: None }.encode(&mut w)?;
+                        return Ok(());
+                    }
                     spawn_failure(
                         format!("pane %{previous} retains its original identity; wait for recovery or close it explicitly; no replacement was created"),
                         Some(previous),
@@ -1011,6 +1023,9 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
         } => {
             let lifecycle = registry.lifecycle.lock().unwrap();
             if let Some(id) = reserved {
+                if registry.get(id).is_none() && !super::spawn_reservations::unused(id)? {
+                    recover_hc_panes_locked(&registry);
+                }
                 if let Some(pane) = registry.get(id) {
                     drop(lifecycle);
                     DaemonMsg::Spawned { pane_id: id }.encode(&mut &write_stream)?;
@@ -1022,11 +1037,7 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                 }
             }
             if let Some(previous) = restore.as_ref().map(|r| r.pane_id) {
-                if super::spawn_reservations::retains(previous)?
-                    || crate::daemon::hc_lifecycle::identities()?
-                        .iter()
-                        .any(|i| i.pane == previous && !i.closed)
-                {
+                if retains_identity(previous)? {
                     let mut w = write_stream;
                     let message = format!(
                         "hc pane %{previous} retains its original terminal; wait for recovery or close it explicitly before starting a new shell"
@@ -1090,7 +1101,7 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             };
             registry.insert(pane.clone());
             if reserved.is_some() && pane.info().runtime.engine == "native" {
-                super::spawn_reservations::native(id)?;
+                super::spawn_reservations::mark_native(id)?;
             }
             drop(lifecycle);
 
