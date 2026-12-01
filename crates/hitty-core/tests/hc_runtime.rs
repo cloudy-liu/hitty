@@ -26,7 +26,9 @@ fn fake_hc(dir: &Path, version: &str) -> PathBuf {
     });
     std::fs::create_dir_all(dir).unwrap();
     let binary = dir.join(format!("hc{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(built, &binary).unwrap();
+    if std::fs::hard_link(built, &binary).is_err() {
+        std::fs::copy(built, &binary).unwrap();
+    }
     std::fs::write(binary.with_extension("version"), version).unwrap();
     binary
 }

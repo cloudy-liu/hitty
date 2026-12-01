@@ -1481,6 +1481,9 @@ fn real_hc_preserves_win32_keys_and_chinese_text() {
     assert_eq!(instance.terminals().len(), 1);
     let script = instance.dir.path().join("input.ps1");
     std::fs::write(&script, r#"
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::InputEncoding = $utf8
+[Console]::OutputEncoding = $utf8
 [Console]::WriteLine('KEY_READY')
 $key = [Console]::ReadKey($true)
 [Console]::WriteLine(('KEY={0};MOD={1};CHAR={2}' -f [int]$key.Key, [int]$key.Modifiers, [int]$key.KeyChar))

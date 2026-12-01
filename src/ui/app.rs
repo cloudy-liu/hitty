@@ -11893,9 +11893,12 @@ mod pending_spawn_gpui_tests {
             while Instant::now() < deadline && killed.len() < 3 {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        stream
-                            .set_read_timeout(Some(Duration::from_secs(1)))
-                            .unwrap();
+                        let _ = stream.set_nonblocking(false);
+                        if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(1))) {
+                            if err.kind() != std::io::ErrorKind::InvalidInput {
+                                panic!("set_read_timeout failed: {err}");
+                            }
+                        }
                         transport::authenticate(&mut stream).unwrap();
                         if let Ok(ClientMsg::Kill { pane_id }) = ClientMsg::read(&mut stream) {
                             killed.push(pane_id);
