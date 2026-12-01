@@ -7,36 +7,18 @@ The CLI is only half of the story. An agent has to know *when* reaching for a
 pane beats running a command, and — more importantly — which panes it must not
 touch. That is what the skill is for.
 
-## Installing it
+## First launch
 
-```bash
-npx skills add cloudy-liu/hitty
-```
+Hitty installs its bundled skill at desktop startup for local Qoder, Qoder CN,
+Claude Code and Codex sessions. In a fresh chat, ask “看下右边 Qoder 的进度” or
+“What is the left pane doing?” The agent can find the neighboring pane and
+read its live output from its first turn. The agent's own tool permissions apply.
+Restart an already open agent conversation to refresh its skill discovery.
 
-The source lives at
-[`skills/hitty/`](https://github.com/cloudy-liu/hitty/tree/main/skills/hitty) in the
-repository: a `SKILL.md` and two references — the full command table, and a
-delegation playbook the agent reads before handing work to another agent.
-
-<Note>
-  This is the only skill hitty has — nothing in **Settings → Agents** installs
-  one for you. Using the CLI to run *other* agents — a worker pane, `hitty wait`,
-  collecting the result — is covered separately.
-  [Orchestration →](/agents/orchestration)
-</Note>
-
-## Updating it
-
-`add` does not refresh a skill that is already installed — updating is its own
-command, and the skill is named `hitty`:
-
-```bash
-npx skills update hitty    # this one
-npx skills update         # everything you have installed
-```
-
-The CLI records where each skill came from, so `update` re-downloads only what
-has drifted. `npx skills remove hitty` takes it back out.
+The bundle includes the [skill and two references](https://github.com/cloudy-liu/hitty/tree/main/skills/hitty).
+An existing installation under the same name is preserved. For other compatible
+agents you can install the skill with `npx skills add cloudy-liu/hitty`.
+For a copy managed by that CLI, use `npx skills update hitty` to update it.
 
 ## What it teaches
 

@@ -1,7 +1,9 @@
 ---
 name: hitty
 description: >-
-  Drive the hitty terminal workbench from the shell with the `hitty` binary — list workspaces/tabs/panes, split a pane, send text or keystrokes into one, capture what is on a pane's screen, run a command in a real PTY and pass its exit code through, block until a pane finishes or needs input, see which coding agents are running and which ports a pane is listening on, and ask an agent already running in another pane something and get its answer back. Use this whenever the user points at another pane or agent in words ("the Claude on the right", "右边的 Claude", "let the other agent check this", "what is the left pane doing"); whenever hitty, panes, workspaces, or `%42`/`@7`/"the other pane"/"the other agent" come up; whenever you want to hand work to another agent and collect the result ("get Claude/Codex to do X", "派个活", "let another agent handle this", running several agents in parallel and merging what they produce); whenever you need to start something long-running or interactive (dev server, REPL, ssh session, `tail -f`, a TUI) that should not sit blocking your Bash tool; whenever a program needs a real terminal to behave the way the user sees it; and whenever you need to look at or report on what is running in some *other* terminal on this machine. Cheap to check: if `$HITTY_PANE` is set you are already inside hitty and every command here works with no setup.
+  Inside a Hitty terminal, resolve natural-language references to neighboring panels, panes, or agents.
+  Use for "看下右边 Qoder 的进度", "what is the left pane doing?", or asking a neighboring agent to do work.
+  Also handles listing terminals, running interactive tasks in a split, and delegating to agent workspaces.
 ---
 
 # Driving hitty from the command line
@@ -9,6 +11,21 @@ description: >-
 `hitty` is a thin, non-interactive client of the hitty server. Every verb returns
 and exits; `--json` makes the output machine-readable. The GUI never has to be
 running — the server is what owns the panes.
+
+## Looking at a neighboring pane
+
+When the user asks about another pane's progress, use your shell tool immediately.
+In a Hitty pane, `HITTY_PANE` identifies the caller. Run these as separate
+shell calls. Use the pane number returned by the first command for the second.
+
+```bash
+"${HITTY_CLI:-hitty}" peers --json
+"${HITTY_CLI:-hitty}" capture %ID --plain
+```
+
+In PowerShell, invoke the bundled CLI with `& $env:HITTY_CLI`.
+Match both direction and agent. Report the last visible result, current status
+and any pending input in the user's language. A status check is read-only.
 
 ## First: where are you?
 

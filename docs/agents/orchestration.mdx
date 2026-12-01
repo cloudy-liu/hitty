@@ -202,23 +202,13 @@ hitty agents --json   # the same, parseable
 
 If you are an agent yourself, you are in that list too.
 
-## Teaching an agent to do this
+## Asking in plain language
 
-hitty installs nothing into `~/.claude` for it — no switch in **Settings →
-Agents** writes a skill, and none ever will. What the agent needs to know ships
-in the repository instead, as a skill you install yourself:
-
-```bash
-npx skills add cloudy-liu/hitty
-```
-
-That covers the pane-driving half — where it is, how to open a pane, send into
-one, read one back, and the rules below — see [the agent
-skill](/cli/agent-skill). The `wait` step is documented on this page.
-
-A skill rather than a global instruction, on purpose: only its one-line
-description rides in context until something reaches for it, so an agent that
-never touches another pane pays nothing for it.
+In a new local Qoder, Claude Code or Codex conversation, try “看下右边 Qoder 的进度？”
+or “What's the agent on my left working on?” Hitty provides the bundled skill
+before the first pane opens. The agent resolves the neighbor, checks its
+terminal and reports back. Its usual tool permissions still apply.
+[Agent skill and supported locations](/cli/agent-skill)
 
 ## Rules of the road
 

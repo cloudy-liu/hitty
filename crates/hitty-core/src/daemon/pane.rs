@@ -605,6 +605,20 @@ fn pane_environment(
     env
 }
 
+fn use_bundled_cli(cmd: &mut CommandBuilder, cli: &Path) {
+    if !cli.is_file() {
+        return; // A standalone hitty-server can ship without the CLI.
+    }
+    cmd.env("HITTY_CLI", cli);
+    if let (Some(dir), Some(path)) = (cli.parent(), cmd.get_env("PATH")) {
+        let paths = std::iter::once(dir.to_path_buf())
+            .chain(std::env::split_paths(path).filter(|p| p != dir));
+        if let Ok(joined) = std::env::join_paths(paths) {
+            cmd.env("PATH", joined);
+        }
+    }
+}
+
 fn apply_common_command_setup(
     cmd: &mut CommandBuilder,
     initial_cwd: &Option<PathBuf>,
@@ -650,6 +664,14 @@ fn apply_common_command_setup(
     let dark = crate::core::machine::appearance().dark;
     for (k, v) in pane_environment(extra_env, dark, pane, workspace, shell) {
         cmd.env(k, v);
+    }
+    // The registry PATH on Windows can put another installation first.
+    // Tools in this pane should speak the same CLI dialect as its daemon.
+    if let Ok(exe) = std::env::current_exe() {
+        use_bundled_cli(
+            cmd,
+            &exe.with_file_name(format!("hitty{}", std::env::consts::EXE_SUFFIX)),
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -4973,6 +4995,23 @@ mod tests {
     use super::*;
     use crate::core::kitty_graphics::ImageDelete;
     use std::path::Path;
+
+    #[test]
+    fn pane_prefers_its_bundled_cli_over_the_installed_version() {
+        let package = tempfile::tempdir().unwrap();
+        let cli = package.path().join("hitty");
+        std::fs::write(&cli, "").unwrap();
+        let older = package.path().join("other install");
+        let mut cmd = CommandBuilder::new("shell");
+        cmd.env(
+            "PATH",
+            std::env::join_paths([&older, package.path()]).unwrap(),
+        );
+        use_bundled_cli(&mut cmd, &cli);
+        assert_eq!(cmd.get_env("HITTY_CLI"), Some(cli.as_os_str()));
+        let paths: Vec<_> = std::env::split_paths(cmd.get_env("PATH").unwrap()).collect();
+        assert_eq!(paths, [package.path(), &older]);
+    }
 
     /// The herdr-core pane engine end to end, against a scripted fake core
     /// (cloudy-liu/hitty#23): spawn through `DaemonPane::spawn` with the

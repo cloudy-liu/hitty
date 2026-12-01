@@ -74,6 +74,11 @@ human decisions.
 24. As a user troubleshooting a pane, I want the actual backend and fallback reason visible, so that a native fallback cannot be mistaken for hc.
 25. As a user of managed SSH or WSL, I want the existing backend preserved, so that this local feature does not change remote behavior.
 26. As a collaborating agent, I want to find peers by relative position or an unambiguous name, so that I can address the intended pane.
+    From a fresh local Agent conversation, the user's first message may be
+    “看下右边 Qoder 的进度？” Hitty supplies pane discovery by default. The
+    Agent must find the right-hand Qoder in its own tab and report its actual
+    latest output, with no prior CLI instructions, pane ID or skill installation
+    from the user. A progress query must leave the target's input untouched.
 27. As a collaborating agent, I want busy, unknown and permission-blocked targets rejected before delivery, so that a task cannot become an accidental approval.
 28. As a user typing a draft, I want hc's guarded message delivery retained, so that automation does not immediately overwrite my input.
 29. As a collaborating agent, I want messaging and waiting to use the target hc terminal identity, so that collaboration shares the primary backend's lifecycle.

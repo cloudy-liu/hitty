@@ -3,6 +3,7 @@ pub use hitty_core::core::*;
 pub mod actions;
 pub mod agent_launcher;
 pub mod agent_prompt;
+pub mod agent_skill;
 #[cfg(target_os = "windows")]
 pub mod aumid;
 pub mod cli_install;
