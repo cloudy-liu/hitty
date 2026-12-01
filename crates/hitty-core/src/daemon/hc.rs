@@ -1544,21 +1544,22 @@ impl Session {
             return Ok(());
         }
         let result = if let Some((pane, owner)) = &self.identity {
-            super::spawn_reservations::close(*pane)
-                .and_then(|_| super::hc_lifecycle::close(*pane))
-                .and_then(|_| {
-                    self.core.ensure_connected()?;
-                    super::hc_lifecycle::cleanup(
-                        &self.core,
-                        &super::hc_lifecycle::Identity {
-                            pane: *pane,
-                            owner: owner.clone(),
-                            terminal: Some(self.address.clone()),
-                            closed: true,
-                            cleaned: false,
-                        },
-                    )
-                })
+            if let Err(e) = super::spawn_reservations::close(*pane) {
+                log::warn!("could not remember close of reserved pane {pane}: {e:#}");
+            }
+            super::hc_lifecycle::close(*pane).and_then(|_| {
+                self.core.ensure_connected()?;
+                super::hc_lifecycle::cleanup(
+                    &self.core,
+                    &super::hc_lifecycle::Identity {
+                        pane: *pane,
+                        owner: owner.clone(),
+                        terminal: Some(self.address.clone()),
+                        closed: true,
+                        cleaned: false,
+                    },
+                )
+            })
         } else {
             Err(anyhow::anyhow!(
                 "hc terminal has no confirmed Hitty ownership"

@@ -1083,11 +1083,13 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             ) {
                 Ok(p) => p,
                 Err(e) => {
-                    let hc_started = crate::daemon::hc_lifecycle::identities()
-                        .map(|identities| identities.iter().any(|i| i.pane == id))
-                        .unwrap_or(true);
-                    if reserved.is_some() && !hc_started {
-                        let _ = super::spawn_reservations::revert_unused(id);
+                    if reserved.is_some() {
+                        let hc_started = crate::daemon::hc_lifecycle::identities()
+                            .map(|identities| identities.iter().any(|i| i.pane == id))
+                            .unwrap_or(true);
+                        if !hc_started {
+                            let _ = super::spawn_reservations::revert_unused(id);
+                        }
                     }
                     let mut w = write_stream;
                     // The daemon's own error is already a sentence; a second
@@ -1138,12 +1140,6 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             {
                 Ok(p) => p,
                 Err(e) => {
-                    let hc_started = crate::daemon::hc_lifecycle::identities()
-                        .map(|identities| identities.iter().any(|i| i.pane == id))
-                        .unwrap_or(true);
-                    if reserved.is_some() && !hc_started {
-                        let _ = super::spawn_reservations::revert_unused(id);
-                    }
                     let mut w = write_stream;
                     let _ =
                         DaemonMsg::Error(format!("native ssh spawn failed: {e}")).encode(&mut w);
