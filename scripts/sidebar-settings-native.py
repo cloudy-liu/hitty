@@ -98,16 +98,13 @@ def main():
                             "-Notches", "100", "-DelayMs", "10", *direction,
                         ], check=True, capture_output=True, timeout=30)
                         capture(name)
-                    capture("many-tabs-settings", (100, 678), click=True)
-                    capture("many-tabs-settings")
-                    continue
-                if scene == "collapsed":
-                    capture("collapse-click", (201, 15), click=True)
-                capture(scene)
+                else:
+                    if scene == "collapsed":
+                        capture(scene, (201, 15), click=True)
+                    capture(scene)
                 if args.stage == "after":
-                    target = (100, 678) if scene.startswith("sidebar-") else (982, 15)
+                    target = (100, 678) if position == "left" and scene != "collapsed" else (982, 15)
                     capture(f"{scene}-settings", target, click=True)
-                    # Keep screenshots free of pointer hover over the close control.
                     capture(f"{scene}-settings")
             finally:
                 if process.poll() is None:

@@ -2189,7 +2189,6 @@ impl HittyApp {
                                                 .child(t(L10nKey::SidebarSettings)),
                                         )
                                         .ghost()
-                                        .small()
                                         .w_full()
                                         .h(px(40.))
                                         .px_2()
