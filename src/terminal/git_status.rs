@@ -1,8 +1,9 @@
+use gpui::BorrowAppContext;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub use crate::core::git::{GitStatus, RepoProbe, RepoSnapshot, probe_repo};
-use crate::ui::host_ops::{ByHost, HostId, InFlight};
+use crate::ui::host_ops::{ByHost, HostId, HostOps, InFlight, SharedHost};
 
 #[derive(Default)]
 pub struct GitStatusCache {
@@ -16,6 +17,33 @@ pub struct GitStatusCache {
 impl gpui::Global for GitStatusCache {}
 
 impl GitStatusCache {
+    /// Watcher refreshes and their final retry belong to the worktree, not a pane.
+    pub(crate) fn refresh_repo(host: SharedHost, root: PathBuf, cx: &mut gpui::App) {
+        let id = host.id();
+        if !host.is_connected() || !cx.default_global::<Self>().begin_probe(id, &root) {
+            return;
+        }
+        let probe_root = root.clone();
+        HostOps::run_detached(
+            host.clone(),
+            cx,
+            move |host| probe_repo(host, &probe_root),
+            move |cx, result| {
+                if !host.is_connected() {
+                    return;
+                }
+                let rerun = cx.update_global::<Self, _>(|cache, _| match result {
+                    RepoProbe::Repo(snapshot) => cache.finish_probe(id, &root, Some(snapshot)),
+                    RepoProbe::NotARepo => cache.finish_probe(id, &root, None),
+                    RepoProbe::Failed => cache.fail_probe(id, &root),
+                });
+                if rerun {
+                    Self::refresh_repo(host, root, cx);
+                }
+            },
+        );
+    }
+
     pub fn status_for(&self, host: HostId, cwd: &Path) -> Option<GitStatus> {
         let root = self.roots.get(host, cwd)?.as_ref()?;
         self.status.get(host, root).cloned()
@@ -52,7 +80,7 @@ impl GitStatusCache {
     }
 
     pub fn begin_probe(&mut self, host: HostId, cwd: &Path) -> bool {
-        let key = (host, cwd.to_path_buf());
+        let key = (host, self.throttle_key(host, cwd).to_path_buf());
         if self.probes.begin(key.clone()) {
             true
         } else {
@@ -71,8 +99,8 @@ impl GitStatusCache {
             return false;
         }
         let key = self.throttle_key(host, cwd).to_path_buf();
-        self.last_probe.insert(host, key, Instant::now());
-        self.probes.begin((host, cwd.to_path_buf()));
+        self.last_probe.insert(host, key.clone(), Instant::now());
+        self.probes.begin((host, key));
         true
     }
 
@@ -81,7 +109,10 @@ impl GitStatusCache {
     /// The terminal polls frequently. Keeping this check read-only prevents a
     /// throttled retry from notifying every observer on every poll tick.
     pub fn probe_due(&self, host: HostId, cwd: &Path, min_interval: Duration) -> bool {
-        if self.probes.is_pending(&(host, cwd.to_path_buf())) {
+        if self
+            .probes
+            .is_pending(&(host, self.throttle_key(host, cwd).to_path_buf()))
+        {
             return false;
         }
         !self
@@ -161,7 +192,8 @@ impl GitStatusCache {
         cwd: &Path,
         snapshot: Option<RepoSnapshot>,
     ) -> bool {
-        let rerun = !self.probes.finish(&(host, cwd.to_path_buf()));
+        let probe_key = self.throttle_key(host, cwd).to_path_buf();
+        let rerun = !self.probes.finish(&(host, probe_key));
         let key = match &snapshot {
             Some(snap) => snap.root.clone(),
             None => self.throttle_key(host, cwd).to_path_buf(),
@@ -198,7 +230,8 @@ impl GitStatusCache {
     /// question. Keep the previous mapping so a transient git or host failure
     /// cannot move a tab into Scratch.
     pub fn fail_probe(&mut self, host: HostId, cwd: &Path) -> bool {
-        let rerun = !self.probes.finish(&(host, cwd.to_path_buf()));
+        let probe_key = self.throttle_key(host, cwd).to_path_buf();
+        let rerun = !self.probes.finish(&(host, probe_key));
         let key = self.throttle_key(host, cwd).to_path_buf();
         self.last_probe.insert(host, key, Instant::now());
         rerun

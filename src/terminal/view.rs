@@ -3854,6 +3854,15 @@ impl TerminalView {
                     crate::terminal::git_status::RepoProbe::Failed => cache.fail_probe(id, &cwd),
                 });
                 if rerun {
+                    if !pane_scoped
+                        && let Some(root) = cx
+                            .global::<GitStatusCache>()
+                            .repo_root_for(id, &cwd)
+                            .map(std::path::Path::to_path_buf)
+                    {
+                        GitStatusCache::refresh_repo(landing_host, root, cx);
+                        return;
+                    }
                     let _ = pane.update(cx, |view, cx| {
                         if view.git_host_id() == id && view.git_status_cwd.as_deref() == Some(&cwd)
                         {

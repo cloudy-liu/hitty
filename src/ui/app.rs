@@ -1416,6 +1416,15 @@ impl HittyApp {
             this.reload_from_config(window, cx)
         });
         cx.default_global::<crate::terminal::git_status::GitStatusCache>();
+        let owner = cx.entity_id();
+        cx.on_release(move |_, cx| {
+            if cx.has_global::<crate::terminal::git_data::ScmData>() {
+                cx.global_mut::<crate::terminal::git_data::ScmData>()
+                    .release_window_watches(owner);
+                cx.refresh_windows();
+            }
+        })
+        .detach();
         let git_status_watch =
             cx.observe_global::<crate::terminal::git_status::GitStatusCache>(|this, cx| {
                 this.maybe_refresh_diff_overlay(cx);

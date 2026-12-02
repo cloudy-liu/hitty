@@ -1,0 +1,81 @@
+{
+  "verified_at": "2026-12-02T23:44:24.152883+00:00",
+  "baseline": "d3cd85fb98a3d4fcadc9e53469c4805962de4f87",
+  "platform": "Windows x86_64; 200% display scale",
+  "checks": [
+    {
+      "command": "cargo test --locked --workspace",
+      "exit_code": 0,
+      "passed": 3367,
+      "ignored": 13
+    },
+    {
+      "command": "cargo test --locked --features updater --bin hitty-updater",
+      "exit_code": 0,
+      "passed": 32,
+      "ignored": 1
+    },
+    {
+      "command": "cargo check --locked --workspace --all-targets --features updater",
+      "exit_code": 0
+    },
+    {
+      "command": "cargo test --locked --bin hitty-app git_refresh_tests -- --test-threads=1",
+      "exit_code": 0,
+      "passed": 3
+    },
+    {
+      "command": "cargo fmt --all -- --check",
+      "exit_code": 0
+    },
+    {
+      "command": "bash .github/scripts/check-host-boundary.sh",
+      "exit_code": 0
+    },
+    {
+      "command": "python scripts/sync-agent-detection.py --check",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m unittest discover -s scripts -p test_sync_agent_detection.py",
+      "exit_code": 0,
+      "passed": 4
+    },
+    {
+      "command": "cargo build --locked --features markdown-visual-tests --bin hitty-app",
+      "exit_code": 0
+    },
+    {
+      "command": "python scripts/sidebar-diff-refresh-native.py <final-app> <evidence> --phase after",
+      "exit_code": 0,
+      "scenes": "clean external commit, partial commit, remaining commit"
+    },
+    {
+      "command": "python scripts/sidebar-diff-refresh-native.py <final-app> <evidence> --phase after --worktree --sessions",
+      "exit_code": 0,
+      "scenes": "same sequence with six sessions in a linked worktree"
+    }
+  ],
+  "red_observations": [
+    {
+      "version": "baseline",
+      "test": "sidebar_refreshes_shared_sessions_and_keeps_partial_commit_changes",
+      "failure": "commit must clear both sidebar badges without clicking Diff"
+    },
+    {
+      "version": "initial implementation before review fix",
+      "test": "sidebar_refresh_survives_the_observing_window_leaving_and_closing",
+      "failure": "remaining window must refresh without the owner's pane"
+    }
+  ],
+  "reviews": {
+    "standards": "no unresolved findings",
+    "specification": "three findings corrected; no unresolved findings",
+    "simplify": "reuse shared application cache; remove pane lookup and unused entity parameter",
+    "ponytail_review": "no further material cuts"
+  },
+  "native_viewport": "1000x700 logical; 2004x1402 captured frame",
+  "raw_build_logs": "D:\\tmp\\hitty-diff-refresh-builds",
+  "before_binary_sha256": "1c276618abb3e198950a228cda69edcc30ea06999c72c4bef937d559fd3cb719",
+  "after_binary_sha256": "3ab078cf7dd0514044e56b1636346bf3451b6202e865e23d6958cf2723f53b2f"
+}
