@@ -1,7 +1,7 @@
 # Hitty v0.5.5
 
-**Unreleased candidate.** Lifecycle and Agent collaboration acceptance remains
-open; this version has not been tagged or published.
+**Unreleased candidate.** Agent collaboration and release acceptance remain
+open.
 
 Enable herdr-core for local terminals from Settings and track requests and
 complete answers from supported neighboring Agents.
@@ -34,6 +34,9 @@ using complete-answer collaboration (cloudy-liu/hitty#46).
   `hitty wait %PANE --request ID` (cloudy-liu/hitty#46).
 - Inspect the actual pane engine, hc terminal identity, connection state,
   and fallback reason through public pane diagnostics (cloudy-liu/hitty#46).
+- Make the pane discovery skill available automatically to fresh local Qoder,
+  Qoder CN, Claude Code and Codex conversations. First-turn natural-language
+  acceptance is pending (cloudy-liu/hitty#46).
 
 ### Changed
 

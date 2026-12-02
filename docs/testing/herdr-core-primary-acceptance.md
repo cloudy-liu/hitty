@@ -225,6 +225,48 @@ the captured width; its native-backend reason remains visible and the complete
 reason is present in public JSON. Other platforms and external IME candidate
 windows are not established by these Windows captures.
 
+## First-turn discovery checkpoint, December 2
+
+Source revision `6e1c00db09614ec80cfab10ff8adae74df244839` adds automatic
+installation of the bundled pane skill before local desktop panes start.
+It also provides `HITTY_CLI` and places the matching CLI first on the pane's
+PATH. The previous isolated test had resolved the installed 0.5.4 CLI, whose
+command set lacked `peers`.
+
+The first-turn acceptance input is “看下右边 Qoder 的进度？” in a fresh
+conversation. The user supplies no command, pane number or skill setup.
+
+- A new Qoder CLI 1.1.103 conversation automatically activated the Hitty
+  skill after that single input. Its first Bash call reached a permission
+  prompt for peer discovery. The transcript stops there. Final CLI selection,
+  directional discovery and reporting the right pane's random label remain
+  unverified in this first-turn scenario.
+- The earlier candidate `a574713` passed two visible Qoder turns on official
+  hc, returning `PINE-708=83` and `PINE-708=239`. Direct input and capture
+  produced those observations. Request `fae69d6c` was rejected at native
+  `done`, with no accepted prompt or complete request-bound reply.
+- The locked updater-enabled Windows build of `6e1c00d` passed. The final
+  local workspace run stopped with 1,878 GUI tests passed, one failed and
+  seven ignored. The failure was the existing file-tree test
+  `delete_key_reports_each_failed_item_without_losing_selection`, which
+  timed out waiting for two notifications. Its code matches `a574713`.
+  The isolated rerun passed one test with zero failures. The final full
+  workspace result still contains that failure.
+- [CI run 46773759879](https://github.com/cloudy-liu/hitty/actions/runs/46773759879)
+  passed nine jobs. The macOS ARM64 server job never acquired a hosted
+  runner and was cancelled with a runner-capacity annotation. Attempt 2
+  reruns that job. Its result is pending.
+- [Release run 46773759866](https://github.com/cloudy-liu/hitty/actions/runs/46773759866)
+  passed packaging and asset verification. The PR-triggered draft-release
+  job was skipped. The twelve downloaded assets and five package receipts
+  previously checked locally belong to `a574713`.
+
+Local raw transcripts and logs are under
+`D:/gh-prj/hitty-build-20261129/pane-discovery-live/evidence/` and
+`D:/gh-prj/hitty-build-20261129/logs/pane-discovery-*.log`.
+The test profile's GUI and daemon were absent at the December 2 status check.
+These observations establish partial progress toward Milestone C.
+
 ## Remaining acceptance
 
 At this integration point, the following are still pending and are not
@@ -253,6 +295,6 @@ implied by the passing runtime checks:
   Milestone D real-agent roundtrips remain open.
 
 The candidate workspace version is 0.5.5; release notes remain unreleased.
-The maintainer plans to review on November 30, 2026. Follow the
-[release procedure](../maintenance/hitty-release.md): tag the accepted commit
+Maintainer acceptance is pending. Follow the
+[release procedure](../maintenance/hitty-release.md) to tag the accepted commit
 after review, verify the complete draft and then publish explicitly.

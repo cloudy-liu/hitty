@@ -20,6 +20,7 @@ Set inside every hitty pane, inherited by anything launched from one.
 | Variable | Meaning |
 |---|---|
 | `HITTY_PANE` | This pane's id, e.g. `71` or `%71` (both accepted). Default target of `split`, `send`, `capture`, `procs`, `wait`, `pane close`. |
+| `HITTY_CLI` | Absolute path to the CLI bundled with this pane's daemon, when present. Quote this path when invoking it, especially when several Hitty versions are installed. |
 | `HITTY_WS` | This pane's workspace id. Default for `run --keep`, `tab new`, `tab ls`, `ws tree`. |
 | `HITTY_CONFIG_DIR` | The server's config dir — how the CLI finds the right server. You never pass a socket path. |
 
