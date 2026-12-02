@@ -2,7 +2,9 @@
 
 Settings uses a full-width, left-aligned gear-and-label button at the bottom
 of the session sidebar, matching the supplied design reference. The footer
-sits outside the scrolling and filtered session list. It uses the existing
+sits outside the scrolling and filtered session list. Its low-frequency
+label uses the session-title size (13px at a 16px UI base), a 16px gear and
+the existing muted foreground, with a 40px-high click target. It reuses the
 Settings action and shortcut tooltip, with English, Chinese and Japanese
 labels. A hidden sidebar, top tabs, or an empty home view keeps the titlebar
 gear available. The footer and titlebar gear never appear together.
@@ -67,6 +69,24 @@ window at both ends of the list using PrintWindow.
 
 [Settings opened from the overflowing list](images/sidebar-settings/after/many-tabs-settings.png).
 
+## Quieter Settings typography
+
+The previous footer used a 14px label and an 18px gear. The refined label
+shares the session-title typography token (0.8125rem) and uses a 16px gear,
+so this low-frequency action carries less visual weight. The muted color
+and full-width, 40px-high click target retain their existing behavior.
+
+The Before captures below come from `91d6e83`; After uses the same native
+fixture, viewport, display scale, theme and UI settings.
+
+| Before · 14px label / 18px gear | After · 13px label / 16px gear |
+| --- | --- |
+| <a href="images/sidebar-settings/quiet-before/sidebar-light.png"><img src="images/sidebar-settings/quiet-before/sidebar-light.png" width="360" alt="Before: larger light footer label and gear"></a> | <a href="images/sidebar-settings/after/sidebar-light.png"><img src="images/sidebar-settings/after/sidebar-light.png" width="360" alt="After: quieter light Settings footer"></a> |
+| <a href="images/sidebar-settings/quiet-before/sidebar-dark.png"><img src="images/sidebar-settings/quiet-before/sidebar-dark.png" width="360" alt="Before: larger dark footer label and gear"></a> | <a href="images/sidebar-settings/after/sidebar-dark.png"><img src="images/sidebar-settings/after/sidebar-dark.png" width="360" alt="After: quieter dark Settings footer"></a> |
+
+The matching 32-session Before captures are retained under `quiet-before/`
+as `many-tabs-top.png` and `many-tabs-bottom.png`.
+
 ## Automated coverage
 
 The existing titlebar action tests cover home focus, keyboard access, the
@@ -91,11 +111,23 @@ python -m unittest discover -s scripts -p 'test_sync_agent_detection.py'
 python -m py_compile scripts/sidebar-settings-native.py scripts/tooltip-density-native.py
 ```
 
-The locked workspace/updater run passes 3397 tests with 0 failures and 14
-ignored checks. This includes 1909 application tests, 1288 core tests,
+The original locked workspace/updater run at `d5567e7` passed 3397 tests with
+0 failures and 14 ignored checks. This includes 1909 application tests, 1288 core tests,
 32 updater tests, 138 CLI tests and the workspace integration suites.
 Local build and workspace-test logs are retained under
 `target/sidebar-settings-check.log` and `target/sidebar-settings-tests.log`.
+
+The typography refinement passed a locked native application build and the
+four existing `titlebar_action_tests`, including 16px/24px UI font settings,
+the 180px sidebar, scrolling, filtering, clicks and keyboard access:
+
+```powershell
+cargo test --offline --locked --workspace --features updater titlebar_action_tests -- --test-threads=4
+```
+
+The standard and 32-session native fixtures were repeated after the change.
+Logs are under `target/sidebar-settings-quiet-build.log` and
+`target/sidebar-settings-quiet-tests.log`.
 
 Native visual acceptance covers Windows. The PR's CI checks provide the
 remaining platform build and test coverage.

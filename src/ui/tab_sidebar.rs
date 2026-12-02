@@ -2184,7 +2184,8 @@ impl HittyApp {
                                                 })
                                                 .w_full()
                                                 .gap_2()
-                                                .child(Icon::new(IconName::Settings).size(px(18.)))
+                                                .text_size(gpui::rems(row_metrics::TITLE_REM))
+                                                .child(Icon::new(IconName::Settings).size(px(16.)))
                                                 .child(t(L10nKey::SidebarSettings)),
                                         )
                                         .ghost()
