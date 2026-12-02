@@ -1,5 +1,6 @@
 ---
 name: hitty
+disable-model-invocation: true
 description: >-
   Inside a Hitty terminal, resolve natural-language references to neighboring panels, panes, or agents.
   Use for "看下右边 Qoder 的进度", "what is the left pane doing?", or asking a neighboring agent to do work.

@@ -15,12 +15,13 @@ core's final conversation-epoch delivery gate remain release blockers (Milestone
 C and D). Existing issue #23 stays open and PR #46 stays draft; the historical
 audit below describes the starting point, not the current tracker state.
 
-First-turn pane discovery is also required for collaboration acceptance.
-From a fresh conversation, “看下右边 Qoder 的进度？” must find the intended
-neighbor and report its actual output. Commit `6e1c00d` installs the bundled
-skill at desktop startup and selects the matching CLI for new panes.
-The initial Qoder observation reached skill activation and a tool permission
-prompt. The complete first-turn readback still needs execution evidence.
+Natural-language pane discovery is required after explicit skill activation.
+Install the Hitty skill once, then invoke it in each participating conversation
+before asking “看下右边 Qoder 的进度？” The Agent must find the intended
+neighbor and report its actual output. The maintainer selected user-controlled
+installation and activation on December 2. The CLI exports its version-matched
+skill with `hitty --skill` and gives new panes the matching CLI path.
+Complete natural-language readback still needs execution evidence.
 
 ## Accepted in this discussion
 

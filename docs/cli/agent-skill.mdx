@@ -7,18 +7,23 @@ The CLI is only half of the story. An agent has to know *when* reaching for a
 pane beats running a command, and — more importantly — which panes it must not
 touch. That is what the skill is for.
 
-## First launch
+## Install and activate
 
-Hitty installs its bundled skill at desktop startup for local Qoder, Qoder CN,
-Claude Code and Codex sessions. In a fresh chat, ask “看下右边 Qoder 的进度” or
-“What is the left pane doing?” The agent can find the neighboring pane and
-read its live output from its first turn. The agent's own tool permissions apply.
-Restart an already open agent conversation to refresh its skill discovery.
+Install the complete [Hitty skill directory](https://github.com/cloudy-liu/hitty/tree/main/skills/hitty)
+into your agent's skill location, including its two reference files. For Qoder,
+use `~/.qoder/skills/hitty/`. Skill installation is user-controlled.
 
-The bundle includes the [skill and two references](https://github.com/cloudy-liu/hitty/tree/main/skills/hitty).
-An existing installation under the same name is preserved. For other compatible
-agents you can install the skill with `npx skills add cloudy-liu/hitty`.
-For a copy managed by that CLI, use `npx skills update hitty` to update it.
+Run `hitty --skill` to inspect the Markdown bundled with that exact CLI version.
+The command works without a running Hitty daemon.
+
+In each participating Qoder conversation, invoke `/hitty` once. Agents with
+dollar-sign skill mentions use `$hitty`. Then ask “看下右边 Qoder 的进度？”
+or “What is the left pane doing?” The skill resolves the neighbor and reads
+its output. Tool permissions follow the agent's settings.
+
+The skill uses `disable-model-invocation: true`, so activation is explicit.
+After starting a new conversation or if the agent loses the instructions
+through context compaction, activate it again.
 
 ## What it teaches
 

@@ -36,6 +36,9 @@ pub struct Cli {
     #[arg(short, long, global = true, help = "Quiet mode: no output on success")]
     pub quiet: bool,
 
+    #[arg(long, help = "Print the agent skill bundled with this version")]
+    pub skill: bool,
+
     #[arg(
         value_name = "PATH",
         help = "Launch or activate the GUI, opening a new tab at PATH if given"

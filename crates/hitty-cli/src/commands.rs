@@ -43,6 +43,10 @@ fn report(human: impl Into<String>, json: Value) -> Result<Outcome> {
 }
 
 pub fn execute(cli: Cli, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
+    if cli.skill {
+        let skill = include_str!("../../../skills/hitty/SKILL.md");
+        return report(skill, json!({ "skill": skill }));
+    }
     let json_mode = cli.json;
     let machine = cli.machine.clone();
     match cli.command {

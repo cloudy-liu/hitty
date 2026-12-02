@@ -34,9 +34,9 @@ using complete-answer collaboration (cloudy-liu/hitty#46).
   `hitty wait %PANE --request ID` (cloudy-liu/hitty#46).
 - Inspect the actual pane engine, hc terminal identity, connection state,
   and fallback reason through public pane diagnostics (cloudy-liu/hitty#46).
-- Make the pane discovery skill available automatically to fresh local Qoder,
-  Qoder CN, Claude Code and Codex conversations. First-turn natural-language
-  acceptance is pending (cloudy-liu/hitty#46).
+- Export this version's pane skill with `hitty --skill`. After installing it,
+  activate it explicitly in an Agent conversation to use natural-language
+  pane discovery. Complete workflow acceptance is pending (cloudy-liu/hitty#46).
 
 ### Changed
 

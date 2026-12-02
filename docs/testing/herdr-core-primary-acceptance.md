@@ -225,7 +225,36 @@ the captured width; its native-backend reason remains visible and the complete
 reason is present in public JSON. Other platforms and external IME candidate
 windows are not established by these Windows captures.
 
-## First-turn discovery checkpoint, December 2
+## Explicit skill activation checkpoint, December 3
+
+The maintainer selected user-controlled skill installation and explicit
+activation once per participating Agent conversation. Desktop startup no
+longer installs the skill. The CLI exports the bundled Markdown through
+`hitty --skill`. Qoder uses `/hitty` to activate the installed skill.
+The acceptance input after activation remains “看下右边 Qoder 的进度？”
+with no user-supplied CLI commands or pane IDs.
+
+The local locked workspace build and updater-enabled workspace test suite
+passed, with 3,463 tests passed, zero failed and 15 ignored. Public CLI checks
+confirmed that plain and JSON `--skill` output match the source and work
+against a nonexistent offline profile without creating that profile.
+Launching the preview left the empty Claude and Qoder CN skill locations
+untouched.
+
+The independent preview is under
+`D:/gh-prj/hitty-build-20261129/preview-pr46-explicit-skill/`.
+The existing private Qoder configuration has the explicitly installed skill
+and its two references. In the live preview, the user invoked `/hitty` and
+Qoder activated it, called `peers --json`, then read another pane with
+`capture`. Three live panes reported `herdr-core` as their actual engine.
+The received-request/full-answer gates remain open.
+
+Logs are `logs/explicit-skill-workspace-build.log` and
+`logs/explicit-skill-workspace-test.log` under the shared build directory.
+The preview retains `evidence/build.json` and its local terminal transcript.
+The following observations describe the earlier automatic-install candidate.
+
+## Earlier automatic-install candidate
 
 Source revision `6e1c00db09614ec80cfab10ff8adae74df244839` adds automatic
 installation of the bundled pane skill before local desktop panes start.

@@ -696,7 +696,6 @@ fn main() {
     // and before the daemon below, which forks every pane and so must already
     // carry the CLI's directory in its environment.
     crate::core::cli_install::install(config.install_cli_on_path);
-    crate::core::agent_skill::install(&config.env);
 
     // Give desktop toasts the hitty icon and name instead of notify-rust's
     // PowerShell fallback. Best-effort; no-op off Windows.
