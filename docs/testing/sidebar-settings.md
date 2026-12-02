@@ -47,6 +47,26 @@ gear and top-tabs gear respectively:
 ![Collapsed-sidebar gear opens Settings](images/sidebar-settings/after/collapsed-settings.png)
 ![Top-tabs gear opens Settings](images/sidebar-settings/after/top-tabs-settings.png)
 
+## Many sessions
+
+With 32 real sessions, only the session list scrolls. The workspace header,
+search and Settings footer stay fixed. Scrolling to the end leaves Session 32
+fully visible above Settings; the footer also opens Settings from that state.
+
+```powershell
+python scripts/sidebar-settings-native.py --stage after --bin-dir target/debug --scale 2 --many-tabs
+```
+
+The fixture creates and counts 32 isolated panes, posts upward and downward
+wheel events through `scripts/post-mouse-wheel.ps1`, and captures the actual
+window at both ends of the list using PrintWindow.
+
+| List at the top | List at the bottom |
+| --- | --- |
+| <a href="images/sidebar-settings/after/many-tabs-top.png"><img src="images/sidebar-settings/after/many-tabs-top.png" width="360" alt="Sessions 01–10 and the fixed Settings footer"></a> | <a href="images/sidebar-settings/after/many-tabs-bottom.png"><img src="images/sidebar-settings/after/many-tabs-bottom.png" width="360" alt="Session 32 fully visible above the fixed Settings footer"></a> |
+
+[Settings opened from the overflowing list](images/sidebar-settings/after/many-tabs-settings.png).
+
 ## Automated coverage
 
 The existing titlebar action tests cover home focus, keyboard access, the

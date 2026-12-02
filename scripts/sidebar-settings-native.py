@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--stage", choices=("before", "after"), required=True)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--scale", type=float, default=2.)
+    parser.add_argument("--many-tabs", action="store_true", help="capture a scrolling 32-session sidebar")
     args = parser.parse_args()
     output = ROOT / "docs/testing/images/sidebar-settings" / args.stage
     output.mkdir(parents=True, exist_ok=True)
@@ -25,12 +26,13 @@ def main():
     folder = Path(tempfile.gettempdir()) / "hitty-settings-fixture" / "hitty"
     folder.mkdir(parents=True, exist_ok=True)
 
-    for scene, theme, position in [
+    scenes = [("many-tabs", "one_light", "left")] if args.many_tabs else [
         ("sidebar-light", "one_light", "left"),
         ("sidebar-dark", "one_dark_pro", "left"),
         ("collapsed", "one_light", "left"),
         ("top-tabs", "one_light", "top"),
-    ]:
+    ]
+    for scene, theme, position in scenes:
         profile = Path(tempfile.mkdtemp(prefix="hitty-settings-"))
         config = {
             "theme_preset": theme, "theme_follow_system": False, "gui_language": "en",
@@ -80,6 +82,25 @@ def main():
                 cli("send", address, "cls", "--enter")
                 wait_for(lambda: str(folder) + ">" in cli("capture", address, "--plain").stdout,
                          "clean terminal prompt")
+                if args.many_tabs:
+                    workspace = str(pane["workspace"])
+                    first = json.loads(cli("tab", "ls", workspace, "--json").stdout)["tabs"][0]
+                    cli("tab", "rename", first["id"], "Session 01")
+                    for index in range(2, 33):
+                        created = json.loads(cli("tab", "new", workspace, "--cwd", str(folder), "--json").stdout)
+                        cli("tab", "rename", created["tab"], f"Session {index:02d}")
+                    wait_for(lambda: len(panes()) == 32, "32 isolated sessions")
+                    for name, direction in [("many-tabs-top", ["-Up"]), ("many-tabs-bottom", [])]:
+                        subprocess.run([
+                            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            str(ROOT / "scripts/post-mouse-wheel.ps1"), "-ProcId", str(process.pid),
+                            "-X", str(round(100 * args.scale)), "-Y", str(round(380 * args.scale)),
+                            "-Notches", "100", "-DelayMs", "10", *direction,
+                        ], check=True, capture_output=True, timeout=30)
+                        capture(name)
+                    capture("many-tabs-settings", (100, 678), click=True)
+                    capture("many-tabs-settings")
+                    continue
                 if scene == "collapsed":
                     capture("collapse-click", (201, 15), click=True)
                 capture(scene)
