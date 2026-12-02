@@ -1860,6 +1860,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::AppMenuAbout => "About Hitty",
         L10nKey::AppMenuCheckForUpdates => "Check for Updates…",
         L10nKey::AppMenuSettings => "Settings…",
+        L10nKey::SidebarSettings => "Settings",
         L10nKey::AppMenuServices => "Services",
         L10nKey::AppMenuHideApp => "Hide Hitty",
         L10nKey::AppMenuHideOthers => "Hide Others",

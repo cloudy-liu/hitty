@@ -1028,6 +1028,7 @@ l10n_keys! {
     AppMenuAbout,
     AppMenuCheckForUpdates,
     AppMenuSettings,
+    SidebarSettings,
     AppMenuServices,
     AppMenuHideApp,
     AppMenuHideOthers,

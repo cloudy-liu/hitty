@@ -2166,7 +2166,44 @@ impl HittyApp {
                         "tab-sidebar-scrollbar",
                         list,
                         &self.sidebar_scroll,
-                    )),
+                    ))
+                    .child(
+                        div().flex_shrink_0().px_1().pb_1p5().child(
+                            div()
+                                .id("sidebar-settings-entry")
+                                .role(gpui::Role::Button)
+                                .aria_label(t(L10nKey::SidebarSettings))
+                                .debug_selector(|| "sidebar-settings".into())
+                                .occlude()
+                                .child(
+                                    Button::new("sidebar-settings")
+                                        .child(
+                                            h_flex()
+                                                .debug_selector(|| {
+                                                    "sidebar-settings-content".into()
+                                                })
+                                                .w_full()
+                                                .gap_2()
+                                                .child(Icon::new(IconName::Settings).size(px(18.)))
+                                                .child(t(L10nKey::SidebarSettings)),
+                                        )
+                                        .ghost()
+                                        .small()
+                                        .w_full()
+                                        .h(px(40.))
+                                        .px_2()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .tooltip_element(crate::ui::tab_strip::chord_hint(
+                                            t(L10nKey::AppMenuSettings),
+                                            "OpenSettings",
+                                            cx,
+                                        ))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_settings(window, cx);
+                                        })),
+                                ),
+                        ),
+                    ),
             )
             .child(handle)
     }
