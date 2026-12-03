@@ -6,6 +6,28 @@ are tracked separately; acceptance below is required, not a statement of results
 Tracker: existing issue #23 and implementation PR #46. PR #48 is integrated into
 that delivery. Reuse these records; do not open new issues or PRs for this work.
 
+## App/core responsibility boundary (accepted 2026-12-03)
+
+Hitty follows herdr-app's upper-layer boundary. It owns the workbench, visible
+layout, focus and relative pane discovery. Core owns hc terminal execution,
+identity, input queues, draft protection, messaging, waiting and parent/child
+lifetime. Herdr TUI is an interaction/compatibility reference, not a second
+runtime to transplant. See [ADR 0002](../adr/0002-herdr-core-primary-backend.md).
+
+The explicitly activated Hitty skill queries `peers` for actual runtime and
+core addresses, then reads the bound core CLI's manual and uses its existing
+send/wait/read contract. Ordinary messaging can begin without conversation
+hooks and from reported `done`; core's default permission and draft protection
+still apply. New hc panes receive `HITTY_HC_CLI` so another installed CLI on
+PATH cannot silently select the wrong runtime.
+
+The enhanced `ask` adapter retains its complete-answer/request/conversation
+contract. The busy/unknown rejection, atomic conversation protection and full
+answer requirements below apply to that enhanced contract, not to a new
+Hitty-owned queue for ordinary core messaging. Its remaining gates are not
+waived. Core input fixes and final-delivery identity checks need a separately
+reviewed runtime change with capability negotiation; the 0.1.21 pin stays.
+
 ## Delivery task graph
 
 - [x] **A — Runtime and Settings:** verified install/reuse, live compatibility,
@@ -17,12 +39,13 @@ that delivery. Reuse these records; do not open new issues or PRs for this work.
   layout pre-saving, Retry/reopen persistence, CLI parity, natural-exit
   retirement, and pre-`hc_lifecycle` failure rollback are complete and verified
   through final source revision `f2042ec`.
-- [ ] **C — Collaboration:** hc send/wait, accepted-state publication, correlated
-  complete answers, permission safety and resumable waits. Uses B's identity
+- [ ] **C — Collaboration:** core-native skill messaging and discovery, plus
+  enhanced answer-adapter acceptance: hc send/wait, accepted-state publication,
+  correlated complete answers, permission safety and resumable waits. Uses B's identity
   seam and integrates the existing #46/#48 code. Genuine provider acceptance
-  remains part of D. Reopened after genuine Codex reports exposed the pinned
-  core's inability to guard a send from native `done` state. Independent review
-  also found that asynchronous cancellation cannot guarantee session identity
+  remains part of D. Genuine Codex reports exposed the enhanced adapter's
+  exact-idle condition rejecting reported `done`; ordinary core send accepts it.
+  Independent review also found that asynchronous cancellation cannot guarantee session identity
   at the core's final delivery gate.
 - [ ] **D — Acceptance and release:** public app/CLI parity, real-agent roundtrips,
   locked workspace/updater checks, independent code review, platform assets and

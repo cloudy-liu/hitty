@@ -166,6 +166,7 @@ impl std::error::Error for RpcError {}
 /// address (`terminal.attach` again), which is exactly the sequence the core
 /// expects after a restart.
 pub(crate) struct Core {
+    binary: Mutex<Option<PathBuf>>,
     conn: Mutex<Option<Conn>>,
     reconnect: Mutex<()>,
     pending: Mutex<HashMap<u64, Sender<Result<Value, RpcError>>>>,
@@ -253,8 +254,15 @@ pub(crate) fn pane_labels(pane: u64, owner: &str, workspace: Option<&str>) -> Va
 impl Core {
     /// Spawn `hc connect` and finish the `hello` handshake.
     pub(crate) fn connect() -> anyhow::Result<Arc<Core>> {
-        let (read, write, child) = spawn_connect_child()?;
-        Self::from_transport(read, write, child)
+        let binary = locate()?;
+        let (read, write, child) = spawn_connect_binary(&binary)?;
+        let core = Self::from_transport(read, write, child)?;
+        *core.binary.lock().unwrap() = Some(binary);
+        Ok(core)
+    }
+
+    pub(crate) fn cli_path(&self) -> Option<PathBuf> {
+        self.binary.lock().unwrap().clone()
     }
 
     /// The handshake and reader thread around an established transport. Tests
@@ -265,6 +273,7 @@ impl Core {
         child: Option<StdChild>,
     ) -> anyhow::Result<Arc<Core>> {
         let core = Arc::new(Core {
+            binary: Mutex::new(None),
             conn: Mutex::new(None),
             reconnect: Mutex::new(()),
             pending: Mutex::new(HashMap::new()),
@@ -381,7 +390,15 @@ impl Core {
                 Option<StdChild>,
             )>,
         > = None;
-        let (read, write, child) = transport.unwrap_or_else(spawn_connect_child)?;
+        let (read, write, child) = match transport {
+            Some(transport) => transport?,
+            None => {
+                let binary = locate()?;
+                let transport = spawn_connect_binary(&binary)?;
+                *self.binary.lock().unwrap() = Some(binary);
+                transport
+            }
+        };
         self.establish(read, write, child)?;
         if self.watching.load(Ordering::SeqCst) {
             self.start_watch()?;
@@ -1024,15 +1041,6 @@ fn spawn_frame_reader(core: Arc<Core>, mut reader: BufReader<Box<dyn Read + Send
 }
 
 // ---- transport -----------------------------------------------------------
-
-fn spawn_connect_child() -> anyhow::Result<(
-    Box<dyn Read + Send>,
-    Box<dyn Write + Send>,
-    Option<StdChild>,
-)> {
-    let binary = locate()?;
-    spawn_connect_binary(&binary)
-}
 
 fn spawn_connect_binary(
     binary: &std::path::Path,

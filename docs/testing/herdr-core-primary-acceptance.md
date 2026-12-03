@@ -287,6 +287,56 @@ for focused reproduction and repair. Screen changes, output silence and hook
 installation each provide partial evidence of Agent progress. Complete-answer
 acceptance still requires matching the request and Agent conversation.
 
+## App/core workflow checkpoint, December 3
+
+The accepted app/core boundary is recorded in ADR 0002. Peers now expose the
+caller's and target's actual runtime, including core identity. Newly created
+hc panes receive the CLI path used by their core connection. The explicit
+Hitty skill resolves layout and uses that bound core's send/wait/read workflow.
+The enhanced ask adapter retains its existing stronger gates. Reported agents
+now show the same reconciled status as peers while retaining raw hook state;
+ended ask records preserve their reason and omit resume instructions.
+
+The locked offline workspace build and all-target updater check passed.
+The final workspace/updater run completed with exit code 0: **3,465 passed,
+zero failed, 15 ignored**, across 20 libtest suites. The inherited manifest
+check and all four Python manifest tests passed; formatting and smoke-script
+syntax checks passed. Logs are `logs/app-core-workspace-{build,check}.log`,
+`logs/app-core-workspace-test-final.log` and its saved exit receipt under
+`D:/gh-prj/hitty-build-20261129/`.
+
+The extended public application smoke uses official hc 0.1.21 in an isolated
+core and profile. A real split resolves the right-hand terminal and checks its
+bound CLI. Ordinary core sends from `done` complete two turns and their output
+is read through core; a blocked terminal refuses input. GUI restart retains
+the original terminal and accepts subsequent CLI input. Reproduce with:
+
+```sh
+python scripts/bootstrap-native-smoke.py <hitty-app> <hitty-cli> <evidence> \
+  --phase after --no-capture --reconnect --pane-engine herdr-core \
+  --hc-bin <session-isolating-hc-wrapper> --core-messaging
+```
+
+Two fresh real Qoder conversations used normal HOME and the existing trusted
+test project, with per-run hook settings. The right Agent answered 41 + 28
+with `MAPLE-D017A1=69`, then reused its conversation to return
+`MAPLE-D017A1=271` after multiplying by four and subtracting five. The left
+Agent explicitly activated `/hitty`, received only the natural-language
+progress query, called peers, loaded the bound core manual and read the right
+terminal. It reported the correct label and 271. The target's turn count
+remained unchanged; global Qoder/Claude/Codex configuration hashes were equal.
+
+The focused [sanitized receipt](herdr-core-messaging-receipt.json) preserves
+the observable results. Raw output and the real-Qoder fixture are under
+`app-core-accept-20261203/` in the shared build directory. The native smoke
+and genuine-Qoder runs cleaned up their owned terminals; the private core
+stopped with exit code 0. Initial fixture attempts are retained separately:
+a smoke variable collision prevented its reconnect assertion and a CMD
+fixture produced no startup screen. The final native smoke and PowerShell
+Qoder fixture passed. These results establish ordinary core messaging and
+explicit-skill readback on Windows, not the open complete-answer, Codex input
+or atomic conversation-guard acceptance. No runtime/dependency pin changed.
+
 ## Earlier automatic-install candidate
 
 Source revision `6e1c00db09614ec80cfab10ff8adae74df244839` adds automatic

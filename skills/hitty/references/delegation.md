@@ -1,5 +1,10 @@
 # Delegating work to another coding agent
 
+For hc panes, first read the bound `HITTY_HC_CLI --skill` manual. Use core's
+interactive launch, delivery, waiting and parent/child lifecycle. The worktree
+isolation and collection guidance below still applies; the Hitty send/wait
+recipes are native compatibility examples, not a second hc scheduler.
+
 A worker in a pane is a real agent session the user can watch, interrupt, and
 take over — that is what makes a pane better than an API call. This playbook is
 the arc of one delegation, in order:

@@ -22,6 +22,7 @@ Set inside every hitty pane, inherited by anything launched from one.
 |---|---|
 | `HITTY_PANE` | This pane's id, e.g. `71` or `%71` (both accepted). Default target of `split`, `send`, `capture`, `procs`, `wait`, `pane close`. |
 | `HITTY_CLI` | Absolute path to the CLI bundled with this pane's daemon, when present. Quote this path when invoking it, especially when several Hitty versions are installed. |
+| `HITTY_HC_CLI` | Core CLI selected for a newly created hc pane. Invoke it with the inherited core context; core supplies `HC_TERMINAL_ID`. Existing panes may lack this binding. |
 | `HITTY_WS` | This pane's workspace id. Default for `run --keep`, `tab new`, `tab ls`, `ws tree`. |
 | `HITTY_CONFIG_DIR` | The server's config dir — how the CLI finds the right server. You never pass a socket path. |
 
@@ -163,8 +164,10 @@ JSON: `{"procs":[{"pid","name","depth","foreground"}],"ports":[{"port","pid","na
 Every pane running a recognised coding agent. Table:
 `PANE AGENT STATUS MESSAGE`, status one of `idle` / `working` / `waiting` /
 `done`. JSON: `{"agents":[...]}`, plus a `"diagnostics"` array when an agent's
-status hook is missing or out of date — that is why an agent can be listed with
-a status that never moves.
+status hook is missing or out of date. For reported agents, the top-level
+`status` and human table reconcile hooks with the same screen reader as peers;
+`state.status` keeps the original hook report. `runtime` identifies the actual
+backend. These diagnostics do not imply complete-answer support.
 
 ### `hitty peers`
 
@@ -175,9 +178,19 @@ same tab, and `@N` for an agent in another tab. STATUS is the one the window sho
 agent's hooks merged with a reading of its screen, so an agent with no hooks
 has one and a permission prompt reads `waiting`. `-` means neither says
 anything. Each agent pane costs one screen capture.
-JSON: `{"pane","peers":[{"pane","direction","same_tab","tab","agent","status","title","cwd"}]}`.
+JSON: `{"pane","runtime","peers":[{"pane","direction","same_tab","tab","agent","status","title","cwd","runtime"}]}`.
+The caller and each peer expose their actual `runtime`: `engine`, optional
+`terminal`, `owner`, `connection`, and `fallback_reason`. A native fallback
+keeps `engine: "native"`. `terminal` is an hc address, not a Hitty pane ID.
+Missing metadata from an older server does not establish a core backend.
+For same-core hc panes, use the bound `HITTY_HC_CLI` with the inherited core
+context for ordinary `send`, `wait` and `read`; read its `--skill` manual first.
+The user activates `/hitty` once; the skill resolves the target itself.
 
 ### `hitty ask PANE MESSAGE [--no-wait] [--timeout SECS] [--interval MS]`
+
+This is the enhanced complete-answer adapter. Ordinary hc messaging uses
+core's send/wait/read contract without requiring Hitty conversation hooks.
 
 Hands `MESSAGE` to the agent already running in another pane, waits for the
 turn it starts, and prints the agent's answer. `PANE` is `%42`, a side of the
@@ -208,14 +221,15 @@ two are equally near. Directions use the rule the window moves focus by.
 | `1` | refused, unavailable reply, superseded conversation, or ended pane |
 
 JSON includes `pane`, `agent`, `request_id`, `session_id`, `terminal`, `status`,
-`delivery`, `prompt_accepted`, `turn_id`, `answered`, `reply`, and `resume`.
+`delivery`, `prompt_accepted`, `turn_id`, `answered`, and `reply`.
+Only unfinished requests include `resume`; ended requests retain their reason.
 `delivery` is `pending`, `delivered`, `cancelled`, `rejected`, or `uncertain`.
 `reply_source` is `agent` only when answered; `timed_out: true` accompanies 124.
 The daemon retains at most 16 requests per pane until that daemon ends.
 
-With herdr-core 0.1.21, an agent that reports terminal state `done` cannot
-receive the next automatic request: hc's final send guard accepts only
-`idle`. Codex 0.172.0 reports this state after an answer, so a second
+The enhanced ask adapter supplies `if: "idle"` to core 0.1.21. This
+exact-status condition rejects a terminal reporting `done`, although core's
+ordinary send accepts it with its default blocked/draft guards. Codex 0.172.0 reports this state after an answer, so a second
 unattended ask is currently unsupported. Hitty refuses without typing and
 keeps the guard active. Returning the agent to its ordinary idle prompt is
 a manual step, not a completed collaboration workflow.

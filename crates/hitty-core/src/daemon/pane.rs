@@ -1660,19 +1660,30 @@ fn start_herdr_terminal(
         });
     // Use the very same prepared command as the native engine. This includes
     // registry refresh, locale fallback and shell-integration list merges.
-    let env: std::collections::BTreeMap<_, _> = spawn
+    let mut env: std::collections::BTreeMap<String, String> = spawn
         .cmd
         .iter_full_env_as_str()
         .filter(|(key, _)| {
-            !["HC_SESSION", "HC_TERMINAL_ID"].iter().any(|reserved| {
-                if cfg!(windows) {
-                    key.eq_ignore_ascii_case(reserved)
-                } else {
-                    key == reserved
-                }
-            })
+            !["HC_SESSION", "HC_TERMINAL_ID", "HITTY_HC_CLI"]
+                .iter()
+                .any(|reserved| {
+                    if cfg!(windows) {
+                        key.eq_ignore_ascii_case(reserved)
+                    } else {
+                        key == reserved
+                    }
+                })
         })
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect();
+    // Agents use this core's CLI rather than an unrelated hc earlier on PATH.
+    // Core supplies HC_TERMINAL_ID and HC_SESSION for the created terminal.
+    if let Some(binary) = core.cli_path() {
+        env.insert(
+            "HITTY_HC_CLI".into(),
+            std::path::absolute(binary)?.to_string_lossy().into_owned(),
+        );
+    }
     let params = serde_json::json!({
         "argv": argv,
         "cwd": cwd,

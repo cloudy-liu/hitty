@@ -10,8 +10,8 @@ Current checkpoint: Settings/Runtime (A) and Identity/Lifecycle (B) —
 including durable pre-creation spawn reservation, Retry/reopen recovery,
 natural-exit retirement, CLI parity, and independent Standards/Spec review
 through `f2042ec` — are complete and verified. Continuous genuine-Agent
-collaboration, the `idle | done` vs Codex `done` runtime predicate, and the
-core's final conversation-epoch delivery gate remain release blockers (Milestones
+enhanced ask collaboration, its exact-idle predicate rejecting Codex `done`,
+and the core's final conversation-epoch delivery gate remain release blockers (Milestones
 C and D). Existing issue #23 stays open and PR #46 stays draft; the historical
 audit below describes the starting point, not the current tracker state.
 
@@ -22,6 +22,27 @@ neighbor and report its actual output. The maintainer selected user-controlled
 installation and activation on December 2. The CLI exports its version-matched
 skill with `hitty --skill` and gives new panes the matching CLI path.
 Complete natural-language readback still needs execution evidence.
+
+## App/core boundary accepted on 2026-12-03
+
+Use herdr-app's separation: Hitty owns workbench/layout and pane resolution;
+core owns terminal execution, identity, input queues, messaging and waiting.
+The explicitly activated Hitty skill composes `peers` runtime discovery with
+the bound core's send/wait/read workflow. This ordinary messaging path does
+not require Hitty conversation hooks. Core's default send already accepts
+`done` while retaining its draft and blocked guards; the existing enhanced
+ask adapter adds the narrower exact-idle predicate.
+
+Keep complete-answer extraction as an upper-layer provider adapter. The
+strong request/conversation guarantees remain separately open acceptance
+items; they do not justify building a second input queue in Hitty. Provider
+submission fixes and atomic final-delivery identity checks belong at the
+core-owned queue and require a reviewed runtime extension. Herdr TUI supplies
+interaction references. The current runtime pin and lifecycle rules remain.
+
+The [specification](specs/herdr-core-primary.md) and
+[ADR 0002](adr/0002-herdr-core-primary-backend.md) record the current boundary.
+The historical contract investigation below still applies to enhanced ask.
 
 ## Accepted in this discussion
 

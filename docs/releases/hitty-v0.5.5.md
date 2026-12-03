@@ -40,6 +40,10 @@ using complete-answer collaboration (cloudy-liu/hitty#46).
 
 ### Changed
 
+- After explicit Hitty skill activation, use Hitty to discover neighboring panes
+  and the bound core CLI to message, wait and read their hc terminals. Ordinary
+  core messaging does not require complete-answer hooks (cloudy-liu/hitty#46).
+
 - Guard hc message delivery through the core and match complete Agent
   answers to their request and conversation. Busy and permission-blocked
   Agents return control to the caller (cloudy-liu/hitty#46).
@@ -48,6 +52,9 @@ using complete-answer collaboration (cloudy-liu/hitty#46).
   (cloudy-liu/hitty#46).
 
 ### Fixed
+
+- Keep the original reason when an enhanced ask ends without an answer and
+  show resume instructions only for unfinished requests (cloudy-liu/hitty#46).
 
 - Reserve herdr-core pane identities prior to shell creation so lost or delayed
   spawn replies retry without duplicating terminals (cloudy-liu/hitty#46).

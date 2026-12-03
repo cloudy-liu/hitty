@@ -1272,23 +1272,55 @@ fn agents(backend: &mut dyn Backend) -> Result<Outcome> {
             // event. The machine snapshot independently records the daemon's
             // foreground-process detection, including a supported agent that
             // has not been able to report yet.
-            let diagnostics = fetch_machine(backend)
-                .map(|machine| agent_hook_diagnostics(&states, &machine, backend))
+            let machine = fetch_machine(backend).ok();
+            let diagnostics = machine
+                .as_ref()
+                .map(|machine| agent_hook_diagnostics(&states, machine, backend))
                 .unwrap_or_default();
+            let mut displayed = states.clone();
             let mut json = json!({ "agents": serde_json::to_value(&states)? });
             // A survey, not a mailbox: every agent's whole last answer would
             // bury the statuses a caller ran this to see. `wait` and `ask`
             // hand over the one answer that was asked for.
-            for agent in json["agents"].as_array_mut().into_iter().flatten() {
+            for (agent, state) in json["agents"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .zip(&mut displayed)
+            {
                 if let Some(fields) = agent.as_object_mut() {
                     fields.remove("reply");
+                    if let Some(record) = machine
+                        .as_ref()
+                        .and_then(|m| m.panes.iter().find(|p| p.id == state.pane_id))
+                    {
+                        let detected = state
+                            .agent
+                            .or_else(|| record.agent.as_ref().map(|a| a.agent));
+                        let status = crate::status::ScreenReader::new(state.pane_id, detected)
+                            .status(
+                                backend,
+                                record.osc_title.as_deref().unwrap_or_default(),
+                                Some(&state.state),
+                            );
+                        // Keep state.status as the original hook report. The top-level
+                        // status and human table use the same presentation as peers.
+                        fields.insert(
+                            "status".into(),
+                            serde_json::to_value(status.map(|s| s.name()))?,
+                        );
+                        fields.insert("runtime".into(), serde_json::to_value(&record.runtime)?);
+                        if let Some(status) = status {
+                            state.state.status = status;
+                        }
+                    }
                 }
             }
             if !diagnostics.is_empty() {
                 json["diagnostics"] =
                     Value::Array(diagnostics.iter().map(AgentHookDiagnostic::json).collect());
             }
-            report(agents_human(&states, &diagnostics), json)
+            report(agents_human(&displayed, &diagnostics), json)
         }
         other => bail!("the server answered AgentStates with {other:?}"),
     }
@@ -3575,7 +3607,10 @@ mod tests {
             &Context::default(),
             &mut backend,
         ));
-        assert_eq!(json, json!({ "agents": [reporting] }));
+        let mut expected = serde_json::to_value(reporting).unwrap();
+        expected["status"] = "waiting".into();
+        expected["runtime"] = json!({"engine": "native"});
+        assert_eq!(json, json!({ "agents": [expected] }));
         assert!(json.get("diagnostics").is_none());
     }
 

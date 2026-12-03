@@ -7,14 +7,45 @@ Once an agent's status is a thing a program can ask about, one agent can run
 another. hitty gives that loop a primitive instead of leaving it to screen
 scraping.
 
-## The loop
+## Core messaging in hc panes
+
+After explicit `/hitty` activation, Hitty resolves the intended neighbor and
+core runs the interaction. `hitty peers --json` includes caller and target
+`runtime` objects with actual `engine`, `terminal` and connection state. In
+connected hc panes, read `HITTY_HC_CLI --skill` and use that bound CLI with the
+inherited core context. This keeps the core session, terminal identity, input
+queue, human-draft protection and wait semantics together.
+
+For example, after peers returns terminal `t7` for the intended neighbor:
+
+```bash
+"$HITTY_HC_CLI" get t7
+"$HITTY_HC_CLI" send t7 "Review src/example.rs; findings only." --wait --timeout 120
+"$HITTY_HC_CLI" read t7 --lines 100
+```
+
+The task submission requires the user's request. Keep force off and return
+permission dialogs to the user. Default core send accepts `done`; Hitty
+conversation hooks are not required for ordinary messaging. Inspect wait
+reasons such as blocked, timeout and not_started before collecting results.
+Read output, a worker report or a result file; a status transition alone is
+not a complete answer. A timeout or lost response never authorizes resending.
+Core's current API does not promise atomic conversation identity at final
+queued delivery. Enhanced `ask` keeps that stronger acceptance separate.
+
+The sections below describe native compatibility commands and the enhanced
+complete-answer adapter. Herdr TUI supplies interaction references; the
+[app/core decision](https://github.com/cloudy-liu/hitty/blob/main/docs/adr/0002-herdr-core-primary-backend.md)
+keeps the runtime in core.
+
+## The native loop
 
 ```bash
 # 1. give the worker a pane
 PANE=$(hitty split --v)
 
 # 2. hand it a task
-hitty send "$PANE" 'claude -p "add tests for the parser"' --enter
+hitty send "$PANE" 'claude "add tests for the parser"' --enter
 
 # 3. sleep until it needs you or finishes
 hitty wait "$PANE" --until waiting,done --changed --timeout 600
@@ -146,7 +177,8 @@ after `--timeout` (600 s by default). Keep the returned `request_id` and resume
 with `hitty wait right --request REQUEST_ID --json`. This continues the same
 request without resending, even when hc is still waiting for a human draft.
 
-Herdr-core 0.1.21 cannot guard a send from the terminal's `done` state.
+The enhanced ask adapter adds an exact-idle condition that rejects core
+terminal `done`. Ordinary core send accepts that state.
 Codex 0.172.0 reports that state after answering, so consecutive unattended
 asks are currently unsupported. The second request is refused without
 typing. A manual return to the normal idle prompt can prepare another
@@ -218,7 +250,8 @@ checks its terminal and reports back. Its usual tool permissions apply.
 </Warning>
 
 - **Never `send` into a pane you did not open.** Check `hitty agents` first.
-  `hitty ask` is how an agent talks to one it did not start, when asked to.
+  On the user's request, use core messaging for hc panes or enhanced
+  `hitty ask` for supported complete-answer retrieval.
 - **Never close a pane, tab, or workspace you did not create.**
 - **Never `server stop` or `server restart`.** Every pane on the machine dies
   with it.

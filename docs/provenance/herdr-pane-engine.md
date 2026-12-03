@@ -67,3 +67,14 @@ Codex hook payloads were checked against `openai/codex` tag `rust-v0.172.0`
 (revision `fc3036dba44468096953f0e832f3fecd3adc0228`) and the official Codex hook
 documentation. Claude payloads follow its official hook documentation. These
 references define interoperability; they do not upgrade the installed Agents.
+
+## App/core workflow boundary (2026-12-03)
+
+The upper-layer workflow follows `herdrdev/herdr-app` revision
+`a020822f51e4c0d9834df0f1e37bf89bda53d435`, especially `src/SKILL.md` and
+`src/hc.rs`: app layout discovery composes with core messaging rather than
+implementing a second runtime. Core 0.1.21's `crates/herdr-core/src/SKILL.md`, `input.rs` and
+`api/waiting.rs` define ordinary send/wait/read semantics. Herdr TUI v0.9.5
+is an interaction and Windows Codex input-compatibility reference; no TUI
+input-queue implementation is imported by this change. The core version,
+source attribution and existing runtime ownership remain unchanged.

@@ -33,3 +33,20 @@ prompts to the user. See the [support plan](../herdr-core-support-plan.md) for
 implementation and acceptance. The currently shipped implementation and its
 accepted limits remain documented in the
 [spike verification](../testing/herdr-pane-engine.md).
+
+## App/core boundary, clarified 2026-12-03
+
+Hitty follows herdr-app's responsibility boundary: it owns the workbench,
+layout, focus and natural-language pane resolution; herdr-core owns terminal
+execution, identity, input queues, draft protection, messaging and waiting.
+The explicitly activated Hitty skill composes layout discovery with the
+connected core's CLI. Herdr TUI is a reference for interaction and provider
+compatibility, rather than a second runtime to transplant into Hitty.
+
+Ordinary core messaging uses core's send/wait/read contract. A missing
+conversation hook or complete-answer extractor does not prevent that workflow.
+Hitty's existing `ask` remains an enhanced, request-correlated answer adapter;
+its stronger guarantees and acceptance are distinct from ordinary messaging.
+Final-delivery conversation guards and provider-specific atomic submission
+belong where core owns the input queue. Core upgrades remain separately
+reviewed; this decision changes neither the runtime pin nor existing panes.

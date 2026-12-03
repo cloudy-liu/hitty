@@ -89,6 +89,7 @@ pub fn peers(ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
                     "status": status,
                     "title": title,
                     "cwd": cwd,
+                    "runtime": record.map(|p| &p.runtime),
                 }));
             }
         }
@@ -100,7 +101,11 @@ pub fn peers(ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
     };
     Ok(Outcome::Report(Report {
         human,
-        json: json!({ "pane": scene.me, "peers": list }),
+        json: json!({
+            "pane": scene.me,
+            "runtime": scene.me.and_then(|pane| scene.record(pane)).map(|p| &p.runtime),
+            "peers": list,
+        }),
     }))
 }
 
@@ -300,7 +305,9 @@ fn report_request(result: RequestResult, timed_out: bool) -> Result<Outcome> {
         "hitty wait %{} --request {} --json",
         result.pane, result.request_id
     );
-    json["resume"] = resume.clone().into();
+    if !result.finished() {
+        json["resume"] = resume.clone().into();
+    }
     let code = if answered {
         0
     } else if result.status == "waiting" {
@@ -312,11 +319,22 @@ fn report_request(result: RequestResult, timed_out: bool) -> Result<Outcome> {
     } else {
         0
     };
-    if result.finished() && !answered {
+    if result.finished() && !answered && result.reason.is_none() {
         json["reason"] = result.status.clone().into();
     }
     let human = if let Some(reply) = result.reply {
         reply
+    } else if result.finished() {
+        format!(
+            "pane %{}: {}{}",
+            result.pane,
+            result.status,
+            result
+                .reason
+                .as_deref()
+                .map(|reason| format!(": {reason}"))
+                .unwrap_or_default(),
+        )
     } else {
         format!(
             "pane %{}: {}{}. Continue with `{resume}`; this does not resend the task.",
@@ -587,11 +605,16 @@ mod tests {
             vec![
                 vec![codex(AgentStatus::Done, 3)],
                 vec![codex(AgentStatus::Done, 3)],
+                vec![codex(AgentStatus::Done, 3)],
             ],
         );
         let (code, peers) = json_of(run(&["peers"], &mut backend).unwrap());
         assert_eq!(code, 0);
         assert_eq!(peers["peers"][0]["status"], "waiting");
+
+        let (_, agents) = json_of(run(&["agents"], &mut backend).unwrap());
+        assert_eq!(agents["agents"][0]["status"], "waiting");
+        assert_eq!(agents["agents"][0]["state"]["status"], "done");
 
         let (code, waited) = json_of(
             run(
@@ -657,12 +680,70 @@ mod tests {
             json!([{
                 "pane": 52, "direction": "right", "same_tab": true, "tab": 1,
                 "agent": "claude", "status": "done", "title": null, "cwd": null,
+                "runtime": {"engine": "native"},
             }])
         );
         let row = report.human.lines().nth(1).unwrap();
         assert_eq!(
             row.split_whitespace().collect::<Vec<_>>(),
             ["%52", "right", "claude", "done", "-"]
+        );
+    }
+
+    #[test]
+    fn peers_exposes_actual_core_identity_without_conversation_hooks() {
+        let mut backend = backend_running(CLIAgent::QoderCLI);
+        script(&mut backend, vec![vec![]]);
+        for (pane, terminal) in backend.machine.panes.iter_mut().zip(["t1", "t7"]) {
+            pane.runtime = hitty_core::daemon::protocol::PaneRuntime {
+                engine: "herdr-core".into(),
+                terminal: Some(terminal.into()),
+                owner: Some("preview".into()),
+                connection: Some("connected".into()),
+                fallback_reason: None,
+            };
+        }
+        let (_, result) = json_of(run(&["peers"], &mut backend).unwrap());
+        assert_eq!(result["runtime"]["terminal"], "t1");
+        assert_eq!(result["peers"][0]["runtime"]["terminal"], "t7");
+        assert_eq!(result["peers"][0]["runtime"]["engine"], "herdr-core");
+        assert_eq!(result["peers"][0]["runtime"]["connection"], "connected");
+        assert_eq!(result["peers"][0]["direction"], "right");
+        assert!(backend.sent.is_empty());
+    }
+
+    #[test]
+    fn ended_requests_keep_the_failure_reason_without_resume_instructions() {
+        let mut request = RequestResult {
+            pane: 52,
+            request_id: "request-52".into(),
+            session_id: "session-52".into(),
+            agent: "codex".into(),
+            terminal: Some("t7".into()),
+            status: "rejected".into(),
+            delivery: "rejected".into(),
+            prompt_accepted: false,
+            turn_id: None,
+            reply: None,
+            reason: Some("t7 is done, not idle; nothing was typed".into()),
+            message: None,
+        };
+        let outcome = report_request(request.clone(), false).unwrap();
+        let Outcome::Exit(1, report) = outcome else {
+            panic!("rejected request fails")
+        };
+        assert_eq!(report.json["reason"], request.reason.as_deref().unwrap());
+        assert!(report.json.get("resume").is_none());
+        assert!(report.human.starts_with("pane %52: rejected:"));
+        assert!(!report.human.contains("Continue with"));
+        request.status = "sending".into();
+        request.delivery = "pending".into();
+        request.reason = None;
+        let (code, result) = json_of(report_request(request, true).unwrap());
+        assert_eq!(code, 124);
+        assert_eq!(
+            result["resume"],
+            "hitty wait %52 --request request-52 --json"
         );
     }
 }

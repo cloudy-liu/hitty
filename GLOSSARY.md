@@ -61,3 +61,7 @@ identity survives waiting timeouts; continuing to wait does not resend it.
 **Complete reply**: the Agent's final answer text associated with the delivered
 collaboration request and conversation. A screen excerpt is diagnostic output,
 not proof that the complete reply was retrieved.
+
+**Core messaging**: an Agent sending work to another core terminal, observing
+its progress and collecting its output or report. A completed wait describes
+the terminal's activity; it does not by itself identify a complete reply.
