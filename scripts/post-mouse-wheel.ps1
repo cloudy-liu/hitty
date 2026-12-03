@@ -3,8 +3,8 @@
 # the pointer is. The real pointer never moves; no other window receives input.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/post-mouse-wheel.ps1 `
-#     -ProcId <pid> -X <px> -Y <px> [-Notches 10] [-DelayMs 60]
-param([int]$ProcId, [int]$X, [int]$Y, [int]$Notches = 10, [int]$DelayMs = 60)
+#     -ProcId <pid> -X <px> -Y <px> [-Notches 10] [-DelayMs 60] [-Up]
+param([int]$ProcId, [int]$X, [int]$Y, [int]$Notches = 10, [int]$DelayMs = 60, [switch]$Up)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -22,8 +22,9 @@ $p = New-Object Wheel+POINT; $p.X = $X; $p.Y = $Y; [void][Wheel]::ClientToScreen
 $screen = [IntPtr](($p.Y -shl 16) -bor ($p.X -band 0xFFFF))
 $client = [IntPtr](($Y -shl 16) -bor ($X -band 0xFFFF))
 [void][Wheel]::PostMessage($hwnd, 0x200, [IntPtr]0, $client); Start-Sleep -Milliseconds 100
-$wp = [IntPtr]([int](-120 -shl 16))
+$delta = if ($Up) { 120 } else { -120 }
+$wp = [IntPtr]([int]($delta -shl 16))
 for ($i = 0; $i -lt $Notches; $i++) {
   [void][Wheel]::PostMessage($hwnd, 0x20A, $wp, $screen); Start-Sleep -Milliseconds $DelayMs
 }
-"wheel=$Notches down at client $X,$Y"
+"wheel=$Notches delta=$delta at client $X,$Y"

@@ -24,7 +24,7 @@ PASSES = [
     ({}, {
         "hide-sidebar": {"hover": (201, 15), "crop": (40, 0, 320, 116)},
         "new-tab": {"hover": (171, 15), "crop": (40, 0, 320, 116)},
-        "settings": {"hover": (982, 15), "crop": (780, 0, 320, 116)},
+        "settings": {"hover": (100, 678), "crop": (0, 570, 320, 130)},
         # A plain text tooltip: the control has no chord to show.
         "close-tab": {"hover": (198, 131), "crop": (40, 52, 320, 116)},
         # Anchored to the pointer rather than to a control. Only a tab the

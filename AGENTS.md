@@ -29,6 +29,11 @@ Keep durable evidence under `docs/testing/images/` and embed the actual images
 in PR evidence. If required captures are unavailable, mark visual acceptance
 unverified and keep the PR draft until resolved or explicitly accepted.
 
+In PR evidence, show each Before/After pair side by side in a two-column table,
+with Before on the left and After on the right. Limit each preview to 360 CSS
+pixels wide using HTML `<img width="360">`, and link it to the full-resolution
+capture.
+
 For this bootstrap, treat the selected source snapshot as the accepted functional
 baseline. Validate the rename and affected public flows using the inherited
 harnesses; keep broader feature work separate. Preserve the separate source

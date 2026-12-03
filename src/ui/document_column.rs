@@ -173,8 +173,7 @@ impl HittyApp {
     pub(crate) fn document_header_below_chrome(&self, window: &Window, cx: &gpui::App) -> bool {
         let actions = 3. * crate::ui::app::TILE_SIZE + 6. * crate::ui::app::CONTENT_INSET;
         !self.right_panel_open(cx)
-            && self.document_body_px(window, cx)
-                < crate::ui::tab_strip::trailing_chrome_w() + actions
+            && self.document_body_px(window, cx) < self.trailing_chrome_w(cx) + actions
     }
 
     /// Fill ↔ dock, for the active tab. One of the two writers of the layout;
@@ -1411,11 +1410,7 @@ mod gpui_tests {
                         button.left() >= px(0.) && button.right() <= px(width),
                         "layout control fits inside the window: {button:?}"
                     );
-                    for selector in [
-                        "titlebar-right-panel",
-                        "titlebar-search",
-                        "titlebar-settings",
-                    ] {
+                    for selector in ["titlebar-right-panel", "titlebar-search"] {
                         let tile = vcx
                             .debug_bounds(selector)
                             .expect("titlebar actions stay visible");
@@ -1478,8 +1473,9 @@ mod gpui_tests {
             let entry = vcx
                 .debug_bounds("titlebar-right-panel")
                 .expect("the original entry is visible");
+            let chrome_width = app.update(&mut vcx, |app, cx| app.trailing_chrome_w(cx));
             assert!(
-                entry.left() >= px(1600. - crate::ui::tab_strip::trailing_chrome_w()),
+                entry.left() >= px(1600. - chrome_width),
                 "the panel entry stays in the window corner, outside the terminal column"
             );
             let fill = vcx
@@ -1495,12 +1491,12 @@ mod gpui_tests {
             let search = vcx
                 .debug_bounds("titlebar-search")
                 .expect("command search stays in the document corner");
-            let settings = vcx
-                .debug_bounds("titlebar-settings")
-                .expect("settings stays in the document corner");
             assert_eq!(search.left() - entry.right(), px(2.));
-            assert_eq!(settings.left() - search.right(), px(2.));
-            for button in [entry, search, settings] {
+            let settings = vcx
+                .debug_bounds("sidebar-settings")
+                .expect("Settings stays in the sidebar while documents fill");
+            assert!(vcx.debug_bounds("titlebar-settings").is_none());
+            for button in [entry, search] {
                 assert_eq!(
                     button.size,
                     size(px(crate::ui::app::TILE_SIZE), px(crate::ui::app::TILE_SIZE))
