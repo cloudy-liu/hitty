@@ -1,0 +1,32 @@
+{
+  "dirty": {
+    "red": 89,
+    "green": 136,
+    "hash": "Hyqro5eEzeCXa1iijc1lpwwbylIRiqeE8bJEJKu7ffY="
+  },
+  "committed": {
+    "red": 0,
+    "green": 0,
+    "hash": "nwp3il6wwmUfIzS6biDDATo7QRIAy4MuQbHS7c/f2Jg="
+  },
+  "partial-dirty": {
+    "red": 109,
+    "green": 136,
+    "hash": "lgibZ3NHaVvkW+QxmQEqTMgU3v630NOC5KTHI4Bhr+o="
+  },
+  "partial-committed": {
+    "red": 89,
+    "green": 111,
+    "hash": "T+isA7Ki8W5kfq/Qj2AvOB95Ylka3558sQuNAK79+sI="
+  },
+  "clean": {
+    "red": 0,
+    "green": 0,
+    "hash": "nwp3il6wwmUfIzS6biDDATo7QRIAy4MuQbHS7c/f2Jg="
+  },
+  "fixture": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-diff-refresh-f91pvk4r",
+  "scale": 2.0,
+  "phase": "after",
+  "worktree": true,
+  "sessions": true
+}
