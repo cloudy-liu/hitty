@@ -161,6 +161,7 @@ impl Instance {
             .arg(self.dir.path())
             .env("HITTY_DATA_DIR", self.dir.path())
             .env("HITTY_CONTROL_SOCK", self.dir.path().join("control.sock"))
+            .env("HITTY_LOG", "debug")
             .env("HITTY_HC_BIN", &self.hc)
             .env("HC_SESSION", "hitty-test-inherited-do-not-use")
             .env("HC_TERMINAL_ID", "hitty-test-parent")
@@ -1251,10 +1252,16 @@ fn real_hc_panes_survive_daemon_restart_and_close_only_their_own_terminals() {
     restored.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if !instance.terminals().iter().any(|t| t["address"] == address) {
+        let terminals = instance.terminals();
+        if !terminals.iter().any(|t| t["address"] == address) {
             break;
         }
-        assert!(Instant::now() < deadline, "pane close left an hc terminal");
+        assert!(
+            Instant::now() < deadline,
+            "pane close left an hc terminal: {terminals:?}; journal: {:?}; daemon: {:?}",
+            std::fs::read_to_string(instance.dir.path().join("hc-panes.json")),
+            std::fs::read_to_string(instance.dir.path().join("hitty.log")),
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(
