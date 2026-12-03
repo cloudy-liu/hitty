@@ -18,6 +18,10 @@ request with validation; Dependabot version-update PRs are disabled.
 Use locked Cargo builds and the existing workspace and updater tests. Exercise
 the affected public application or CLI behavior with isolated user data.
 
+For maintainer-facing previews, preserve the normal HOME, USERPROFILE and Agent
+configuration so global skills remain discoverable. Give the preview a separate
+Hitty config/data profile and an isolated hc session.
+
 For visual changes, capture actual Before and After application images from the
 same reproducible state, viewport, display scale, and settings. Reuse existing
 feature scripts to drive `scripts/capture-native-window.ps1` (PrintWindow) for

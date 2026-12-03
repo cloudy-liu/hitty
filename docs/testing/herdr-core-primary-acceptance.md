@@ -254,6 +254,39 @@ Logs are `logs/explicit-skill-workspace-build.log` and
 The preview retains `evidence/build.json` and its local terminal transcript.
 The following observations describe the earlier automatic-install candidate.
 
+## Interactive preview with normal user directories, December 3
+
+The interactive preview launcher now uses the normal Windows HOME,
+USERPROFILE, APPDATA and LOCALAPPDATA. Provider configuration roots resolve
+to the user's normal directories. Hitty settings and layout use the separate
+`preview-pr46-explicit-skill/profile-user-home` profile, while the hc wrapper
+continues to address its private test core. Existing preview conversations
+remain in the earlier profile.
+
+Both new Qoder processes reported `C:/Users/cloudy` for HOME and USERPROFILE
+and `C:/Users/cloudy/.qoder` for QODER_CONFIG_DIR. The Qoder skill listing
+included every one of the 63 skills in the user's `.agents/skills` directory.
+The live Qoder interface displayed 88 total skills and five MCP servers.
+The project-local Hitty skill is a junction to the repository's canonical
+`skills/hitty` directory, which provides explicit activation and both references.
+
+Qoder receives the preview hooks through its per-run `--settings` file.
+Hashes of the existing global Qoder settings, Codex hooks and Claude settings
+were identical before and after the preview launch. Raw validation is in
+`preview-pr46-explicit-skill/evidence/normal-home-validation.json` under the
+shared build directory. The fully private automated Agent fixture retains
+its separate purpose and environment.
+
+The maintainer's local `hitty-design-issues.md` also records outstanding
+collaboration behavior. The exact-idle hc send guard explains the native-done
+rejection. CLI review confirms that rejected requests still receive resume
+instructions and that `agents` uses hook state while `peers` additionally
+consults screen detection. A missed `working` transition in a polling wait
+does not establish that the hook never fired. These observations remain open
+for focused reproduction and repair. Screen changes, output silence and hook
+installation each provide partial evidence of Agent progress. Complete-answer
+acceptance still requires matching the request and Agent conversation.
+
 ## Earlier automatic-install candidate
 
 Source revision `6e1c00db09614ec80cfab10ff8adae74df244839` adds automatic
