@@ -45,6 +45,11 @@ compatibility, rather than a second runtime to transplant into Hitty.
 
 Ordinary core messaging uses core's send/wait/read contract. A missing
 conversation hook or complete-answer extractor does not prevent that workflow.
+For neighbor-pane delegation UX aligned with `herdr-tui`, `hitty prompt` provides
+a thin facade over core's `terminal.send` and `terminal.wait` using a
+non-terminal `caller` (so natural-language prompts stay free of `<hc from=...>`
+tags while retaining core's draft protection, blocked-screen guard, `done`
+continuation, and turn tracking).
 Hitty's existing `ask` remains an enhanced, request-correlated answer adapter;
 its stronger guarantees and acceptance are distinct from ordinary messaging.
 Final-delivery conversation guards and provider-specific atomic submission

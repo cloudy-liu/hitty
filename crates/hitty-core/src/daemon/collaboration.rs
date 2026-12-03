@@ -51,6 +51,31 @@ impl RequestResult {
                 | "core_cleared"
         )
     }
+
+    pub fn resumable(&self) -> bool {
+        !self.finished() || matches!(self.status.as_str(), "core_error" | "core_cleared")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptSendResult {
+    pub pane: u64,
+    pub engine: String,
+    pub terminal: Option<String>,
+    pub status: Option<String>,
+    pub turn: Option<u64>,
+    pub started: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptWaitResult {
+    pub pane: u64,
+    pub engine: String,
+    pub terminal: Option<String>,
+    pub ended: bool,
+    pub reason: Option<String>,
+    pub status: Option<String>,
+    pub turn: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default)]

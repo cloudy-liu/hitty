@@ -106,6 +106,8 @@ pub mod mock {
         pub runs: Vec<RunSpec>,
         pub run_exit: Option<i32>,
         pub events: Vec<ControlEvent>,
+        /// Features advertised by `MockBackend::hello`.
+        pub features: Vec<String>,
         /// Set to make `hello` fail — doctor's unreachable-server branch.
         pub unreachable: bool,
     }
@@ -133,6 +135,7 @@ pub mod mock {
                 runs: Vec::new(),
                 run_exit: Some(0),
                 events: Vec::new(),
+                features: vec![feature::CONTROL.into(), feature::MACHINE_TREE.into()],
                 unreachable: false,
             }
         }
@@ -170,7 +173,7 @@ pub mod mock {
                 build: "mock".into(),
                 separator: '\\',
                 home: "C:\\Users\\mock".into(),
-                features: vec![feature::CONTROL.into(), feature::MACHINE_TREE.into()],
+                features: self.features.clone(),
                 instance: "mock-instance".into(),
             })
         }

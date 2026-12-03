@@ -14,13 +14,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use hitty_core::core::cli_agent::AgentStatus;
-use hitty_core::daemon::collaboration::RequestResult;
+use hitty_core::daemon::collaboration::{PromptSendResult, PromptWaitResult, RequestResult};
 use hitty_core::daemon::control::{ControlRequest, ReplyOk, feature};
 use serde_json::json;
 
 use crate::address::Context;
 use crate::backend::Backend;
-use crate::cli::AskArgs;
+use crate::cli::{AskArgs, PromptArgs};
 use crate::commands::{Outcome, Report, agent_states, fetch_machine};
 use crate::output;
 use crate::status::ScreenReader;
@@ -210,6 +210,412 @@ pub fn ask(args: AskArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Ou
     )
 }
 
+pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
+    let message = args.message.trim();
+    if message.is_empty() {
+        bail!("prompt needs a message to send");
+    }
+    let scene = Scene::fetch(ctx, backend)?;
+    let pane = scene.resolve(target::parse(&args.target)?)?;
+    if Some(pane) == scene.me {
+        bail!("%{pane} is this pane — prompt is for talking to another one");
+    }
+    if !scene.is_live(pane) {
+        bail!("no live pane %{pane} on this machine — `hitty peers` lists who is around");
+    }
+    let before = scene.state(pane).cloned();
+    let agent = scene.agent(pane);
+    let agent_slug = agent.map(|a| a.slug());
+    let name = agent.map_or("the agent", |a| a.display_name());
+    let mut reader = ScreenReader::new(pane, agent);
+    let standing = reader.status(
+        backend,
+        scene.title(pane),
+        before.as_ref().map(|s| &s.state),
+    );
+    match standing {
+        Some(AgentStatus::Waiting) => {
+            return Ok(Outcome::Exit(
+                EXIT_NEEDS_USER,
+                Report {
+                    human: format!(
+                        "{name} in pane %{pane} is waiting on its user{} — that prompt is theirs \
+                         to answer, so nothing was sent",
+                        before
+                            .as_ref()
+                            .and_then(|s| s.state.message.as_deref())
+                            .map(|m| format!(" ({m})"))
+                            .unwrap_or_default()
+                    ),
+                    json: json!({
+                        "pane": pane,
+                        "agent": agent_slug,
+                        "sent": false,
+                        "status": "waiting",
+                        "reason": "waiting_on_user",
+                    }),
+                },
+            ));
+        }
+        Some(AgentStatus::Working) => bail!(
+            "{name} in pane %{pane} is mid-turn — wait for it (`hitty wait %{pane} --until \
+             done,waiting`) before prompting"
+        ),
+        Some(AgentStatus::Idle | AgentStatus::Done) | None => {
+            let is_hc = scene
+                .record(pane)
+                .is_some_and(|r| r.runtime.engine == "herdr-core");
+            if !is_hc && standing.is_none() {
+                bail!(
+                    "nothing says what pane %{pane} is doing — it is a plain shell, or an agent \
+                     with no status hooks (`hitty doctor`) showing a screen hitty cannot read. \
+                     `hitty send` types into a pane like that; `prompt` is for recognized agents"
+                );
+            }
+        }
+    }
+    require_prompt(backend)?;
+    let caller = format!(
+        "hitty-prompt-{}",
+        hitty_core::daemon::collaboration::new_request_id()
+    );
+    let sent = match prompt_send(backend, pane, message.to_string(), caller.clone()) {
+        Ok(sent) => sent,
+        Err(err) if format!("{err:#}").to_ascii_lowercase().contains("blocked") => {
+            return Ok(Outcome::Exit(
+                EXIT_NEEDS_USER,
+                Report {
+                    human: format!("pane %{pane} is blocked waiting on its user — nothing was sent"),
+                    json: json!({
+                        "pane": pane,
+                        "agent": agent_slug,
+                        "sent": false,
+                        "status": "waiting",
+                        "reason": "blocked",
+                        "message": err.to_string(),
+                    }),
+                },
+            ));
+        }
+        Err(err) => return Err(err),
+    };
+    if !args.wait {
+        return Ok(Outcome::Report(Report {
+            human: format!("prompted pane %{pane}"),
+            json: json!({
+                "pane": pane,
+                "agent": agent_slug,
+                "engine": sent.engine,
+                "terminal": sent.terminal,
+                "sent": true,
+                "status": sent.status,
+                "turn": sent.turn,
+                "started": sent.started,
+            }),
+        }));
+    }
+    if sent.engine == "herdr-core" && sent.started == Some(false) {
+        return Ok(Outcome::Exit(
+            1,
+            Report {
+                human: format!(
+                    "pane %{pane}: prompt did not start a new turn — inspect with \
+                     `hitty capture %{pane} --plain`; do not resend automatically"
+                ),
+                json: json!({
+                    "pane": pane,
+                    "agent": agent_slug,
+                    "engine": sent.engine,
+                    "terminal": sent.terminal,
+                    "sent": true,
+                    "settled": false,
+                    "status": sent.status,
+                    "turn": sent.turn,
+                    "started": false,
+                    "reason": "not_started",
+                }),
+            },
+        ));
+    }
+    wait_prompt(
+        pane,
+        agent,
+        &sent,
+        &caller,
+        before.as_ref().map_or(0, |b| b.turns),
+        args.timeout,
+        args.interval,
+        backend,
+    )
+}
+
+fn require_prompt(backend: &mut dyn Backend) -> Result<()> {
+    let hello = backend.hello()?;
+    if !hello.has_feature(feature::AGENT_PROMPT) {
+        bail!("this server does not support agent prompting; update the target server before prompting");
+    }
+    Ok(())
+}
+
+fn prompt_send(
+    backend: &mut dyn Backend,
+    pane: u64,
+    text: String,
+    caller: String,
+) -> Result<PromptSendResult> {
+    match backend.control(ControlRequest::AgentPrompt { pane, text, caller })? {
+        ReplyOk::Output(output) => Ok(serde_json::from_slice(&output.stdout)?),
+        other => bail!("unexpected prompt response: {other:?}"),
+    }
+}
+
+fn prompt_wait(
+    backend: &mut dyn Backend,
+    pane: u64,
+    caller: String,
+    timeout_ms: u64,
+) -> Result<PromptWaitResult> {
+    match backend.control(ControlRequest::AgentPromptWait {
+        pane,
+        caller,
+        timeout_ms,
+    })? {
+        ReplyOk::Output(output) => Ok(serde_json::from_slice(&output.stdout)?),
+        other => bail!("unexpected prompt wait response: {other:?}"),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wait_prompt(
+    pane: u64,
+    agent: Option<hitty_core::core::cli_agent::CLIAgent>,
+    sent: &PromptSendResult,
+    caller: &str,
+    initial_turns: u64,
+    timeout_secs: u64,
+    interval: u64,
+    backend: &mut dyn Backend,
+) -> Result<Outcome> {
+    let agent_slug = agent.map(|a| a.slug());
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    let mut reader = ScreenReader::new(pane, agent);
+    let mut saw_working = false;
+
+    loop {
+        let began = Instant::now();
+        let remaining = deadline.saturating_duration_since(began);
+        let wait_res = if sent.engine == "herdr-core" {
+            Some(prompt_wait(
+                backend,
+                pane,
+                caller.to_string(),
+                remaining.as_millis().min(1000) as u64,
+            )?)
+        } else {
+            None
+        };
+
+        let states = agent_states(backend)?;
+        let state = states.iter().find(|s| s.pane_id == pane);
+        let machine = fetch_machine(backend)?;
+        let record = machine.panes.iter().find(|p| p.id == pane && p.live);
+        if record.is_none() {
+            return Ok(Outcome::Exit(
+                1,
+                Report {
+                    human: format!("pane %{pane}: exited"),
+                    json: json!({
+                        "pane": pane,
+                        "agent": agent_slug,
+                        "engine": sent.engine,
+                        "terminal": sent.terminal,
+                        "sent": true,
+                        "settled": false,
+                        "status": "exited",
+                        "reason": "exited",
+                    }),
+                },
+            ));
+        }
+        let standing = record.and_then(|record| {
+            reader.status(
+                backend,
+                record.osc_title.as_deref().unwrap_or_default(),
+                state.map(|s| &s.state),
+            )
+        });
+        if standing == Some(AgentStatus::Waiting) {
+            return Ok(Outcome::Exit(
+                EXIT_NEEDS_USER,
+                Report {
+                    human: format!(
+                        "pane %{pane}: waiting on its user — inspect with `hitty capture %{pane} --plain`"
+                    ),
+                    json: json!({
+                        "pane": pane,
+                        "agent": agent_slug,
+                        "engine": sent.engine,
+                        "terminal": sent.terminal,
+                        "sent": true,
+                        "settled": false,
+                        "status": "waiting",
+                        "reason": "waiting_on_user",
+                    }),
+                },
+            ));
+        }
+
+        if let Some(wait_res) = wait_res {
+            if wait_res.ended {
+                let status = wait_res.status.clone();
+                let reason = wait_res.reason.clone();
+                if reason.as_deref() == Some("exit") || status.as_deref() == Some("exited") {
+                    return Ok(Outcome::Exit(
+                        1,
+                        Report {
+                            human: format!("pane %{pane}: exited"),
+                            json: json!({
+                                "pane": pane,
+                                "agent": agent_slug,
+                                "engine": sent.engine,
+                                "terminal": sent.terminal,
+                                "sent": true,
+                                "settled": false,
+                                "status": status.unwrap_or_else(|| "exited".into()),
+                                "turn": wait_res.turn,
+                                "reason": reason.unwrap_or_else(|| "exit".into()),
+                            }),
+                        },
+                    ));
+                }
+                if status.as_deref() == Some("blocked") {
+                    return Ok(Outcome::Exit(
+                        EXIT_NEEDS_USER,
+                        Report {
+                            human: format!(
+                                "pane %{pane}: blocked waiting on its user — inspect with \
+                                 `hitty capture %{pane} --plain`"
+                            ),
+                            json: json!({
+                                "pane": pane,
+                                "agent": agent_slug,
+                                "engine": sent.engine,
+                                "terminal": sent.terminal,
+                                "sent": true,
+                                "settled": false,
+                                "status": "blocked",
+                                "turn": wait_res.turn,
+                                "reason": reason,
+                            }),
+                        },
+                    ));
+                }
+                if status.as_deref() == Some("error") {
+                    return Ok(Outcome::Exit(
+                        1,
+                        Report {
+                            human: format!(
+                                "pane %{pane}: error — inspect with `hitty capture %{pane} --plain`"
+                            ),
+                            json: json!({
+                                "pane": pane,
+                                "agent": agent_slug,
+                                "engine": sent.engine,
+                                "terminal": sent.terminal,
+                                "sent": true,
+                                "settled": false,
+                                "status": "error",
+                                "turn": wait_res.turn,
+                                "reason": reason,
+                            }),
+                        },
+                    ));
+                }
+                let settled_status = status.unwrap_or_else(|| "done".into());
+                return Ok(Outcome::Report(Report {
+                    human: format!(
+                        "pane %{pane}: {settled_status} (read output with `hitty capture %{pane} --plain`)"
+                    ),
+                    json: json!({
+                        "pane": pane,
+                        "agent": agent_slug,
+                        "engine": sent.engine,
+                        "terminal": sent.terminal,
+                        "sent": true,
+                        "settled": true,
+                        "status": settled_status,
+                        "turn": wait_res.turn,
+                        "reason": reason,
+                    }),
+                }));
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            if wait_res.reason.as_deref() == Some("message") {
+                let nap = Duration::from_millis(interval.min(200))
+                    .min(deadline.saturating_duration_since(Instant::now()));
+                if !nap.is_zero() {
+                    std::thread::sleep(nap);
+                }
+            }
+            continue;
+        }
+
+        if standing == Some(AgentStatus::Working) {
+            saw_working = true;
+        }
+        let turns = state.map_or(0, |s| s.turns);
+        if (saw_working || turns > initial_turns)
+            && let Some(done_status) = standing.filter(|s| matches!(s, AgentStatus::Done | AgentStatus::Idle))
+        {
+            let settled_status = done_status.name();
+            return Ok(Outcome::Report(Report {
+                human: format!(
+                    "pane %{pane}: {settled_status} (read output with `hitty capture %{pane} --plain`)"
+                ),
+                json: json!({
+                    "pane": pane,
+                    "agent": agent_slug,
+                    "engine": sent.engine,
+                    "terminal": sent.terminal,
+                    "sent": true,
+                    "settled": true,
+                    "status": settled_status,
+                    "turn": turns,
+                }),
+            }));
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        let nap = Duration::from_millis(interval).saturating_sub(began.elapsed());
+        let nap = nap.min(deadline.saturating_duration_since(Instant::now()));
+        if !nap.is_zero() {
+            std::thread::sleep(nap);
+        }
+    }
+
+    Ok(Outcome::Exit(
+        124,
+        Report {
+            human: format!(
+                "pane %{pane}: timed out waiting for turn to settle — inspect with \
+                 `hitty capture %{pane} --plain`; do not resend automatically"
+            ),
+            json: json!({
+                "pane": pane,
+                "agent": agent_slug,
+                "engine": sent.engine,
+                "terminal": sent.terminal,
+                "sent": true,
+                "settled": false,
+                "timed_out": true,
+            }),
+        },
+    ))
+}
+
 fn require_collaboration(backend: &mut dyn Backend) -> Result<()> {
     let hello = backend.hello()?;
     if !hello.has_feature(feature::AGENT_COLLABORATION)
@@ -305,7 +711,8 @@ fn report_request(result: RequestResult, timed_out: bool) -> Result<Outcome> {
         "hitty wait %{} --request {} --json",
         result.pane, result.request_id
     );
-    if !result.finished() {
+    let resumable = result.resumable();
+    if resumable {
         json["resume"] = resume.clone().into();
     }
     let code = if answered {
@@ -324,7 +731,20 @@ fn report_request(result: RequestResult, timed_out: bool) -> Result<Outcome> {
     }
     let human = if let Some(reply) = result.reply {
         reply
-    } else if result.finished() {
+    } else if resumable {
+        let detail = result
+            .reason
+            .as_deref()
+            .map(|reason| format!(": {reason}"))
+            .unwrap_or_default();
+        format!(
+            "pane %{}: {}{}{}. Continue with `{resume}`; this does not resend the task.",
+            result.pane,
+            result.status,
+            detail,
+            if timed_out { " (timed out)" } else { "" }
+        )
+    } else {
         format!(
             "pane %{}: {}{}",
             result.pane,
@@ -334,13 +754,6 @@ fn report_request(result: RequestResult, timed_out: bool) -> Result<Outcome> {
                 .as_deref()
                 .map(|reason| format!(": {reason}"))
                 .unwrap_or_default(),
-        )
-    } else {
-        format!(
-            "pane %{}: {}{}. Continue with `{resume}`; this does not resend the task.",
-            result.pane,
-            result.status,
-            if timed_out { " (timed out)" } else { "" }
         )
     };
     let report = Report { human, json };
@@ -745,5 +1158,222 @@ mod tests {
             result["resume"],
             "hitty wait %52 --request request-52 --json"
         );
+    }
+
+    #[test]
+    fn core_error_and_cleared_requests_retain_resume_guidance_with_exit_one() {
+        for status in ["core_error", "core_cleared"] {
+            let request = RequestResult {
+                pane: 52,
+                request_id: "request-core-52".into(),
+                session_id: "session-52".into(),
+                agent: "codex".into(),
+                terminal: Some("t7".into()),
+                status: status.into(),
+                delivery: "delivered".into(),
+                prompt_accepted: true,
+                turn_id: None,
+                reply: None,
+                reason: None,
+                message: None,
+            };
+            let (code, result) = json_of(report_request(request.clone(), false).unwrap());
+            assert_eq!(code, 1, "{status}: {result}");
+            assert_eq!(result["reason"], status);
+            assert_eq!(
+                result["resume"],
+                "hitty wait %52 --request request-core-52 --json"
+            );
+            let Outcome::Exit(1, report) = report_request(request, false).unwrap() else {
+                panic!("{status} exits 1");
+            };
+            assert!(
+                report
+                    .human
+                    .contains("Continue with `hitty wait %52 --request request-core-52 --json`"),
+                "{}",
+                report.human
+            );
+        }
+    }
+
+    fn hc_qoder_backend() -> MockBackend {
+        let mut backend = backend_running(CLIAgent::QoderCLI);
+        backend.features.push(feature::AGENT_PROMPT.into());
+        for (pane, terminal) in backend.machine.panes.iter_mut().zip(["t1", "t2"]) {
+            pane.runtime = hitty_core::daemon::protocol::PaneRuntime {
+                engine: "herdr-core".into(),
+                terminal: Some(terminal.into()),
+                owner: Some("preview".into()),
+                connection: Some("connected".into()),
+                fallback_reason: None,
+            };
+        }
+        backend
+    }
+
+    #[test]
+    fn prompt_sends_plain_text_with_non_terminal_caller_and_waits_to_settle() {
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows("◇ Ready\n");
+        let send_reply = json!({
+            "pane": 52,
+            "engine": "herdr-core",
+            "terminal": "t2",
+            "status": "working",
+            "turn": 3,
+            "started": true,
+        });
+        let wait_reply = json!({
+            "pane": 52,
+            "engine": "herdr-core",
+            "terminal": "t2",
+            "ended": true,
+            "reason": "status",
+            "status": "done",
+            "turn": 3,
+        });
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        backend.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&send_reply).unwrap(),
+            stderr: Vec::new(),
+        }));
+        backend.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&wait_reply).unwrap(),
+            stderr: Vec::new(),
+        }));
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+
+        let (code, result) = json_of(
+            run(
+                &["prompt", "right", "check git branches", "--wait", "--json"],
+                &mut backend,
+            )
+            .unwrap(),
+        );
+        assert_eq!(code, 0, "{result}");
+        assert_eq!(result["sent"], true);
+        assert_eq!(result["settled"], true);
+        assert_eq!(result["status"], "done");
+        assert_eq!(result["turn"], 3);
+
+        let sent_req = backend
+            .control_calls
+            .iter()
+            .find_map(|c| match c {
+                ControlRequest::AgentPrompt { pane, text, caller } => Some((*pane, text, caller)),
+                _ => None,
+            })
+            .expect("AgentPrompt was sent");
+        assert_eq!(sent_req.0, 52);
+        assert_eq!(sent_req.1, "check git branches");
+        assert!(!sent_req.1.contains("<hc "));
+        assert!(!sent_req.1.contains("[hitty ask"));
+        assert!(sent_req.2.starts_with("hitty-prompt-"));
+        assert!(backend.sent.is_empty());
+    }
+
+    #[test]
+    fn prompt_refuses_working_waiting_and_self_and_maps_wait_outcomes() {
+        for (status, needle) in [
+            (AgentStatus::Working, "mid-turn"),
+            (AgentStatus::Waiting, "waiting on its user"),
+        ] {
+            let mut backend = hc_qoder_backend();
+            backend.replies.push_back(ReplyOk::AgentStates(vec![claude(status, 1, None)]));
+            let outcome = run(&["prompt", "right", "hello"], &mut backend);
+            match status {
+                AgentStatus::Waiting => {
+                    let (code, res) = json_of(outcome.unwrap());
+                    assert_eq!(code, EXIT_NEEDS_USER);
+                    assert_eq!(res["sent"], false);
+                }
+                AgentStatus::Working => {
+                    let err = outcome.unwrap_err().to_string();
+                    assert!(err.contains(needle), "{err}");
+                }
+                _ => unreachable!(),
+            }
+            assert!(!backend.control_calls.iter().any(|c| matches!(c, ControlRequest::AgentPrompt { .. })));
+        }
+
+        let mut self_backend = hc_qoder_backend();
+        self_backend.replies.push_back(ReplyOk::AgentStates(vec![codex_caller()]));
+        let err = run(&["prompt", "%47", "hello"], &mut self_backend)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("is this pane"), "{err}");
+
+        // not_started -> exit 1 without waiting
+        let mut not_started = hc_qoder_backend();
+        not_started.capture_segments = shows("◇ Ready\n");
+        not_started.replies.push_back(ReplyOk::AgentStates(vec![]));
+        not_started.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "status": "done", "turn": 3, "started": false,
+            })).unwrap(),
+            stderr: Vec::new(),
+        }));
+        let (code, res) = json_of(run(&["prompt", "right", "hello", "--wait"], &mut not_started).unwrap());
+        assert_eq!(code, 1);
+        assert_eq!(res["reason"], "not_started");
+        assert_eq!(res["settled"], false);
+
+        // wait blocked -> exit 3
+        let mut blocked = hc_qoder_backend();
+        blocked.capture_segments = shows("◇ Ready\n");
+        blocked.replies.push_back(ReplyOk::AgentStates(vec![]));
+        blocked.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "status": "working", "turn": 4, "started": true,
+            })).unwrap(),
+            stderr: Vec::new(),
+        }));
+        blocked.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "ended": true, "reason": "status", "status": "blocked", "turn": 4,
+            })).unwrap(),
+            stderr: Vec::new(),
+        }));
+        blocked.replies.push_back(ReplyOk::AgentStates(vec![]));
+        let (code, res) = json_of(run(&["prompt", "right", "hello", "--wait"], &mut blocked).unwrap());
+        assert_eq!(code, EXIT_NEEDS_USER);
+        assert_eq!(res["status"], "blocked");
+
+        // timeout -> exit 124
+        let mut timeout = hc_qoder_backend();
+        timeout.capture_segments = shows("◇ Ready\n");
+        timeout.replies.push_back(ReplyOk::AgentStates(vec![]));
+        timeout.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "status": "working", "turn": 5, "started": true,
+            })).unwrap(),
+            stderr: Vec::new(),
+        }));
+        timeout.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "ended": false, "reason": "timeout", "status": "working", "turn": 5,
+            })).unwrap(),
+            stderr: Vec::new(),
+        }));
+        timeout.replies.push_back(ReplyOk::AgentStates(vec![]));
+        let (code, res) = json_of(
+            run(&["prompt", "right", "hello", "--wait", "--timeout", "0"], &mut timeout).unwrap(),
+        );
+        assert_eq!(code, 124);
+        assert_eq!(res["timed_out"], true);
+        assert_eq!(res["settled"], false);
     }
 }

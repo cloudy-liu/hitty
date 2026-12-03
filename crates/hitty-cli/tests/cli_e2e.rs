@@ -96,6 +96,10 @@ fn main() {
             ask_reaches_the_agent_on_the_right_and_returns_its_answer,
         ),
         (
+            "prompt_reaches_the_agent_cleanly_and_settles_from_done",
+            prompt_reaches_the_agent_cleanly_and_settles_from_done,
+        ),
+        (
             "screen_only_permission_cancels_a_queued_ask",
             screen_only_permission_cancels_a_queued_ask,
         ),
@@ -331,6 +335,9 @@ fn run_agent_fixture() {
             std::thread::sleep(Duration::from_secs(2));
         }
         // Repaint, as a TUI does: what is on screen is not the answer.
+        if prompt.starts_with("PLAIN_PROMPT_") {
+            println!("GOT_PROMPT:{prompt}");
+        }
         println!("thinking about it…");
         std::io::stdout().flush().expect("flush fixture output");
         let mut stop = serde_json::json!({
@@ -349,6 +356,10 @@ fn run_agent_fixture() {
             stop["reply"] = "x".repeat(1_048_577).into();
         }
         report(stop.clone());
+        if prompt == "PLAIN_PROMPT_FIRST" {
+            print!("\x1b]7501;state=done\x1b\\");
+            std::io::stdout().flush().expect("flush done state");
+        }
         if question == "DUPLICATE_STOP" {
             stop["reply"] = "DUPLICATE_ANSWER".into();
             report(stop);
@@ -1336,6 +1347,15 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
             assert_eq!(result["status"], expected, "{result}");
             assert_eq!(result["answered"], false);
             assert_eq!(result["reply"], serde_json::Value::Null);
+            assert_eq!(
+                result["resume"],
+                format!(
+                    "hitty wait %{} --request {} --json",
+                    result["pane"],
+                    result["request_id"].as_str().unwrap()
+                ),
+                "{result}"
+            );
             std::thread::sleep(Duration::from_secs(2));
             let resumed = json_of(&[
                 "wait",
@@ -1399,6 +1419,146 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
         "{}",
         String::from_utf8_lossy(&nobody.stderr)
     );
+}
+
+fn prompt_reaches_the_agent_cleanly_and_settles_from_done(daemon: &Daemon) {
+    use hitty_core::core::machine::{Axis, PaneSeed};
+    use hitty_core::daemon::control::ControlRequest;
+
+    let created = daemon.run_json(&["new", &workdir()]);
+    let workspace = created["id"].as_str().expect("new prints the workspace");
+    let caller = created["pane"].as_u64().expect("new prints the pane id");
+
+    let fixture = std::env::current_exe().expect("locate the agent fixture");
+    #[cfg(unix)]
+    let fixture = {
+        let named = daemon.dir.path().join("claude");
+        std::os::unix::fs::symlink(&fixture, &named).expect("name the fixture after an agent");
+        named
+    };
+    let shell = ShellSpec {
+        program: fixture.display().to_string(),
+        args: vec![AGENT_FIXTURE_ARG.into()],
+        args_are_hitty_defaults: false,
+    };
+    let mut pane = PaneClient::at(daemon.pane_endpoint())
+        .spawn(
+            None,
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            Some(shell),
+            Some(workspace.to_string()),
+            Some(workspace.to_string()),
+        )
+        .expect("spawn the agent fixture");
+    pane.set_recv_timeout(Some(SETTLE_WITHIN))
+        .expect("bound fixture output reads");
+    collect_pane_output_until(&mut pane, b"HITTY_AGENT_READY");
+    let agent = pane.pane_id();
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+        let actual = PaneClient::at(daemon.pane_endpoint()).list().unwrap();
+        let actual = actual.iter().find(|p| p.pane_id == agent).unwrap();
+        assert_eq!(
+            actual.runtime.engine, "herdr-core",
+            "native fallback cannot pass hc acceptance"
+        );
+    }
+
+    let hello = ControlHello::host_rpc("e2e-layout", "e2e-layout");
+    ControlClient::connect_at(&daemon.control_endpoint(), &hello)
+        .expect("reach the control endpoint")
+        .request(ControlRequest::PaneSplit {
+            workspace: workspace.parse().expect("a workspace id"),
+            pane: caller,
+            axis: Axis::Horizontal,
+            ratio: 0.5,
+            new: PaneSeed {
+                pane: agent,
+                cwd: None,
+                ssh_spec: None,
+                agent: None,
+                shell: None,
+            },
+            first: false,
+        })
+        .expect("file the agent pane beside the caller");
+
+    let json_of = |args: &[&str]| -> serde_json::Value {
+        let out = daemon
+            .cli(args)
+            .env("HITTY_PANE", caller.to_string())
+            .env("HITTY_WS", workspace)
+            .output()
+            .unwrap_or_else(|e| panic!("could not run hitty {args:?}: {e}"));
+        assert!(
+            out.status.success(),
+            "hitty {args:?} failed ({}): {}{}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("hitty {args:?} printed no JSON: {e}"))
+    };
+
+    let first = json_of(&[
+        "prompt",
+        "right",
+        "PLAIN_PROMPT_FIRST",
+        "--wait",
+        "--timeout",
+        "60",
+        "--interval",
+        "50",
+        "--json",
+    ]);
+    assert_eq!(first["pane"].as_u64(), Some(agent), "{first}");
+    assert_eq!(first["sent"], true, "{first}");
+    assert_eq!(first["settled"], true, "{first}");
+    assert!(
+        matches!(first["status"].as_str(), Some("done" | "idle")),
+        "{first}"
+    );
+
+    let screen = json_of(&["capture", "right", "--plain", "--json"]);
+    let text = screen["text"].as_str().expect("capture prints text");
+    assert!(text.contains("GOT_PROMPT:PLAIN_PROMPT_FIRST"), "{text}");
+    assert!(!text.contains("<hc from="), "{text}");
+    assert!(!text.contains("[hitty ask"), "{text}");
+
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+
+    // Immediately prompt again from standing `done` state.
+    let second = json_of(&[
+        "prompt",
+        "claude",
+        "PLAIN_PROMPT_SECOND",
+        "--wait",
+        "--timeout",
+        "60",
+        "--interval",
+        "50",
+        "--json",
+    ]);
+    assert_eq!(second["pane"].as_u64(), Some(agent), "{second}");
+    assert_eq!(second["sent"], true, "{second}");
+    assert_eq!(second["settled"], true, "{second}");
+    assert!(
+        matches!(second["status"].as_str(), Some("done" | "idle")),
+        "{second}"
+    );
+
+    let screen = json_of(&["capture", "right", "--plain", "--json"]);
+    let text = screen["text"].as_str().expect("capture prints text");
+    assert!(text.contains("GOT_PROMPT:PLAIN_PROMPT_SECOND"), "{text}");
+    assert!(!text.contains("<hc from="), "{text}");
+    assert!(!text.contains("[hitty ask"), "{text}");
 }
 
 fn collect_pane_output_until(session: &mut hitty_core::client::PaneSession, marker: &[u8]) {

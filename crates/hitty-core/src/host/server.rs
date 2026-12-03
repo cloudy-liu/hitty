@@ -44,6 +44,9 @@ pub trait PaneDirectory: Send + Sync {
     fn supports_screen_block(&self) -> bool {
         false
     }
+    fn supports_prompt(&self) -> bool {
+        false
+    }
     fn agent_screen_blocked(
         &self,
         _pane: u64,
@@ -76,6 +79,28 @@ pub trait PaneDirectory: Send + Sync {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "agent collaboration unavailable",
+        ))
+    }
+    fn agent_prompt(
+        &self,
+        _pane: u64,
+        _text: String,
+        _caller: String,
+    ) -> io::Result<crate::daemon::collaboration::PromptSendResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent prompt unavailable",
+        ))
+    }
+    fn agent_prompt_wait(
+        &self,
+        _pane: u64,
+        _caller: String,
+        _timeout_ms: u64,
+    ) -> io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent prompt unavailable",
         ))
     }
 }
@@ -436,6 +461,13 @@ fn handshake<R: Read>(
         .is_some_and(|p| p.supports_screen_block())
     {
         features.push(feature::AGENT_SCREEN_BLOCK.into());
+    }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_prompt())
+    {
+        features.push(feature::AGENT_PROMPT.into());
     }
     // The pane daemon's features ride along, same as `protocol_version` above:
     // a pane connection answers exactly one message, so a client that wanted
@@ -984,6 +1016,40 @@ fn run_request(
                 .as_ref()
                 .ok_or_else(|| io::Error::other("no pane service"))?;
             let result = panes.agent_screen_blocked(pane, &request_id, &session_id)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentPrompt { pane, text, caller } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_prompt(pane, text, caller)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentPromptWait {
+            pane,
+            caller,
+            timeout_ms,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_prompt_wait(pane, caller, timeout_ms)?;
             (
                 ReplyOk::Output(crate::host::Output {
                     status: Some(0),

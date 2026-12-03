@@ -2823,6 +2823,167 @@ impl DaemonPane {
         Ok(result)
     }
 
+    pub(crate) fn agent_prompt(
+        &self,
+        text: String,
+        caller: String,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptSendResult> {
+        use crate::core::cli_agent::AgentStatus;
+        use crate::daemon::collaboration::PromptSendResult;
+        if text.len() > 256 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "prompt too large",
+            ));
+        }
+        let hc = self.hc_session();
+        let engine = if hc.is_some() {
+            "herdr-core"
+        } else if matches!(self.backend, PaneBackend::NativeSsh(_)) {
+            "native-ssh"
+        } else {
+            "native"
+        };
+        {
+            let st = self.state.lock().unwrap();
+            if !st.alive {
+                return Err(std::io::Error::other("pane has exited; nothing was sent"));
+            }
+        }
+        if let Some(hc) = hc {
+            let mut result = hc.prompt(text, caller).map_err(std::io::Error::other)?;
+            result.pane = self.id;
+            return Ok(result);
+        }
+
+        let send = |bytes: &[u8], pasted: bool| -> std::io::Result<(Option<String>, u64)> {
+            let mut state = self.state.lock().unwrap();
+            if !state.alive {
+                return Err(std::io::Error::other(if pasted {
+                    "pane exited after paste; Enter was not sent"
+                } else {
+                    "pane has exited; nothing was sent"
+                }));
+            }
+            if let Some(session) = state.agent_session.as_ref() {
+                match session.status {
+                    AgentStatus::Waiting => {
+                        return Err(std::io::Error::other(
+                            "agent is blocked waiting on its user; nothing was sent",
+                        ));
+                    }
+                    AgentStatus::Working => {
+                        return Err(std::io::Error::other(if pasted {
+                            "agent started working after paste; Enter was not sent"
+                        } else {
+                            "agent is working on a turn; wait before prompting"
+                        }));
+                    }
+                    AgentStatus::Idle | AgentStatus::Done => {}
+                }
+            }
+            let mut writer = self
+                .writer
+                .lock()
+                .map_err(|_| std::io::Error::other("terminal writer unavailable"))?;
+            writer.write_all(bytes)?;
+            writer.flush()?;
+            drop(writer);
+            note_agent_input(&mut state, bytes);
+            let activity = note_terminal_activity(&mut state);
+            let status = state
+                .agent_session
+                .as_ref()
+                .map(|s| s.status.name().to_string());
+            let turns = state.agent_turns;
+            drop(state);
+            publish_terminal_activity(self.id, activity);
+            Ok((status, turns))
+        };
+
+        let sanitized = text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\x1b', "");
+        send(format!("\x1b[200~{sanitized}\x1b[201~").as_bytes(), false)?;
+        std::thread::sleep(Duration::from_millis(200));
+        let (status, turns) = send(b"\r", true)?;
+        Ok(PromptSendResult {
+            pane: self.id,
+            engine: engine.into(),
+            terminal: None,
+            status,
+            turn: Some(turns),
+            started: None,
+        })
+    }
+
+    pub(crate) fn agent_prompt_wait(
+        &self,
+        caller: String,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        use crate::daemon::collaboration::PromptWaitResult;
+        let hc = self.hc_session();
+        let (alive, engine, status, turns) = {
+            let st = self.state.lock().unwrap();
+            let engine = if hc.is_some() {
+                "herdr-core"
+            } else if matches!(self.backend, PaneBackend::NativeSsh(_)) {
+                "native-ssh"
+            } else {
+                "native"
+            };
+            (
+                st.alive,
+                engine,
+                st.agent_session
+                    .as_ref()
+                    .map(|s| s.status.name().to_string()),
+                st.agent_turns,
+            )
+        };
+        if !alive {
+            return Ok(PromptWaitResult {
+                pane: self.id,
+                engine: engine.into(),
+                terminal: hc.as_ref().map(|s| s.address().to_string()),
+                ended: true,
+                reason: Some("exit".into()),
+                status: Some("exited".into()),
+                turn: Some(turns),
+            });
+        }
+        if let Some(hc) = hc {
+            let mut waited = hc
+                .prompt_wait(caller, timeout_ms)
+                .map_err(std::io::Error::other)?;
+            waited.pane = self.id;
+            return Ok(waited);
+        }
+        let timeout = Duration::from_millis(timeout_ms.min(1000));
+        if !timeout.is_zero() {
+            std::thread::sleep(timeout);
+        }
+        let st = self.state.lock().unwrap();
+        Ok(PromptWaitResult {
+            pane: self.id,
+            engine: engine.into(),
+            terminal: None,
+            ended: !st.alive,
+            reason: (!st.alive).then(|| "exit".into()),
+            status: if st.alive {
+                st.agent_session
+                    .as_ref()
+                    .map(|s| s.status.name().to_string())
+                    .or(status)
+            } else {
+                Some("exited".into())
+            },
+            turn: Some(st.agent_turns),
+        })
+    }
+
     pub(super) fn managed_ssh(&self) -> Option<crate::daemon::protocol::ManagedSshPane> {
         self.state.lock().unwrap().managed_ssh.clone()
     }

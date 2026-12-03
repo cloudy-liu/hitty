@@ -103,6 +103,10 @@ impl crate::host::server::PaneDirectory for Registry {
         true
     }
 
+    fn supports_prompt(&self) -> bool {
+        true
+    }
+
     fn agent_send(
         &self,
         pane: u64,
@@ -135,6 +139,28 @@ impl crate::host::server::PaneDirectory for Registry {
         self.get(pane)
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
             .collaboration_screen_blocked(request, session)
+    }
+
+    fn agent_prompt(
+        &self,
+        pane: u64,
+        text: String,
+        caller: String,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptSendResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .agent_prompt(text, caller)
+    }
+
+    fn agent_prompt_wait(
+        &self,
+        pane: u64,
+        caller: String,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .agent_prompt_wait(caller, timeout_ms)
     }
 
     fn pane_count(&self) -> u64 {

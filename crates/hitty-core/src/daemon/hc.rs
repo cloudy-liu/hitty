@@ -27,6 +27,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::daemon::collaboration::{PromptSendResult, PromptWaitResult};
 use crate::daemon::protocol::WinSize;
 use portable_pty::{Child, ChildKiller, ExitStatus, MasterPty, PtySize};
 use serde::Deserialize;
@@ -103,7 +104,28 @@ pub(crate) struct Terminal {
     #[serde(default)]
     pub exit_code: Option<i32>,
     #[serde(default)]
+    pub status: Option<TerminalStatus>,
+    #[serde(default)]
     pub labels: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum TerminalStatus {
+    Object {
+        #[serde(default)]
+        state: String,
+    },
+    Word(String),
+}
+
+impl TerminalStatus {
+    pub(crate) fn state(&self) -> &str {
+        match self {
+            TerminalStatus::Object { state } => state.as_str(),
+            TerminalStatus::Word(state) => state.as_str(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1379,6 +1401,86 @@ impl Session {
             },
         }
     }
+
+    /// Submit a plain natural-language prompt through `terminal.send` without
+    /// `--if idle` (so `done` works) and with a non-terminal caller so core
+    /// does not wrap the message in `<hc from=...>`.
+    pub(crate) fn prompt(&self, text: String, caller: String) -> anyhow::Result<PromptSendResult> {
+        let terminal = self.owned_terminal()?;
+        anyhow::ensure!(
+            terminal.state == "live" && terminal.pid.is_some(),
+            "hc terminal has no live program"
+        );
+        match terminal.status.as_ref().map(TerminalStatus::state) {
+            Some("blocked") => anyhow::bail!(
+                "hc terminal {} is blocked waiting on its user; nothing was sent",
+                self.address
+            ),
+            Some("working") => anyhow::bail!(
+                "hc terminal {} is working on a turn; wait before prompting",
+                self.address
+            ),
+            _ => {}
+        }
+        let reply = self.core.call_timeout(
+            "terminal.send",
+            json!({
+                "terminal": self.address,
+                "text": text,
+                "force": false,
+                "wait": false,
+                "timeout": 1,
+                "caller": caller,
+            }),
+            Duration::from_secs(75),
+        )?;
+        Ok(PromptSendResult {
+            pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
+            engine: "herdr-core".into(),
+            terminal: Some(self.address.clone()),
+            status: reply
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            turn: reply.get("turn").and_then(Value::as_u64),
+            started: reply.get("started").and_then(Value::as_bool),
+        })
+    }
+
+    pub(crate) fn prompt_wait(
+        &self,
+        caller: String,
+        timeout_ms: u64,
+    ) -> anyhow::Result<PromptWaitResult> {
+        let timeout = Duration::from_millis(timeout_ms.min(1000));
+        let reply = self.call_terminal(
+            "terminal.wait",
+            json!({
+                "caller": caller,
+                "timeout": timeout.as_secs_f64(),
+            }),
+            Duration::from_secs(3),
+        )?;
+        Ok(PromptWaitResult {
+            pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
+            engine: "herdr-core".into(),
+            terminal: Some(self.address.clone()),
+            ended: reply
+                .get("ended")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            reason: reply
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            status: reply
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            turn: reply.get("turn").and_then(Value::as_u64),
+        })
+    }
+
     pub(crate) fn address(&self) -> &str {
         &self.address
     }
@@ -2181,6 +2283,161 @@ pub(crate) mod tests {
             }
             fake.join().unwrap();
         }
+    }
+
+    #[test]
+    fn prompt_sends_untagged_text_from_done_without_if_guard_and_waits() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc("t7", "live");
+        original["labels"] = pane_labels(7, &owner_key(), None);
+        original["status"] = json!({"state":"done", "app":"qodercli"});
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(attach["method"], "terminal.attach");
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let get_send: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(get_send["method"], "terminal.get");
+            write_json_reply(&mut fake_write, get_send["id"].as_u64().unwrap(), attached);
+
+            let (channel, kind, payload) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (0, DATA));
+            let send: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(send["method"], "terminal.send");
+            assert_eq!(send["params"]["terminal"], "t7");
+            assert_eq!(send["params"]["text"], "check git branches");
+            assert_eq!(send["params"]["force"], false);
+            assert_eq!(send["params"]["wait"], false);
+            assert_eq!(send["params"]["caller"], "hitty-prompt-req1");
+            assert!(
+                send["params"].get("if").is_none(),
+                "prompt must accept done terminals without --if idle"
+            );
+            write_json_reply(
+                &mut fake_write,
+                send["id"].as_u64().unwrap(),
+                json!({"status":"working", "turn":4, "started":true}),
+            );
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let get_wait: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(get_wait["method"], "terminal.get");
+            write_json_reply(&mut fake_write, get_wait["id"].as_u64().unwrap(), original);
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let wait: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(wait["method"], "terminal.wait");
+            assert_eq!(wait["params"]["terminal"], "t7");
+            assert_eq!(wait["params"]["caller"], "hitty-prompt-req1");
+            write_json_reply(
+                &mut fake_write,
+                wait["id"].as_u64().unwrap(),
+                json!({"ended":true, "reason":"status", "status":"done", "turn":4}),
+            );
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&terminal_doc_with_owner(7)).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let sent = session
+            .prompt("check git branches".into(), "hitty-prompt-req1".into())
+            .unwrap();
+        assert_eq!(sent.pane, 7);
+        assert_eq!(sent.engine, "herdr-core");
+        assert_eq!(sent.terminal.as_deref(), Some("t7"));
+        assert_eq!(sent.status.as_deref(), Some("working"));
+        assert_eq!(sent.turn, Some(4));
+        assert_eq!(sent.started, Some(true));
+
+        let waited = session.prompt_wait("hitty-prompt-req1".into(), 500).unwrap();
+        assert_eq!(waited.pane, 7);
+        assert_eq!(waited.engine, "herdr-core");
+        assert!(waited.ended);
+        assert_eq!(waited.reason.as_deref(), Some("status"));
+        assert_eq!(waited.status.as_deref(), Some("done"));
+        assert_eq!(waited.turn, Some(4));
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn prompt_refuses_blocked_and_working_terminals_without_sending() {
+        for state in ["blocked", "working"] {
+            let (read, write, mut fake_read, mut fake_write) = transport();
+            let mut original = terminal_doc_with_owner(7);
+            original["status"] = json!({"state": state, "app": "qodercli"});
+            let attached = original.clone();
+            let fake = std::thread::spawn(move || {
+                read_json_line(&mut fake_read);
+                write_line_reply(
+                    &mut fake_write,
+                    0,
+                    hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+                );
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let attach: Value = serde_json::from_slice(&payload).unwrap();
+                write_json_reply(
+                    &mut fake_write,
+                    attach["id"].as_u64().unwrap(),
+                    json!({"channel":7, "terminal":attached}),
+                );
+                let (channel, kind, _) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (7, CREDIT));
+
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let get: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(get["method"], "terminal.get");
+                write_json_reply(&mut fake_write, get["id"].as_u64().unwrap(), attached);
+            });
+            let core = Core::from_transport(read, write, None).unwrap();
+            let (session, _reader) = Session::attach(
+                core,
+                &parse_terminal(&original).unwrap(),
+                WinSize {
+                    cols: 80,
+                    rows: 24,
+                    cell_w: 8,
+                    cell_h: 16,
+                },
+                0,
+            )
+            .unwrap();
+            let err = session
+                .prompt("do not send".into(), "hitty-prompt-req1".into())
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(state), "{err}");
+            fake.join().unwrap();
+        }
+    }
+
+    fn terminal_doc_with_owner(pane: u64) -> Value {
+        let mut doc = terminal_doc("t7", "live");
+        doc["labels"] = pane_labels(pane, &owner_key(), None);
+        doc
     }
 
     #[test]

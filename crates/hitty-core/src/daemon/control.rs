@@ -123,6 +123,7 @@ pub mod feature {
     pub const PANE_ACTIVITY: &str = "pane-activity";
     pub const AGENT_COLLABORATION: &str = "agent-collaboration-v1";
     pub const AGENT_SCREEN_BLOCK: &str = "agent-screen-block-v1";
+    pub const AGENT_PROMPT: &str = "agent-prompt-v1";
     pub const STDIO_BRIDGE: &str = "stdio-bridge";
 }
 
@@ -335,6 +336,18 @@ pub enum ControlRequest {
         request_id: String,
         session_id: String,
     },
+    AgentPrompt {
+        pane: u64,
+        text: String,
+        #[serde(default)]
+        caller: String,
+    },
+    AgentPromptWait {
+        pane: u64,
+        #[serde(default)]
+        caller: String,
+        timeout_ms: u64,
+    },
     Routes,
     Status,
 }
@@ -428,6 +441,8 @@ impl ControlRequest {
             AgentSend { .. } | AgentWait { .. } | AgentScreenBlocked { .. } => {
                 Duration::from_secs(10)
             }
+            AgentPrompt { .. } => Duration::from_secs(90),
+            AgentPromptWait { .. } => Duration::from_secs(10),
             RecordPaneActivity { .. } | AgentStates | Routes | Status => Duration::from_secs(5),
         }
     }
@@ -1551,6 +1566,16 @@ mod tests {
                 workspace: None,
             },
             ControlRequest::AgentStates,
+            ControlRequest::AgentPrompt {
+                pane: 52,
+                text: "check status".into(),
+                caller: "hitty-prompt-1".into(),
+            },
+            ControlRequest::AgentPromptWait {
+                pane: 52,
+                caller: "hitty-prompt-1".into(),
+                timeout_ms: 1000,
+            },
             ControlRequest::Routes,
             ControlRequest::Status,
         ]
@@ -2290,6 +2315,22 @@ mod tests {
                 s(5),
             ),
             (R::AgentStates, s(5)),
+            (
+                R::AgentPrompt {
+                    pane: 52,
+                    text: "check status".into(),
+                    caller: "hitty-prompt-1".into(),
+                },
+                s(90),
+            ),
+            (
+                R::AgentPromptWait {
+                    pane: 52,
+                    caller: "hitty-prompt-1".into(),
+                    timeout_ms: 1000,
+                },
+                s(10),
+            ),
             (R::Routes, s(5)),
             (R::Status, s(5)),
         ];

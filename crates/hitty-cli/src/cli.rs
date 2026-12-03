@@ -121,6 +121,21 @@ pub enum Command {
     Ask(AskArgs),
 
     #[command(
+        about = "Send a plain prompt to the agent in another pane — \
+                 `hitty prompt right \"check git branches\" --wait`",
+        long_about = "Submits MESSAGE directly to the agent in another pane with no protocol \
+                      wrapper.\n\n\
+                      PANE is %42, a side of the calling pane (left, right, up, down), or an \
+                      agent's name (claude, codex, qoder, …). Refuses an agent that is mid-turn \
+                      or waiting on its user. On herdr-core panes, uses core's guarded \
+                      terminal.send (keeping draft protection and allowing done panes) with a \
+                      non-terminal caller so no <hc from=...> tag is injected.\n\n\
+                      Use --wait to wait for the started turn to settle, then read output with \
+                      `hitty capture PANE --plain`."
+    )]
+    Prompt(PromptArgs),
+
+    #[command(
         about = "Block until a pane's agent needs input, finishes its turn, or the pane \
                  exits — the orchestration primitive: `hitty wait %3 && hitty capture %3 --plain`"
     )]
@@ -392,6 +407,41 @@ pub struct AskArgs {
         value_name = "MS",
         default_value_t = 500,
         value_parser = clap::value_parser!(u64).range(50..=3_600_000),
+        help = "Poll every this many milliseconds"
+    )]
+    pub interval: u64,
+}
+
+#[derive(Debug, Args)]
+pub struct PromptArgs {
+    #[arg(
+        value_name = "PANE",
+        help = "%42, a side of this pane (left, right, up, down), or an agent's name \
+                (claude, codex, …)"
+    )]
+    pub target: String,
+
+    #[arg(value_name = "MESSAGE", help = "Prompt to submit; may span several lines")]
+    pub message: String,
+
+    #[arg(long, help = "Wait until the started turn settles")]
+    pub wait: bool,
+
+    #[arg(
+        long,
+        value_name = "SECS",
+        default_value_t = 180,
+        help = "Stop waiting after this many seconds, with exit code 124 (inspect with \
+                `hitty capture`, do not resend)"
+    )]
+    pub timeout: u64,
+
+    #[arg(
+        long,
+        value_name = "MS",
+        default_value_t = 250,
+        value_parser = clap::value_parser!(u64).range(50..=3_600_000),
+        hide = true,
         help = "Poll every this many milliseconds"
     )]
     pub interval: u64,

@@ -6,7 +6,7 @@ you need; the table of contents mirrors the top-level grammar.
 - [Global flags](#global-flags)
 - [Environment](#environment)
 - [Exit codes](#exit-codes)
-- [Top-level verbs](#top-level-verbs) — including `peers` and `ask`
+- [Top-level verbs](#top-level-verbs) — including `peers`, `prompt`, and `ask`
 - [`ws` — workspaces](#ws--workspaces)
 - [`tab` — tabs](#tab--tabs)
 - [`pane` — panes](#pane--panes)
@@ -208,9 +208,39 @@ The caller and each peer expose their actual `runtime`: `engine`, optional
 `terminal`, `owner`, `connection`, and `fallback_reason`. A native fallback
 keeps `engine: "native"`. `terminal` is an hc address, not a Hitty pane ID.
 Missing metadata from an older server does not establish a core backend.
-For same-core hc panes, use the bound `HITTY_HC_CLI` with the inherited core
-context for ordinary `send`, `wait` and `read`; read its `--skill` manual first.
+For same-core hc panes, ordinary neighbor prompts use `hitty prompt` and
+`hitty capture --plain`. Consult `HITTY_HC_CLI --skill` when using `hc`-specific
+background children (`hc run --bg`) or remote machine (`hc machine`) workflows.
 The user activates `/hitty` once; the skill resolves the target itself.
+
+### `hitty prompt PANE MESSAGE [--wait] [--timeout SECS]`
+
+Submits `MESSAGE` directly to the agent in another pane with no protocol wrapper
+(`<hc from=...>` or `[hitty ask ...]`) and is the default Pull-style delegation
+verb across `herdr-core` and native panes.
+
+- `PANE` is `%42`, a side of the calling pane (`left`, `right`, `up`, `down`),
+  or an agent's name (`claude`, `codex`, `qoder`, …). Self-targeting and
+  unrecognized plain shells are refused.
+- Refuses agents that are mid-turn (`working`) or waiting on their user
+  (`waiting` / `blocked`, exiting `3` without typing).
+- On `herdr-core` panes, calls `terminal.send` with `force: false`, no
+  `if: "idle"` restriction (so `done` agents continue naturally), and a
+  non-terminal `caller` so core preserves `draft_wait` and queue ordering without
+  injecting `<hc from=...>`.
+- Omit `--wait` for fire-and-forget instructions. Pass `--wait` (default
+  `--timeout 180` seconds) to wait for the started turn to settle, then read
+  output with `hitty capture PANE --plain`.
+
+| Exit | Meaning |
+|---|---|
+| `0` | prompted (without `--wait`), or started turn settled (`--wait`) |
+| `3` | target agent is waiting/blocked on its user; inspect the pane |
+| `124` | turn still running at `--timeout`; inspect with `hitty capture` — do not resend |
+| `1` | refused, `not_started`, error, or exited pane |
+
+JSON includes `pane`, `agent`, `engine`, `terminal`, `sent`, `status`, `turn`,
+and (when `--wait` is given) `settled`, `started`, `timed_out`, `reason`.
 
 ### `hitty ask PANE MESSAGE [--no-wait] [--timeout SECS] [--interval MS]`
 
