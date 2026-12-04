@@ -462,11 +462,7 @@ fn handshake<R: Read>(
     {
         features.push(feature::AGENT_SCREEN_BLOCK.into());
     }
-    if services
-        .panes
-        .as_ref()
-        .is_some_and(|p| p.supports_prompt())
-    {
+    if services.panes.as_ref().is_some_and(|p| p.supports_prompt()) {
         features.push(feature::AGENT_PROMPT.into());
     }
     // The pane daemon's features ride along, same as `protocol_version` above:

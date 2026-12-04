@@ -285,7 +285,9 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
             return Ok(Outcome::Exit(
                 EXIT_NEEDS_USER,
                 Report {
-                    human: format!("pane %{pane} is blocked waiting on its user — nothing was sent"),
+                    human: format!(
+                        "pane %{pane} is blocked waiting on its user — nothing was sent"
+                    ),
                     json: json!({
                         "pane": pane,
                         "agent": agent_slug,
@@ -352,7 +354,9 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
 fn require_prompt(backend: &mut dyn Backend) -> Result<()> {
     let hello = backend.hello()?;
     if !hello.has_feature(feature::AGENT_PROMPT) {
-        bail!("this server does not support agent prompting; update the target server before prompting");
+        bail!(
+            "this server does not support agent prompting; update the target server before prompting"
+        );
     }
     Ok(())
 }
@@ -567,7 +571,8 @@ fn wait_prompt(
         }
         let turns = state.map_or(0, |s| s.turns);
         if (saw_working || turns > initial_turns)
-            && let Some(done_status) = standing.filter(|s| matches!(s, AgentStatus::Done | AgentStatus::Idle))
+            && let Some(done_status) =
+                standing.filter(|s| matches!(s, AgentStatus::Done | AgentStatus::Idle))
         {
             let settled_status = done_status.name();
             return Ok(Outcome::Report(Report {
@@ -1234,16 +1239,20 @@ mod tests {
             "turn": 3,
         });
         backend.replies.push_back(ReplyOk::AgentStates(vec![]));
-        backend.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&send_reply).unwrap(),
-            stderr: Vec::new(),
-        }));
-        backend.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&wait_reply).unwrap(),
-            stderr: Vec::new(),
-        }));
+        backend
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&send_reply).unwrap(),
+                stderr: Vec::new(),
+            }));
+        backend
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&wait_reply).unwrap(),
+                stderr: Vec::new(),
+            }));
         backend.replies.push_back(ReplyOk::AgentStates(vec![]));
 
         let (code, result) = json_of(
@@ -1282,7 +1291,9 @@ mod tests {
             (AgentStatus::Waiting, "waiting on its user"),
         ] {
             let mut backend = hc_qoder_backend();
-            backend.replies.push_back(ReplyOk::AgentStates(vec![claude(status, 1, None)]));
+            backend
+                .replies
+                .push_back(ReplyOk::AgentStates(vec![claude(status, 1, None)]));
             let outcome = run(&["prompt", "right", "hello"], &mut backend);
             match status {
                 AgentStatus::Waiting => {
@@ -1296,11 +1307,18 @@ mod tests {
                 }
                 _ => unreachable!(),
             }
-            assert!(!backend.control_calls.iter().any(|c| matches!(c, ControlRequest::AgentPrompt { .. })));
+            assert!(
+                !backend
+                    .control_calls
+                    .iter()
+                    .any(|c| matches!(c, ControlRequest::AgentPrompt { .. }))
+            );
         }
 
         let mut self_backend = hc_qoder_backend();
-        self_backend.replies.push_back(ReplyOk::AgentStates(vec![codex_caller()]));
+        self_backend
+            .replies
+            .push_back(ReplyOk::AgentStates(vec![codex_caller()]));
         let err = run(&["prompt", "%47", "hello"], &mut self_backend)
             .unwrap_err()
             .to_string();
@@ -1310,15 +1328,19 @@ mod tests {
         let mut not_started = hc_qoder_backend();
         not_started.capture_segments = shows("◇ Ready\n");
         not_started.replies.push_back(ReplyOk::AgentStates(vec![]));
-        not_started.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&json!({
-                "pane": 52, "engine": "herdr-core", "terminal": "t2",
-                "status": "done", "turn": 3, "started": false,
-            })).unwrap(),
-            stderr: Vec::new(),
-        }));
-        let (code, res) = json_of(run(&["prompt", "right", "hello", "--wait"], &mut not_started).unwrap());
+        not_started
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&json!({
+                    "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                    "status": "done", "turn": 3, "started": false,
+                }))
+                .unwrap(),
+                stderr: Vec::new(),
+            }));
+        let (code, res) =
+            json_of(run(&["prompt", "right", "hello", "--wait"], &mut not_started).unwrap());
         assert_eq!(code, 1);
         assert_eq!(res["reason"], "not_started");
         assert_eq!(res["settled"], false);
@@ -1327,24 +1349,31 @@ mod tests {
         let mut blocked = hc_qoder_backend();
         blocked.capture_segments = shows("◇ Ready\n");
         blocked.replies.push_back(ReplyOk::AgentStates(vec![]));
-        blocked.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&json!({
-                "pane": 52, "engine": "herdr-core", "terminal": "t2",
-                "status": "working", "turn": 4, "started": true,
-            })).unwrap(),
-            stderr: Vec::new(),
-        }));
-        blocked.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&json!({
-                "pane": 52, "engine": "herdr-core", "terminal": "t2",
-                "ended": true, "reason": "status", "status": "blocked", "turn": 4,
-            })).unwrap(),
-            stderr: Vec::new(),
-        }));
+        blocked
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&json!({
+                    "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                    "status": "working", "turn": 4, "started": true,
+                }))
+                .unwrap(),
+                stderr: Vec::new(),
+            }));
+        blocked
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&json!({
+                    "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                    "ended": true, "reason": "status", "status": "blocked", "turn": 4,
+                }))
+                .unwrap(),
+                stderr: Vec::new(),
+            }));
         blocked.replies.push_back(ReplyOk::AgentStates(vec![]));
-        let (code, res) = json_of(run(&["prompt", "right", "hello", "--wait"], &mut blocked).unwrap());
+        let (code, res) =
+            json_of(run(&["prompt", "right", "hello", "--wait"], &mut blocked).unwrap());
         assert_eq!(code, EXIT_NEEDS_USER);
         assert_eq!(res["status"], "blocked");
 
@@ -1352,25 +1381,35 @@ mod tests {
         let mut timeout = hc_qoder_backend();
         timeout.capture_segments = shows("◇ Ready\n");
         timeout.replies.push_back(ReplyOk::AgentStates(vec![]));
-        timeout.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&json!({
-                "pane": 52, "engine": "herdr-core", "terminal": "t2",
-                "status": "working", "turn": 5, "started": true,
-            })).unwrap(),
-            stderr: Vec::new(),
-        }));
-        timeout.replies.push_back(ReplyOk::Output(hitty_core::host::Output {
-            status: Some(0),
-            stdout: serde_json::to_vec(&json!({
-                "pane": 52, "engine": "herdr-core", "terminal": "t2",
-                "ended": false, "reason": "timeout", "status": "working", "turn": 5,
-            })).unwrap(),
-            stderr: Vec::new(),
-        }));
+        timeout
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&json!({
+                    "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                    "status": "working", "turn": 5, "started": true,
+                }))
+                .unwrap(),
+                stderr: Vec::new(),
+            }));
+        timeout
+            .replies
+            .push_back(ReplyOk::Output(hitty_core::host::Output {
+                status: Some(0),
+                stdout: serde_json::to_vec(&json!({
+                    "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                    "ended": false, "reason": "timeout", "status": "working", "turn": 5,
+                }))
+                .unwrap(),
+                stderr: Vec::new(),
+            }));
         timeout.replies.push_back(ReplyOk::AgentStates(vec![]));
         let (code, res) = json_of(
-            run(&["prompt", "right", "hello", "--wait", "--timeout", "0"], &mut timeout).unwrap(),
+            run(
+                &["prompt", "right", "hello", "--wait", "--timeout", "0"],
+                &mut timeout,
+            )
+            .unwrap(),
         );
         assert_eq!(code, 124);
         assert_eq!(res["timed_out"], true);

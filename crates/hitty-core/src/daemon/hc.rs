@@ -1465,10 +1465,7 @@ impl Session {
             pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
             engine: "herdr-core".into(),
             terminal: Some(self.address.clone()),
-            ended: reply
-                .get("ended")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
+            ended: reply.get("ended").and_then(Value::as_bool).unwrap_or(false),
             reason: reply
                 .get("reason")
                 .and_then(Value::as_str)
@@ -2373,7 +2370,9 @@ pub(crate) mod tests {
         assert_eq!(sent.turn, Some(4));
         assert_eq!(sent.started, Some(true));
 
-        let waited = session.prompt_wait("hitty-prompt-req1".into(), 500).unwrap();
+        let waited = session
+            .prompt_wait("hitty-prompt-req1".into(), 500)
+            .unwrap();
         assert_eq!(waited.pane, 7);
         assert_eq!(waited.engine, "herdr-core");
         assert!(waited.ended);

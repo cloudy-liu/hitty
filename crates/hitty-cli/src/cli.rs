@@ -421,7 +421,10 @@ pub struct PromptArgs {
     )]
     pub target: String,
 
-    #[arg(value_name = "MESSAGE", help = "Prompt to submit; may span several lines")]
+    #[arg(
+        value_name = "MESSAGE",
+        help = "Prompt to submit; may span several lines"
+    )]
     pub message: String,
 
     #[arg(long, help = "Wait until the started turn settles")]
