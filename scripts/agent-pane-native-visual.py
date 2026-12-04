@@ -41,6 +41,9 @@ EDGES = {  # pane index -> logical (x, y) on that pane's top edge
 }
 TWO_DIGIT_MINUTES = "session-activity-two-digit-minutes-light"
 SCENES = [  # (name, titles, dark, hover pane, zoom, settings page, layout)
+    ("runtime-settings-en", False, False, None, False, True, "grid"),
+    ("runtime-settings-zh", False, False, None, False, True, "grid"),
+    ("runtime-settings-ja", False, False, None, False, True, "grid"),
     ("default-dark", False, True, None, False, False, "grid"),
     ("hover-dark", False, True, 0, False, False, "grid"),
     ("titles-dark", True, True, None, False, False, "grid"),
@@ -177,7 +180,11 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                 "install_cli_on_path": False,
             }), encoding="utf-8")
         is_agents_quick_launch = name.startswith("agents-quick-launch-settings-")
-        scene_height = 820 if is_agents_quick_launch else (SETTINGS_HEIGHT if settings else None)
+        is_runtime = name.startswith("runtime-settings-")
+        if is_runtime:
+            proc_env = os.environ.copy()
+            proc_env.pop("HITTY_PANE_ENGINE", None)
+        scene_height = 820 if is_agents_quick_launch or is_runtime else (SETTINGS_HEIGHT if settings else None)
         options.write_text(json.dumps({"output": str(png), "titles": titles, "dark": dark,
                                        "tasks": tasks, "task_titles": task_titles,
                                        "sidebar_product_icons": name.startswith(("sidebar-product-icons", "sidebar-icon-choices")),
@@ -189,7 +196,8 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                                        "ui_font_size": ui_font_size,
                                        "zoom": zoom, "settings": settings, "layout": layout, "hold_seconds": 90,
                                        "pinned_dirs": pinned_dirs,
-                                       "settings_section": "agents" if is_agents_quick_launch else None,
+                                       "settings_section": "terminal" if is_runtime else ("agents" if is_agents_quick_launch else None),
+                                       "language": {"en": "en", "zh": "zh-CN", "ja": "ja-JP"}.get(name.rsplit("-", 1)[-1]) if is_runtime else None,
                                        "agent_launch_commands": {"codex": "codex --yolo"} if is_agents_quick_launch else {},
                                        "height": scene_height}), encoding="utf-8")
         with log.open("w", encoding="utf-8") as log_stream:
@@ -208,7 +216,7 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                                 f"(New-Object -ComObject WScript.Shell).AppActivate({process.pid})"],
                                check=False, capture_output=True)
                 time.sleep(0.8)
-                if settings and name != "agent-hooks-settings" and not is_agents_quick_launch:
+                if settings and name != "agent-hooks-settings" and not is_agents_quick_launch and not is_runtime:
                     x, y, notches = SETTINGS_SCROLL
                     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                                     str(WHEEL), "-ProcId", str(process.pid), "-X", str(int(x * scale)),
@@ -220,6 +228,8 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                 if hover is not None:
                     x, y = EDGES[hover]
                     command += ["-MoveTo", f"{int(x * scale)},{int(y * scale)}"]
+                elif is_runtime:
+                    command += ["-MoveTo", f"{int(1140 * scale)},{int(70 * scale)}"]
                 elif name.startswith("dir-header-plus-menu-"):
                     # Hover the first pinned group header (`hitty`) to reveal [Pin] [+] [...],
                     # then click the `+` button to open the bottom-start launch menu.
@@ -319,7 +329,7 @@ def capture(binary, output, phase, repository, scale, only=None):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
     (output / f"{phase}-metadata.json").write_text(json.dumps({
         "revision": revision, "platform": "Windows / GPUI / PrintWindow",
-        "viewport": [W, H], "display_scale": scale,
+        "viewport": [W, 820 if only and all(name.startswith("runtime-settings-") for name in only) else H], "display_scale": scale,
         "activity_reference_secs": None if only == [TWO_DIGIT_MINUTES] else activity_reference_secs,
         "source": "Production HittyApp render; deterministic daemon messages, no live agent.",
         "scenes": [s[0] for s in SCENES if not only or s[0] in only],

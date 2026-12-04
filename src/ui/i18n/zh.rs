@@ -2,6 +2,42 @@ use super::L10nKey;
 
 pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
     Some(match key {
+        L10nKey::SettingsRuntime => "终端引擎",
+        L10nKey::SettingsRuntimeCore => "herdr-core",
+        L10nKey::SettingsRuntimeDesc => {
+            "仅用于新建本地窗格。现有窗格继续使用原引擎运行；SSH 和 WSL 不受影响。"
+        }
+        L10nKey::SettingsRuntimeSearch => "herdr hc 运行时 后端 安装 启用 引擎 终端",
+        L10nKey::SettingsRuntimeBuiltin => "内置引擎",
+        L10nKey::SettingsRuntimeUseBuiltin => "使用内置引擎",
+        L10nKey::SettingsRuntimeOverride => {
+            "HITTY_PANE_ENGINE 当前强制使用{engine}。请在不带此环境变量的情况下启动 Hitty 及其守护进程，以应用保存的选择。"
+        }
+        L10nKey::SettingsRuntimeAvailable => {
+            "已安装 hc {version}。启用时将检查正在运行的共享 core。"
+        }
+        L10nKey::SettingsRuntimeMissing => "尚未安装。下载并验证 herdr-core 0.1.21 后即可启用。",
+        L10nKey::SettingsRuntimeIncompatible => {
+            "现有安装不兼容。请指定兼容的 hc 安装后重新检查。Hitty 不会替换或重启它。"
+        }
+        L10nKey::SettingsRuntimeInstall => "安装并启用",
+        L10nKey::SettingsRuntimeEnable => "启用 herdr-core",
+        L10nKey::SettingsRuntimeCheck => "重新检查",
+        L10nKey::SettingsRuntimeChecking => "正在检查已安装的运行时…",
+        L10nKey::SettingsRuntimeDownload => "正在下载 herdr-core…",
+        L10nKey::SettingsRuntimeVerify => "正在验证下载文件…",
+        L10nKey::SettingsRuntimeInstallProgress => "正在安装已验证的运行时…",
+        L10nKey::SettingsRuntimeConnect => "正在检查运行中的 core…",
+        L10nKey::SettingsRuntimeDownloadError => "下载失败。请检查网络连接或代理后重试。",
+        L10nKey::SettingsRuntimeVerifyError => "下载文件未通过验证。请重试以重新下载。",
+        L10nKey::SettingsRuntimeInstallError => {
+            "设置未能完成。请检查目录权限与剩余磁盘空间后重试。"
+        }
+        L10nKey::SettingsRuntimeLiveError => {
+            "正在运行的 core 不可用或不兼容。请在 hc 安装中处理后重试。Hitty 不会重启它。"
+        }
+        L10nKey::SettingsRuntimeUnsupported => "此平台暂无经过验证的 herdr-core 发行版。",
+        L10nKey::SettingsRuntimeCancelled => "已取消设置，所选引擎未变更。",
         L10nKey::SearchTabs => "搜索标签页…",
         L10nKey::SearchFiles => "搜索文件…",
         L10nKey::SearchThemes => "搜索主题…",

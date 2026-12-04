@@ -3528,22 +3528,38 @@ impl HittyApp {
         &mut self,
         slot_id: gpui::EntityId,
         pending: &Entity<crate::ui::pending_pane::PendingPane>,
-        parts: Result<crate::terminal::view::ShellParts, String>,
+        parts: anyhow::Result<crate::terminal::view::ShellParts>,
         font_size: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let parts = match parts {
-            Ok(parts) => parts,
-            Err(reason) => {
-                pending.update(cx, |p, cx| p.fail(reason, cx));
-                return;
-            }
-        };
         let still_there = self
             .tabs
             .iter()
             .any(|tab| tab.pane.leaves().iter().any(|l| l.entity_id() == slot_id));
+        let parts = match parts {
+            Ok(parts) => parts,
+            Err(reason) => {
+                if let Some(pane_id) = reason
+                    .downcast_ref::<crate::daemon::protocol::SpawnFailure>()
+                    .and_then(|failure| failure.retained_pane)
+                {
+                    if !still_there {
+                        let route = crate::terminal::PaneRoute::for_workspace(
+                            pending.read(cx).spawn.workspace.as_ref(),
+                        );
+                        kill_pane_off_thread(route, pane_id, cx);
+                        return;
+                    }
+                    pending.update(cx, |p, _| p.spawn.restore_pane = Some(pane_id));
+                }
+                pending.update(cx, |p, cx| p.fail(format!("{reason:#}"), cx));
+                if still_there {
+                    self.save_session(cx);
+                }
+                return;
+            }
+        };
         if !still_there {
             log::info!(
                 "pane {} arrived after its slot closed; killing it",
@@ -4190,7 +4206,6 @@ impl HittyApp {
                 .leaves()
                 .into_iter()
                 .find(|l| l.contains_focused(window, cx))
-                .and_then(|l| l.terminal().cloned())
         });
         let outcome = match self.tabs.get_mut(self.active) {
             Some(tab) => tab.pane.close_focused(window, cx),
@@ -4214,8 +4229,7 @@ impl HittyApp {
             }
             CloseOutcome::Collapsed => {
                 if let Some(leaf) = &focused {
-                    leaf.update(cx, |view, cx| view.release_native_git(cx));
-                    kill_pane_off_thread(leaf.read(cx).pane_route(), leaf.read(cx).pane_id, cx);
+                    kill_pane_slot(leaf, cx);
                 }
                 self.focus_active(window, cx);
                 self.save_session(cx);
@@ -4866,11 +4880,8 @@ impl HittyApp {
         if self.closed.len() > MAX_CLOSED_TABS {
             self.closed.remove(0);
         }
-        for leaf in self.tabs[index].pane.terminals() {
-            // A mirrored view or a pending UI action may still hold this
-            // entity. Closing its owner ends the borrowed Git route now.
-            leaf.update(cx, |view, cx| view.release_native_git(cx));
-            kill_pane_off_thread(leaf.read(cx).pane_route(), leaf.read(cx).pane_id, cx);
+        for leaf in self.tabs[index].pane.leaves() {
+            kill_pane_slot(&leaf, cx);
         }
         self.retain_sidebar_dir_before_close(index, cx);
         self.tabs.remove(index);
@@ -6029,6 +6040,7 @@ impl HittyApp {
             agent_hooks_states: crate::ui::settings::AgentHooksView::Loading,
             agent_hooks_seq: 0,
             agent_hooks_note: None,
+            hc_runtime: crate::ui::runtime_settings::RuntimeSettings::default(),
             agent_launch_inputs,
             _subs: subs,
         });
@@ -6042,6 +6054,7 @@ impl HittyApp {
         }
         self.rebuild_theme_editor(window, cx);
         self.ensure_agent_hooks_loaded(cx);
+        self.refresh_hc_runtime(cx);
         cx.notify();
     }
 
@@ -9072,6 +9085,55 @@ fn start_pane_spawn(
     let slot_id = pending.entity_id();
     let font_size = spawn.font_size;
     cx.spawn_in(window, async move |this, cx| {
+        let route = crate::terminal::PaneRoute::for_workspace(spawn.workspace.as_ref());
+        let previous = spawn.restore_pane;
+        let shell = spawn.shell.clone();
+        let reservation = cx.background_executor().spawn(async move {
+            crate::terminal::RemoteTerminal::reserve_spawn_on(&route, previous, shell)
+        }).await;
+        let reserved_pane = match reservation {
+            Ok(pane) => pane,
+            Err(error) => {
+                let _ = this.update_in(cx, |app, window, cx| {
+                    app.land_pane(slot_id, &pending, Err(error), font_size, window, cx);
+                });
+                return;
+            }
+        };
+        if let Some(pane_id) = reserved_pane {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            let mut recorded = false;
+            loop {
+                let saved = this.update_in(cx, |app, _window, cx| {
+                    if !app.tabs.iter().any(|tab| tab.pane.leaves().iter().any(|leaf| leaf.entity_id() == slot_id)) {
+                        kill_pane_off_thread(crate::terminal::PaneRoute::Local, pane_id, cx);
+                        return None;
+                    }
+                    if !recorded {
+                        pending.update(cx, |p, _| p.spawn.restore_pane = Some(pane_id));
+                        app.save_session(cx);
+                        recorded = true;
+                    }
+                    Some(crate::ui::tree_sync::pane_is_saved(cx, app.workspace, pane_id))
+                }).ok().flatten();
+                match saved {
+                    Some(true) => break,
+                    Some(false) if std::time::Instant::now() < deadline => {
+                        cx.background_executor().timer(std::time::Duration::from_millis(25)).await;
+                    }
+                    Some(false) => {
+                        let _ = this.update_in(cx, |app, window, cx| {
+                            app.land_pane(slot_id, &pending, Err(crate::daemon::protocol::SpawnFailure {
+                                retained_pane: Some(pane_id),
+                                message: format!("could not save reserved pane %{pane_id}; no terminal was created; retry after the daemon reconnects"),
+                            }.into()), font_size, window, cx);
+                        });
+                        return;
+                    }
+                    None => return,
+                }
+            }
+        }
         // History import and ranking do not need the shell. Start them on
         // another worker so neither disk I/O nor sorting blocks the UI, and
         // keep all history features ready when the pane is handed over.
@@ -9085,10 +9147,10 @@ fn start_pane_spawn(
                     spawn.workspace.clone(),
                     spawn.working_directory.clone(),
                     spawn.restore_pane,
+                    reserved_pane,
                     spawn.shell.clone(),
                     spawn.owner,
                 )
-                .map_err(|e| format!("{e:#}"))
             })
             .await;
         let parts = match parts {
@@ -9145,6 +9207,23 @@ fn kill_pane_off_thread(route: crate::terminal::PaneRoute, pane_id: u64, cx: &mu
     cx.background_executor()
         .spawn(async move { crate::terminal::RemoteTerminal::kill_pane_on(&route, pane_id) })
         .detach();
+}
+
+fn kill_pane_slot(slot: &PaneSlot, cx: &mut App) {
+    match slot {
+        PaneSlot::Ready(view) => {
+            // A mirrored view may retain the entity after its owner closes.
+            view.update(cx, |view, cx| view.release_native_git(cx));
+            kill_pane_off_thread(view.read(cx).pane_route(), view.read(cx).pane_id, cx);
+        }
+        PaneSlot::Connecting(pending) => {
+            let spawn = &pending.read(cx).spawn;
+            if let Some(pane_id) = spawn.restore_pane {
+                let route = crate::terminal::PaneRoute::for_workspace(spawn.workspace.as_ref());
+                kill_pane_off_thread(route, pane_id, cx);
+            }
+        }
+    }
 }
 
 /// Routes the file links clicked in a pane to whatever the app opens files
@@ -11641,6 +11720,20 @@ mod pending_spawn_gpui_tests {
     use crate::ui::pending_pane::{PendingPane, PendingSpawn, PendingState};
     use gpui::TestAppContext;
 
+    fn accept_blocking_stream(
+        listener: &crate::daemon::transport::Listener,
+    ) -> std::io::Result<crate::daemon::transport::Stream> {
+        let (mut stream, _) = listener.accept()?;
+        let _ = stream.set_nonblocking(false);
+        if let Err(err) = stream.set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            return Err(err);
+        }
+        crate::daemon::transport::authenticate(&mut stream)?;
+        Ok(stream)
+    }
+
     fn pending(cx: &mut Context<HittyApp>) -> Entity<PendingPane> {
         cx.new(|cx| {
             PendingPane::new(
@@ -11661,6 +11754,96 @@ mod pending_spawn_gpui_tests {
                 cx,
             )
         })
+    }
+
+    #[gpui::test]
+    fn reserved_pane_is_saved_and_closeable_before_creation(cx: &mut TestAppContext) {
+        use crate::daemon::{
+            protocol::{ClientMsg, DaemonMsg, DaemonVersion},
+            transport,
+        };
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "HITTY_TEST_SPAWN_RESERVATION_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let name = concat!(
+                module_path!(),
+                "::reserved_pane_is_saved_and_closeable_before_creation"
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let (app, mut vcx) = test_window::harness(cx);
+        let listener = transport::bind().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let daemon = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match accept_blocking_stream(&listener) {
+                    Ok(mut stream) => match ClientMsg::read(&mut stream).unwrap() {
+                        ClientMsg::Version => DaemonMsg::Version(DaemonVersion::current())
+                            .encode(&mut stream)
+                            .unwrap(),
+                        ClientMsg::ReserveSpawn { .. } => {
+                            DaemonMsg::SpawnReservation { pane_id: Some(42) }
+                                .encode(&mut stream)
+                                .unwrap()
+                        }
+                        ClientMsg::Kill { pane_id } => return pane_id,
+                        other => panic!("creation must wait for a saved layout: {other:?}"),
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            panic!("reserved close was not delivered");
+        });
+        let pending = app.update_in(&mut vcx, |app, window, cx| {
+            let pending = pending(cx);
+            app.tabs
+                .push(Tab::new(Pane::leaf(PaneSlot::Connecting(pending.clone()))));
+            start_pane_spawn(pending.clone(), window, cx);
+            pending
+        });
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            vcx.run_until_parked();
+            let saved = app.update_in(&mut vcx, |app, _, cx| {
+                let SessionPane::Leaf { pane_id, .. } = pane_to_session(&app.tabs[0].pane, cx)
+                else {
+                    panic!()
+                };
+                pane_id
+            });
+            if saved == Some(42) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "pending pane never retained its reservation"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.update_in(&mut vcx, |app, window, cx| {
+            assert_eq!(pending.read(cx).spawn.restore_pane, Some(42));
+            app.close_tab_inner(0, true, window, cx);
+        });
+        vcx.background_executor.run_until_parked();
+        assert_eq!(daemon.join().unwrap(), 42);
+        transport::remove_stale_endpoint();
     }
 
     #[gpui::test]
@@ -11693,6 +11876,260 @@ mod pending_spawn_gpui_tests {
     }
 
     #[gpui::test]
+    fn failed_unreserved_sibling_does_not_block_reserved_split_save(cx: &mut TestAppContext) {
+        let (app, mut vcx) = test_window::harness(cx);
+        app.update_in(&mut vcx, |app, _window, cx| {
+            let reserved = pending(cx);
+            reserved.update(cx, |p, _| p.spawn.restore_pane = Some(8));
+            let unreserved = pending(cx);
+            let mut pane = Pane::leaf(PaneSlot::Connecting(reserved.clone()));
+            assert!(pane.split_leaf(
+                reserved.entity_id(),
+                Axis::Horizontal,
+                false,
+                PaneSlot::Connecting(unreserved.clone()),
+            ));
+            app.tabs.push(Tab::new(pane));
+            let tab_id = app.tabs[0].tree_id.get();
+
+            let (desired, _, held) = crate::ui::tree_sync::desired_tabs(app, cx);
+            assert!(desired.is_empty());
+            assert_eq!(held, vec![tab_id]);
+
+            unreserved.update(cx, |p, _| {
+                p.state = PendingState::Failed("spawn failed".into())
+            });
+            let (desired, _, held) = crate::ui::tree_sync::desired_tabs(app, cx);
+            assert!(held.is_empty());
+            assert_eq!(desired.len(), 1);
+            assert!(matches!(
+                desired[0].root,
+                crate::ui::tree_sync::DesiredNode::Leaf { pane: 8, .. }
+            ));
+        });
+    }
+
+    #[gpui::test]
+    fn lost_reserved_spawn_reply_retains_identity_and_retries_through_reserve_spawn(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::core::session::{WindowView, WindowViews, WorkspaceStore};
+        use crate::daemon::{
+            protocol::{ClientMsg, DaemonMsg, DaemonVersion, WinSize},
+            transport,
+        };
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "HITTY_TEST_LOST_RESERVED_RETRY_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let name = concat!(
+                module_path!(),
+                "::lost_reserved_spawn_reply_retains_identity_and_retries_through_reserve_spawn"
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let (app, mut vcx) = test_window::harness(cx);
+        let listener = transport::bind().unwrap();
+        listener.set_nonblocking(true).unwrap();
+
+        let control_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let control_addr = control_listener.local_addr().unwrap();
+        let machine_path = hitty_core::core::config::config_dir_path()
+            .unwrap()
+            .join(hitty_core::core::machine::MACHINE_FILE);
+        let machine = hitty_core::core::machine::MachineStore::open(machine_path);
+        let _control_server = std::thread::spawn(move || {
+            let (server, _) = control_listener.accept().unwrap();
+            let _ = hitty_core::host::server::serve_with(
+                server,
+                hitty_core::host::local::LocalHost::new(),
+                hitty_core::host::server::Services::with_machine(machine),
+            );
+        });
+        let control_stream = std::net::TcpStream::connect(control_addr).unwrap();
+        let control = Arc::new(
+            hitty_core::daemon::control::ControlClient::over_tcp(
+                control_stream,
+                &hitty_core::daemon::control::ControlHello::gui("test-gui", "test-host"),
+                Box::new(|_| {}),
+            )
+            .unwrap(),
+        );
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_daemon = Arc::clone(&stop);
+        let daemon = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut observed = Vec::new();
+            let mut held_attach = None;
+            while Instant::now() < deadline && !stop_daemon.load(Ordering::Relaxed) {
+                match accept_blocking_stream(&listener) {
+                    Ok(mut stream) => match ClientMsg::read(&mut stream).unwrap() {
+                        ClientMsg::Version => DaemonMsg::Version(DaemonVersion::current())
+                            .encode(&mut stream)
+                            .unwrap(),
+                        ClientMsg::ReserveSpawn { previous: None, .. } => {
+                            observed.push("reserve:none");
+                            DaemonMsg::SpawnReservation { pane_id: Some(42) }
+                                .encode(&mut stream)
+                                .unwrap();
+                        }
+                        ClientMsg::SpawnReserved {
+                            pane_id: Some(42), ..
+                        } => {
+                            observed.push("spawn-reserved:42");
+                            // Drop the connection before replying so the client sees a lost reply.
+                        }
+                        ClientMsg::ReserveSpawn {
+                            previous: Some(42), ..
+                        } => {
+                            observed.push("reserve:42");
+                            DaemonMsg::SpawnReservation { pane_id: None }
+                                .encode(&mut stream)
+                                .unwrap();
+                        }
+                        ClientMsg::Attach { pane_id: 42, .. } => {
+                            observed.push("attach:42");
+                            DaemonMsg::Size(WinSize {
+                                cols: 80,
+                                rows: 24,
+                                cell_w: 8,
+                                cell_h: 17,
+                            })
+                            .encode(&mut stream)
+                            .unwrap();
+                            DaemonMsg::Snapshot(b"recovered".to_vec())
+                                .encode(&mut stream)
+                                .unwrap();
+                            held_attach = Some(stream);
+                        }
+                        other => panic!("unexpected lost-reply daemon message: {other:?}"),
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("accept lost-reply daemon stream: {error}"),
+                }
+            }
+            drop(held_attach);
+            observed
+        });
+
+        let pending = app.update_in(&mut vcx, |app, window, cx| {
+            let weak = cx.weak_entity();
+            crate::ui::windows::WindowRegistry::init(cx);
+            crate::ui::windows::WindowRegistry::register(
+                cx,
+                app.workspace,
+                window.window_handle(),
+                weak,
+            );
+            WorkspaceStore::install_for_test(
+                cx,
+                WindowViews {
+                    views: vec![WindowView {
+                        id: app.workspace,
+                        ..WindowView::default()
+                    }],
+                    active: Some(app.workspace),
+                },
+            );
+            crate::ui::local_link::LocalLink::install_for_test(cx, Arc::clone(&control));
+            let slot = new_terminal(
+                None,
+                Some(app.workspace),
+                15.0,
+                None,
+                None,
+                None,
+                window,
+                cx,
+            )
+            .unwrap();
+            let PaneSlot::Connecting(pending) = slot.clone() else {
+                panic!("expected connecting pane slot");
+            };
+            app.tabs.push(Tab::new(Pane::leaf(slot)));
+            pending
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            vcx.run_until_parked();
+            vcx.executor().advance_clock(Duration::from_millis(30));
+            let failed_with_retained = vcx.update(|_, cx| {
+                let pending = pending.read(cx);
+                matches!(pending.state, PendingState::Failed(_))
+                    && pending.spawn.restore_pane == Some(42)
+            });
+            if failed_with_retained {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "lost reserved spawn reply did not retain identity on failure"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        app.update_in(&mut vcx, |_, _, cx| {
+            pending.update(cx, |p, cx| {
+                p.retrying(cx);
+                cx.emit(crate::ui::pending_pane::RetryRequested);
+            });
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            vcx.run_until_parked();
+            vcx.executor().advance_clock(Duration::from_millis(30));
+            let landed_id = app.update_in(&mut vcx, |app, _, cx| {
+                app.tabs[0]
+                    .pane
+                    .first_leaf()
+                    .and_then(|leaf| leaf.terminal().map(|view| view.read(cx).pane_id))
+            });
+            if landed_id == Some(42) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "retrying a lost reserved spawn never attached pane 42"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(
+            daemon.join().unwrap(),
+            vec![
+                "reserve:none",
+                "spawn-reserved:42",
+                "reserve:42",
+                "attach:42"
+            ]
+        );
+        transport::remove_stale_endpoint();
+    }
+
+    #[gpui::test]
     fn pending_spawn_failure_preserves_slot_and_queued_command_for_retry(cx: &mut TestAppContext) {
         let (app, mut vcx) = test_window::harness(cx);
         app.update_in(&mut vcx, |app, window, cx| {
@@ -11704,7 +12141,7 @@ mod pending_spawn_gpui_tests {
             app.land_pane(
                 id,
                 &pending,
-                Err("cold spawn failed".into()),
+                Err(anyhow::anyhow!("cold spawn failed")),
                 15.0,
                 window,
                 cx,
@@ -11721,6 +12158,132 @@ mod pending_spawn_gpui_tests {
                 Some("agent fork")
             );
         });
+    }
+
+    #[gpui::test]
+    fn failed_hc_attach_keeps_the_original_pane_for_retry_and_session_save(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, mut vcx) = test_window::harness(cx);
+        app.update_in(&mut vcx, |app, window, cx| {
+            let pending = pending(cx);
+            let id = pending.entity_id();
+            app.tabs
+                .push(Tab::new(Pane::leaf(PaneSlot::Connecting(pending.clone()))));
+            app.land_pane(
+                id,
+                &pending,
+                Err(crate::daemon::protocol::SpawnFailure {
+                    retained_pane: Some(42),
+                    message: "existing terminal retained for recovery".into(),
+                }
+                .into()),
+                15.0,
+                window,
+                cx,
+            );
+            pending.update(cx, |p, cx| p.retrying(cx));
+            assert_eq!(pending.read(cx).spawn.restore_pane, Some(42));
+            let SessionPane::Leaf { pane_id, .. } = pane_to_session(&app.tabs[0].pane, cx) else {
+                panic!("the failed pane must remain in its original slot");
+            };
+            assert_eq!(pane_id, Some(42));
+        });
+    }
+
+    #[gpui::test]
+    fn closing_failed_or_inflight_panes_kills_the_retained_terminal(cx: &mut TestAppContext) {
+        use crate::daemon::{protocol::ClientMsg, transport};
+        use std::time::{Duration, Instant};
+
+        // The real local pane endpoint is process-wide. Use an isolated
+        // profile and observe public Kill messages from the actual UI actions.
+        const CHILD: &str = "HITTY_TEST_RETAINED_PANE_CLOSE_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let name = concat!(
+                module_path!(),
+                "::closing_failed_or_inflight_panes_kills_the_retained_terminal"
+            );
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .expect("run isolated pending-pane close check");
+            assert!(
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let (app, mut vcx) = test_window::harness(cx);
+        let listener = transport::bind().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let daemon = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let mut killed = Vec::new();
+            while Instant::now() < deadline && killed.len() < 3 {
+                match accept_blocking_stream(&listener) {
+                    Ok(mut stream) => {
+                        if let Ok(ClientMsg::Kill { pane_id }) = ClientMsg::read(&mut stream) {
+                            killed.push(pane_id);
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("accept pending-pane close: {error}"),
+                }
+            }
+            killed.sort_unstable();
+            killed
+        });
+        app.update_in(&mut vcx, |app, window, cx| {
+            let failed = pending(cx);
+            failed.update(cx, |p, _| p.spawn.restore_pane = Some(101));
+            app.tabs
+                .push(Tab::new(Pane::leaf(PaneSlot::Connecting(failed))));
+            app.close_tab_inner(0, true, window, cx);
+
+            let survivor = pending(cx);
+            let failed = pending(cx);
+            failed.update(cx, |p, _| p.spawn.restore_pane = Some(102));
+            let mut split = Pane::leaf(PaneSlot::Connecting(survivor.clone()));
+            assert!(split.split_leaf(
+                survivor.entity_id(),
+                Axis::Horizontal,
+                false,
+                PaneSlot::Connecting(failed.clone()),
+            ));
+            app.tabs.push(Tab::new(split));
+            let focus = failed.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+            app.close_pane_inner(true, window, cx);
+            assert_eq!(app.tabs[0].pane.leaves().len(), 1);
+            app.close_tab_inner(0, true, window, cx);
+
+            let inflight = pending(cx);
+            app.tabs
+                .push(Tab::new(Pane::leaf(PaneSlot::Connecting(inflight.clone()))));
+            app.close_tab_inner(0, true, window, cx);
+            app.land_pane(
+                inflight.entity_id(),
+                &inflight,
+                Err(crate::daemon::protocol::SpawnFailure {
+                    retained_pane: Some(103),
+                    message: "existing terminal retained for recovery".into(),
+                }
+                .into()),
+                15.0,
+                window,
+                cx,
+            );
+        });
+        vcx.background_executor.run_until_parked();
+        assert_eq!(daemon.join().unwrap(), vec![101, 102, 103]);
+        transport::remove_stale_endpoint();
     }
 
     #[gpui::test]

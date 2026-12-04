@@ -15,7 +15,7 @@
 //! existing hooks and screen-based agent detection.
 //! Reference revision and adaptation scope: docs/provenance/herdr-pane-engine.md.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::io::{self, BufRead as _, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -27,6 +27,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::daemon::collaboration::{PromptSendResult, PromptWaitResult};
 use crate::daemon::protocol::WinSize;
 use portable_pty::{Child, ChildKiller, ExitStatus, MasterPty, PtySize};
 use serde::Deserialize;
@@ -49,6 +50,8 @@ const REQUIRED_METHODS: &[&str] = &[
     "terminal.list",
     "terminal.kill",
     "terminal.rm",
+    "terminal.send",
+    "terminal.wait",
     "events.subscribe",
 ];
 
@@ -59,6 +62,7 @@ pub(crate) const CLOSE: u8 = 2;
 const RESIZE: u8 = 3;
 const FOCUS: u8 = 4;
 const FACTS: u8 = 5;
+const AUTOMATIC_INPUT: u8 = 6;
 
 /// Sanity cap on a single frame; real DATA frames stream in chunks far below
 /// this. A larger length means the stream is out of sync.
@@ -72,11 +76,6 @@ const ATTACH_CREDIT: u32 = 1 << 20;
 /// arrive before the `terminal.attach` reply is routed home.
 const EARLY_FRAME_CAP: usize = 256;
 const EARLY_BYTES_CAP: usize = 4 << 20;
-
-/// How long a pane keeps trying to come back after the connection dropped —
-/// `hc update` restarts the core while its terminals keep running, and the
-/// pane should outlive that.
-const REATTACH_WINDOW: Duration = Duration::from_secs(60);
 
 /// Label naming the hitty pane a terminal belongs to, and the label naming the
 /// profile that owns it. Together they are how a pane adopts the terminal it
@@ -105,7 +104,28 @@ pub(crate) struct Terminal {
     #[serde(default)]
     pub exit_code: Option<i32>,
     #[serde(default)]
+    pub status: Option<TerminalStatus>,
+    #[serde(default)]
     pub labels: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum TerminalStatus {
+    Object {
+        #[serde(default)]
+        state: String,
+    },
+    Word(String),
+}
+
+impl TerminalStatus {
+    pub(crate) fn state(&self) -> &str {
+        match self {
+            TerminalStatus::Object { state } => state.as_str(),
+            TerminalStatus::Word(state) => state.as_str(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -144,6 +164,23 @@ struct Conn {
     writer: Box<dyn Write + Send>,
 }
 
+#[derive(Debug)]
+struct RpcError {
+    message: String,
+    kind: Option<String>,
+}
+
+impl fmt::Display for RpcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.message)?;
+        if let Some(kind) = &self.kind {
+            write!(f, " ({kind})")?;
+        }
+        Ok(())
+    }
+}
+impl std::error::Error for RpcError {}
+
 /// One framed connection to the core, multiplexing every pane's terminal.
 ///
 /// A lost connection is not fatal: `ensure_connected` dials a fresh
@@ -151,10 +188,13 @@ struct Conn {
 /// address (`terminal.attach` again), which is exactly the sequence the core
 /// expects after a restart.
 pub(crate) struct Core {
+    binary: Mutex<Option<PathBuf>>,
     conn: Mutex<Option<Conn>>,
     reconnect: Mutex<()>,
-    pending: Mutex<HashMap<u64, Sender<Result<Value, String>>>>,
+    pending: Mutex<HashMap<u64, Sender<Result<Value, RpcError>>>>,
     channels: Mutex<HashMap<u32, Sink>>,
+    automatic_input: AtomicBool,
+    automatic_channels: Mutex<HashSet<u32>>,
     early: Mutex<HashMap<u32, VecDeque<(u8, Vec<u8>)>>>,
     /// Leftover bytes per events channel: DATA frame boundaries may fall
     /// anywhere inside an event line.
@@ -163,6 +203,7 @@ pub(crate) struct Core {
     alive: AtomicBool,
     epoch: AtomicU64,
     watching: AtomicBool,
+    version: Mutex<String>,
     mirror: Mutex<Mirror>,
     changed: Condvar,
     #[cfg(test)]
@@ -235,8 +276,15 @@ pub(crate) fn pane_labels(pane: u64, owner: &str, workspace: Option<&str>) -> Va
 impl Core {
     /// Spawn `hc connect` and finish the `hello` handshake.
     pub(crate) fn connect() -> anyhow::Result<Arc<Core>> {
-        let (read, write, child) = spawn_connect_child()?;
-        Self::from_transport(read, write, child)
+        let binary = locate()?;
+        let (read, write, child) = spawn_connect_binary(&binary)?;
+        let core = Self::from_transport(read, write, child)?;
+        *core.binary.lock().unwrap() = Some(binary);
+        Ok(core)
+    }
+
+    pub(crate) fn cli_path(&self) -> Option<PathBuf> {
+        self.binary.lock().unwrap().clone()
     }
 
     /// The handshake and reader thread around an established transport. Tests
@@ -247,16 +295,20 @@ impl Core {
         child: Option<StdChild>,
     ) -> anyhow::Result<Arc<Core>> {
         let core = Arc::new(Core {
+            binary: Mutex::new(None),
             conn: Mutex::new(None),
             reconnect: Mutex::new(()),
             pending: Mutex::new(HashMap::new()),
             channels: Mutex::new(HashMap::new()),
+            automatic_input: AtomicBool::new(false),
+            automatic_channels: Mutex::new(HashSet::new()),
             early: Mutex::new(HashMap::new()),
             event_lines: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             alive: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             watching: AtomicBool::new(false),
+            version: Mutex::new(String::new()),
             mirror: Mutex::new(Mirror::default()),
             changed: Condvar::new(),
             #[cfg(test)]
@@ -319,6 +371,16 @@ impl Core {
         if let Err(problem) = check_hello(&reply) {
             return fail(child, anyhow::anyhow!("incompatible herdr-core: {problem}"));
         }
+        self.automatic_input.store(
+            reply["result"]["features"]
+                .as_array()
+                .is_some_and(|features| features.iter().any(|f| f == "automatic_input")),
+            Ordering::SeqCst,
+        );
+        *self.version.lock().unwrap() = reply.get("result").unwrap_or(&reply)["version"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         *self.conn.lock().unwrap() = Some(Conn {
             child,
             writer: Box::new(writer),
@@ -350,7 +412,15 @@ impl Core {
                 Option<StdChild>,
             )>,
         > = None;
-        let (read, write, child) = transport.unwrap_or_else(spawn_connect_child)?;
+        let (read, write, child) = match transport {
+            Some(transport) => transport?,
+            None => {
+                let binary = locate()?;
+                let transport = spawn_connect_binary(&binary)?;
+                *self.binary.lock().unwrap() = Some(binary);
+                transport
+            }
+        };
         self.establish(read, write, child)?;
         if self.watching.load(Ordering::SeqCst) {
             self.start_watch()?;
@@ -394,6 +464,43 @@ impl Core {
         }
     }
 
+    fn call_cancellable(
+        &self,
+        method: &str,
+        params: Value,
+        cancelled: &AtomicBool,
+    ) -> anyhow::Result<Value> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel();
+        self.pending.lock().unwrap().insert(id, tx);
+        if let Err(error) =
+            self.write_json(&json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}))
+        {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(error);
+        }
+        let mut cancel_sent = false;
+        loop {
+            if cancelled.load(Ordering::SeqCst) && !cancel_sent {
+                if let Err(error) = self.write_json(
+                    &json!({"jsonrpc":"2.0", "method":"$/cancelRequest", "params":{"id":id}}),
+                ) {
+                    self.pending.lock().unwrap().remove(&id);
+                    return Err(error);
+                }
+                cancel_sent = true;
+            }
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(Ok(value)) => return Ok(value),
+                Ok(Err(error)) => return Err(error.into()),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    anyhow::bail!("{method}: lost the core; delivery uncertain")
+                }
+            }
+        }
+    }
+
     /// Start a terminal. `params` are `terminal.run`'s, built by the caller.
     pub(crate) fn run(&self, params: Value) -> anyhow::Result<Terminal> {
         let result = self.call_timeout("terminal.run", params, Duration::from_secs(30))?;
@@ -416,12 +523,6 @@ impl Core {
         pane: u64,
         owner: &str,
     ) -> anyhow::Result<Option<Terminal>> {
-        if self.watching.load(Ordering::SeqCst) {
-            return Ok(self.owned_terminals().into_iter().find(|terminal| {
-                terminal.labels.get(LABEL_PANE) == Some(&format!("%{pane}"))
-                    && terminal.labels.get(LABEL_OWNER).map(String::as_str) == Some(owner)
-            }));
-        }
         let result = self.call(
             "terminal.list",
             json!({"labels": {LABEL_PANE: format!("%{pane}"), LABEL_OWNER: owner}}),
@@ -431,6 +532,7 @@ impl Core {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        let mut found = None;
         for terminal in terminals {
             if let Ok(terminal) = parse_terminal(&terminal) {
                 // Guard against a core that ignored the label filter: only the
@@ -439,11 +541,15 @@ impl Core {
                 if terminal.labels.get(LABEL_PANE).map(String::as_str) == Some(pane_label.as_str())
                     && terminal.labels.get(LABEL_OWNER).map(String::as_str) == Some(owner)
                 {
-                    return Ok(Some(terminal));
+                    anyhow::ensure!(
+                        found.is_none(),
+                        "multiple hc terminals claim pane %{pane}; refusing ambiguous recovery"
+                    );
+                    found = Some(terminal);
                 }
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
     pub(crate) fn kill(&self, address: &str) -> anyhow::Result<()> {
@@ -498,6 +604,13 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("terminal.attach replied without a channel"))?
             as u32;
         let terminal = parse_terminal(result.get("terminal").unwrap_or(&result))?;
+        if self.automatic_input.load(Ordering::SeqCst)
+            && result["automatic_input"].as_bool() == Some(true)
+        {
+            self.automatic_channels.lock().unwrap().insert(channel);
+        } else {
+            self.automatic_channels.lock().unwrap().remove(&channel);
+        }
         let rx = self.register_stream(channel);
         self.write_frame(channel, CREDIT, &ATTACH_CREDIT.to_le_bytes())?;
         Ok((channel, terminal, rx))
@@ -767,11 +880,10 @@ impl Core {
                     .get("data")
                     .and_then(|data| data.get("kind"))
                     .and_then(Value::as_str);
-                let message = match kind {
-                    Some(kind) => format!("{message} ({kind})"),
-                    None => message.to_string(),
-                };
-                let _ = sender.send(Err(message));
+                let _ = sender.send(Err(RpcError {
+                    message: message.into(),
+                    kind: kind.map(str::to_owned),
+                }));
             } else {
                 let result = value.get("result").cloned().unwrap_or(Value::Null);
                 let _ = sender.send(Ok(result));
@@ -884,7 +996,10 @@ impl Core {
         drop(connection);
         let pending: Vec<_> = self.pending.lock().unwrap().drain().collect();
         for (_, sender) in pending {
-            let _ = sender.send(Err("lost the core".to_string()));
+            let _ = sender.send(Err(RpcError {
+                message: "lost the core; delivery uncertain".into(),
+                kind: None,
+            }));
         }
         let sinks: Vec<Sink> = self
             .channels
@@ -899,6 +1014,7 @@ impl Core {
             }
         }
         self.early.lock().unwrap().clear();
+        self.automatic_channels.lock().unwrap().clear();
         self.event_lines.lock().unwrap().clear();
         self.changed.notify_all();
     }
@@ -948,13 +1064,14 @@ fn spawn_frame_reader(core: Arc<Core>, mut reader: BufReader<Box<dyn Read + Send
 
 // ---- transport -----------------------------------------------------------
 
-fn spawn_connect_child() -> anyhow::Result<(
+fn spawn_connect_binary(
+    binary: &std::path::Path,
+) -> anyhow::Result<(
     Box<dyn Read + Send>,
     Box<dyn Write + Send>,
     Option<StdChild>,
 )> {
-    let binary = locate()?;
-    let mut command = Command::new(&binary);
+    let mut command = Command::new(binary);
     command
         .arg("connect")
         .env_remove("HC_SESSION")
@@ -984,43 +1101,37 @@ fn spawn_connect_child() -> anyhow::Result<(
     Ok((Box::new(stdout), Box::new(stdin), Some(child)))
 }
 
+/// Validate the running shared core, closing only our probe transport. This
+/// never sends an update, restart, or terminal-management request.
+pub(crate) fn validate_live(binary: &std::path::Path) -> anyhow::Result<()> {
+    let (read, write, child) = spawn_connect_binary(binary)?;
+    let core = Core::from_transport(read, write, child)?;
+    let version = core.version.lock().unwrap().clone();
+    core.on_connection_lost(core.epoch.load(Ordering::SeqCst));
+    anyhow::ensure!(
+        !version_lt(&version, super::hc_runtime::INSTALL_VERSION),
+        "running hc {version} is older than {}; update it explicitly when its work can be interrupted",
+        super::hc_runtime::INSTALL_VERSION
+    );
+    Ok(())
+}
+
 /// Find the `hc` binary. `HITTY_HC_BIN` wins (tests, unusual installs); then
 /// PATH; then the standard install locations.
 pub(crate) fn locate() -> anyhow::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("HITTY_HC_BIN") {
-        let path = PathBuf::from(path);
-        validate_hc(&path)?;
-        return Ok(path);
-    }
-    let mut candidates: Vec<PathBuf> = vec![PathBuf::from("hc")];
-    #[cfg(windows)]
-    {
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            let dir = PathBuf::from(local).join("Programs").join("herdr-core");
-            candidates.push(dir.join("hc.exe"));
-            candidates.push(dir.join("herdr-core.exe"));
+    use super::hc_runtime::{Availability, RuntimeManager};
+    match RuntimeManager::for_current_profile()?.discover_for_version(MIN_VERSION) {
+        Availability::Compatible(runtime) => Ok(runtime.path),
+        Availability::Incompatible { path, reason } => {
+            anyhow::bail!("{}: {reason}", path.display())
+        }
+        Availability::Missing => {
+            anyhow::bail!("herdr-core (`hc`) not found; install and enable it in Terminal settings")
         }
     }
-    #[cfg(not(windows))]
-    {
-        if let Some(home) = std::env::var_os("HOME") {
-            candidates.push(PathBuf::from(&home).join(".local/bin/hc"));
-            candidates.push(PathBuf::from(&home).join(".cargo/bin/hc"));
-        }
-        candidates.push(PathBuf::from("/usr/local/bin/hc"));
-        candidates.push(PathBuf::from("/opt/homebrew/bin/hc"));
-    }
-    let mut tried = Vec::new();
-    for candidate in &candidates {
-        if validate_hc(candidate).is_ok() {
-            return Ok(candidate.clone());
-        }
-        tried.push(candidate.display().to_string());
-    }
-    anyhow::bail!("herdr-core (`hc`) not found (tried: {})", tried.join(", "))
 }
 
-fn validate_hc(path: &PathBuf) -> anyhow::Result<()> {
+pub(crate) fn validate_hc(path: &std::path::Path) -> anyhow::Result<String> {
     let mut command = Command::new(path);
     command
         .arg("--version")
@@ -1048,7 +1159,7 @@ fn validate_hc(path: &PathBuf) -> anyhow::Result<()> {
                 "{} is not herdr-core",
                 path.display()
             );
-            return Ok(());
+            return Ok(stdout.trim().trim_start_matches("hc ").to_string());
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
@@ -1124,7 +1235,7 @@ pub(crate) fn check_hello(reply: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn version_lt(have: &str, want: &str) -> bool {
+pub(crate) fn version_lt(have: &str, want: &str) -> bool {
     fn parts(text: &str) -> Option<(u64, u64, u64)> {
         let mut numbers = text.split(['.', '-', '+']).take(3);
         let major = numbers.next()?.parse().ok()?;
@@ -1171,7 +1282,7 @@ fn reason_is_loss(reason: Option<&str>) -> bool {
 }
 
 /// A core error that means the terminal is not coming back.
-fn gone(err: &anyhow::Error) -> bool {
+pub(crate) fn gone(err: &anyhow::Error) -> bool {
     let text = format!("{err:#}");
     text.contains("not_found") || text.contains("finished")
 }
@@ -1232,15 +1343,205 @@ impl ChildExit {
 pub(crate) struct Session {
     core: Arc<Core>,
     address: String,
+    identity: Option<(u64, String)>,
     bound: Mutex<Option<(u64, u32)>>,
     available: Condvar,
     size: Mutex<WinSize>,
+    last_display: Mutex<Value>,
     exit: Arc<ChildExit>,
     detached: AtomicBool,
     preserved: AtomicBool,
 }
 
 impl Session {
+    pub(crate) fn send_guarded(
+        &self,
+        text: String,
+        caller: String,
+        cancelled: &AtomicBool,
+    ) -> crate::daemon::collaboration::Delivery {
+        use crate::daemon::collaboration::Delivery;
+        match self.owned_terminal() {
+            Ok(terminal) if terminal.state == "live" && terminal.pid.is_some() => {}
+            Ok(_) => return Delivery::Rejected("hc terminal has no live program".into()),
+            Err(error) => return Delivery::Rejected(error.to_string()),
+        }
+        if cancelled.load(Ordering::SeqCst) {
+            return Delivery::Cancelled;
+        }
+        match self.core.call_cancellable(
+            "terminal.send",
+            json!({
+                "terminal": self.address, "text": text, "force": false, "if": "idle", "wait": false,
+                "timeout": 1, "caller": caller,
+            }),
+            cancelled,
+        ) {
+            // started=false only says no working transition was observed.
+            // The text was already typed and must never be sent again.
+            Ok(_) => Delivery::Delivered,
+            Err(error) => match error.downcast_ref::<RpcError>() {
+                Some(rpc)
+                    if rpc.kind.as_deref() == Some("status_mismatch")
+                        && rpc.message == format!("{} is done, not idle", self.address) =>
+                {
+                    Delivery::Rejected(format!(
+                        "{error}; automatic delivery from done is unsupported by this hc version; nothing was typed. Return the agent to its normal idle prompt before starting a new request"
+                    ))
+                }
+                Some(rpc) => match rpc.kind.as_deref() {
+                    Some("cancelled") => Delivery::Cancelled,
+                    Some(
+                        "blocked" | "status_mismatch" | "finished" | "not_found" | "invalid_params"
+                        | "config",
+                    ) => Delivery::Rejected(error.to_string()),
+                    _ => Delivery::Uncertain(error.to_string()),
+                },
+                None => Delivery::Uncertain(error.to_string()),
+            },
+        }
+    }
+
+    /// Submit a plain natural-language prompt through `terminal.send` without
+    /// `--if idle` (so `done` works) and with a non-terminal caller so core
+    /// does not wrap the message in `<hc from=...>`.
+    pub(crate) fn prompt(&self, text: String, caller: String) -> anyhow::Result<PromptSendResult> {
+        let terminal = self.owned_terminal()?;
+        anyhow::ensure!(
+            terminal.state == "live" && terminal.pid.is_some(),
+            "hc terminal has no live program"
+        );
+        match terminal.status.as_ref().map(TerminalStatus::state) {
+            Some("blocked") => anyhow::bail!(
+                "hc terminal {} is blocked waiting on its user; nothing was sent",
+                self.address
+            ),
+            Some("working") => anyhow::bail!(
+                "hc terminal {} is working on a turn; wait before prompting",
+                self.address
+            ),
+            _ => {}
+        }
+        let reply = self.core.call_timeout(
+            "terminal.send",
+            json!({
+                "terminal": self.address,
+                "text": text,
+                "force": false,
+                "wait": false,
+                "timeout": 1,
+                "caller": caller,
+            }),
+            Duration::from_secs(75),
+        )?;
+        Ok(PromptSendResult {
+            pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
+            engine: "herdr-core".into(),
+            terminal: Some(self.address.clone()),
+            status: reply
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            turn: reply.get("turn").and_then(Value::as_u64),
+            started: reply.get("started").and_then(Value::as_bool),
+        })
+    }
+
+    pub(crate) fn prompt_wait(
+        &self,
+        caller: String,
+        timeout_ms: u64,
+    ) -> anyhow::Result<PromptWaitResult> {
+        let timeout = Duration::from_millis(timeout_ms.min(1000));
+        let reply = self.call_terminal(
+            "terminal.wait",
+            json!({
+                "caller": caller,
+                "timeout": timeout.as_secs_f64(),
+            }),
+            Duration::from_secs(3),
+        )?;
+        Ok(PromptWaitResult {
+            pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
+            engine: "herdr-core".into(),
+            terminal: Some(self.address.clone()),
+            ended: reply.get("ended").and_then(Value::as_bool).unwrap_or(false),
+            reason: reply
+                .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            status: reply
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            turn: reply.get("turn").and_then(Value::as_u64),
+        })
+    }
+
+    pub(crate) fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// Calls on this exact terminal never retry a possibly accepted operation.
+    pub(crate) fn call_terminal(
+        &self,
+        method: &str,
+        mut params: Value,
+        timeout: Duration,
+    ) -> anyhow::Result<Value> {
+        self.owned_terminal()?;
+        params["terminal"] = self.address.clone().into();
+        self.core.call_timeout(method, params, timeout)
+    }
+
+    fn owned_terminal(&self) -> anyhow::Result<Terminal> {
+        anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
+        let (pane, owner) = self
+            .identity
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("hc terminal has no confirmed Hitty ownership"))?;
+        self.core.ensure_connected()?;
+        let terminal = self.core.get(&self.address)?;
+        anyhow::ensure!(
+            terminal.address == self.address && super::hc_lifecycle::owns(&terminal, *pane, owner),
+            "hc terminal ownership changed"
+        );
+        Ok(terminal)
+    }
+
+    /// Resolve the live process again before publishing to its real output.
+    /// A cached shell PID cannot authorize writing after terminal replacement.
+    pub(crate) fn publication_pid(&self) -> anyhow::Result<u32> {
+        let terminal = self.owned_terminal()?;
+        anyhow::ensure!(terminal.state == "live", "hc terminal is not live");
+        terminal
+            .pid
+            .ok_or_else(|| anyhow::anyhow!("hc terminal has no live program"))
+    }
+
+    pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
+        let connected = self.bound.lock().unwrap().is_some_and(|(epoch, _)| {
+            epoch == self.core.epoch.load(Ordering::SeqCst)
+                && self.core.alive.load(Ordering::SeqCst)
+        });
+        crate::daemon::protocol::PaneRuntime {
+            engine: "herdr-core".into(),
+            terminal: Some(self.address.clone()),
+            owner: Some(owner_key()),
+            connection: Some(
+                if self.detached.load(Ordering::SeqCst) {
+                    "detached"
+                } else if connected {
+                    "connected"
+                } else {
+                    "reconnecting"
+                }
+                .into(),
+            ),
+            fallback_reason: None,
+        }
+    }
+
     pub(crate) fn attach(
         core: Arc<Core>,
         terminal: &Terminal,
@@ -1259,9 +1560,17 @@ impl Session {
         let session = Arc::new(Self {
             core,
             address: terminal.address.clone(),
+            identity: terminal
+                .labels
+                .get(LABEL_PANE)
+                .and_then(|label| label.strip_prefix('%'))
+                .and_then(|pane| pane.parse::<u64>().ok())
+                .filter(|pane| super::hc_lifecycle::owns(terminal, *pane, &owner_key()))
+                .map(|pane| (pane, owner_key())),
             bound: Mutex::new(Some((epoch, channel))),
             available: Condvar::new(),
             size: Mutex::new(size),
+            last_display: Mutex::new(display(size)),
             exit: Arc::new(ChildExit::new()),
             detached: AtomicBool::new(false),
             preserved: AtomicBool::new(false),
@@ -1276,6 +1585,10 @@ impl Session {
             },
         ))
     }
+    pub(crate) fn automatic_input(&self, bytes: &[u8]) -> anyhow::Result<()> {
+        self.send(AUTOMATIC_INPUT, bytes)
+    }
+
     fn send(&self, kind: u8, bytes: &[u8]) -> anyhow::Result<()> {
         let bound = self.bound.lock().unwrap();
         let (bound, _) = self
@@ -1287,7 +1600,37 @@ impl Session {
         anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
         let (epoch, channel) =
             (*bound).ok_or_else(|| anyhow::anyhow!("hc pane is reconnecting"))?;
+        let kind = if kind == AUTOMATIC_INPUT
+            && !self
+                .core
+                .automatic_channels
+                .lock()
+                .unwrap()
+                .contains(&channel)
+        {
+            DATA
+        } else {
+            kind
+        };
         self.core.write_bound(epoch, channel, kind, bytes)
+    }
+
+    pub(crate) fn refresh_display(&self) {
+        let next = display(*self.size.lock().unwrap());
+        let mut previous = self.last_display.lock().unwrap();
+        if *previous == next {
+            return;
+        }
+        let Some((epoch, channel)) = *self.bound.lock().unwrap() else {
+            return;
+        };
+        if self
+            .core
+            .write_bound(epoch, channel, FACTS, next.to_string().as_bytes())
+            .is_ok()
+        {
+            *previous = next;
+        }
     }
     pub(crate) fn preserve(&self) {
         self.preserved.store(true, Ordering::SeqCst);
@@ -1307,11 +1650,32 @@ impl Session {
         if self.detached.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let result = self
-            .core
-            .ensure_connected()
-            .and_then(|_| self.core.kill(&self.address))
-            .and_then(|_| self.core.remove(&self.address));
+        let result = if let Some((pane, owner)) = &self.identity {
+            if let Err(e) = super::spawn_reservations::close(*pane) {
+                log::warn!("could not remember close of reserved pane {pane}: {e:#}");
+            }
+            super::hc_lifecycle::close(*pane).and_then(|_| {
+                self.core.ensure_connected()?;
+                super::hc_lifecycle::cleanup(
+                    &self.core,
+                    &super::hc_lifecycle::Identity {
+                        pane: *pane,
+                        owner: owner.clone(),
+                        terminal: Some(self.address.clone()),
+                        closed: true,
+                        cleaned: false,
+                    },
+                )
+            })
+        } else {
+            Err(anyhow::anyhow!(
+                "hc terminal has no confirmed Hitty ownership"
+            ))
+        };
+        // A disconnected shell still owns its history and integration files.
+        if result.is_err() {
+            self.preserved.store(true, Ordering::SeqCst);
+        }
         self.detach();
         self.exit.set(1);
         result.map_err(|e| io::Error::other(e.to_string()))
@@ -1357,6 +1721,7 @@ impl MasterPty for HcMaster {
         };
         *self.0.size.lock().unwrap() = size;
         self.0.send(FACTS, display(size).to_string().as_bytes())?;
+        *self.0.last_display.lock().unwrap() = display(size);
         let mut bytes = size.cols.to_le_bytes().to_vec();
         bytes.extend(size.rows.to_le_bytes());
         self.0.send(RESIZE, &bytes)
@@ -1409,6 +1774,7 @@ impl HcReader {
             session: Arc::new(Session {
                 core,
                 address,
+                identity: None,
                 bound: Mutex::new(Some((epoch, channel))),
                 available: Condvar::new(),
                 size: Mutex::new(WinSize {
@@ -1417,6 +1783,7 @@ impl HcReader {
                     cell_w: 8,
                     cell_h: 16,
                 }),
+                last_display: Mutex::new(Value::Null),
                 exit,
                 detached: AtomicBool::new(false),
                 preserved: AtomicBool::new(false),
@@ -1431,8 +1798,7 @@ impl HcReader {
         if let Some((epoch, channel)) = session.bound.lock().unwrap().take() {
             session.core.detach(channel, epoch);
         }
-        let deadline = Instant::now() + REATTACH_WINDOW;
-        while !session.detached.load(Ordering::SeqCst) && Instant::now() < deadline {
+        while !session.detached.load(Ordering::SeqCst) {
             if session.core.ensure_connected().is_ok() {
                 let terminal = if session.core.watching.load(Ordering::SeqCst) {
                     session
@@ -1447,7 +1813,16 @@ impl HcReader {
                         session.exit.set(t.exit_code.unwrap_or(1) as u32);
                         return false;
                     }
-                    Ok(t) if t.state == "live" && t.pid.is_some() => {
+                    Ok(t) if t.state == "live" => {
+                        if session.identity.as_ref().is_some_and(|(pane, owner)| {
+                            !super::hc_lifecycle::owns(&t, *pane, owner)
+                        }) {
+                            log::warn!(
+                                "hc terminal {} changed ownership; refusing reattach",
+                                session.address
+                            );
+                            return false;
+                        }
                         let size = *session.size.lock().unwrap();
                         let epoch = session.core.epoch.load(Ordering::SeqCst);
                         match session.core.attach_display(
@@ -1553,8 +1928,13 @@ impl Write for HcWriter {
         if buf == b"\x1b[I" || buf == b"\x1b[O" {
             self.0.focus(buf == b"\x1b[I");
         } else if !buf.is_empty() {
+            let kind = if super::pane::only_terminal_replies(buf) {
+                AUTOMATIC_INPUT
+            } else {
+                DATA
+            };
             self.0
-                .send(DATA, buf)
+                .send(kind, buf)
                 .map_err(|e| io::Error::other(e.to_string()))?;
         }
         Ok(buf.len())
@@ -1705,6 +2085,358 @@ pub(crate) mod tests {
             "rows": 24,
             "labels": {"hitty.pane": "7", "hitty.owner": "abc"},
         })
+    }
+
+    #[test]
+    fn guarded_send_refuses_a_terminal_that_changed_ownership() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc("t7", "live");
+        original["labels"] = pane_labels(7, &owner_key(), None);
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(attach["method"], "terminal.attach");
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let request: Value = serde_json::from_slice(&payload).unwrap();
+            let mut changed = terminal_doc("t7", "live");
+            changed["labels"] = json!({"hitty.pane":"%7", "hitty.owner":"another-profile"});
+            write_json_reply(&mut fake_write, request["id"].as_u64().unwrap(), changed);
+            request["method"].clone()
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&original).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let delivered = session.send_guarded(
+            "never type into another profile".into(),
+            "ownership-request".into(),
+            &AtomicBool::new(false),
+        );
+        assert!(
+            matches!(delivered, crate::daemon::collaboration::Delivery::Rejected(ref reason) if reason.contains("ownership"))
+        );
+        assert_eq!(fake.join().unwrap(), "terminal.get");
+    }
+
+    #[test]
+    fn cancelling_a_queued_send_keeps_the_original_delivery_outcome() {
+        for delivered in [false, true] {
+            let (read, write, mut fake_read, mut fake_write) = transport();
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let signal = cancelled.clone();
+            let fake = std::thread::spawn(move || {
+                read_json_line(&mut fake_read);
+                write_line_reply(
+                    &mut fake_write,
+                    0,
+                    hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+                );
+                let (channel, kind, payload) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (0, DATA));
+                let send: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(send["method"], "terminal.send");
+                signal.store(true, Ordering::SeqCst);
+                let (channel, kind, payload) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (0, DATA));
+                let cancel: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(cancel["method"], "$/cancelRequest");
+                assert!(
+                    cancel.get("id").is_none(),
+                    "cancellation has no response of its own"
+                );
+                assert_eq!(cancel["params"]["id"], send["id"]);
+                let reply = if delivered {
+                    json!({"jsonrpc":"2.0", "id":send["id"], "result":{"status":"idle", "turn":7, "started":false}})
+                } else {
+                    json!({"jsonrpc":"2.0", "id":send["id"], "error":{"code":-32000, "message":"send cancelled before typing", "data":{"kind":"cancelled"}}})
+                };
+                write_frame_to(&mut fake_write, 0, DATA, reply.to_string().as_bytes());
+            });
+            let core = Core::from_transport(read, write, None).unwrap();
+            let outcome = core.call_cancellable(
+                "terminal.send",
+                json!({"terminal":"%7", "text":"task", "if":"idle", "caller":"stable-request"}),
+                &cancelled,
+            );
+            if delivered {
+                let outcome =
+                    outcome.expect("typing already started, so retain its delivered result");
+                assert_eq!(outcome["started"], false);
+                assert_eq!(outcome["turn"], 7);
+            } else {
+                let error = outcome.expect_err("the original send confirms it never typed");
+                assert_eq!(
+                    error.downcast_ref::<RpcError>().unwrap().kind.as_deref(),
+                    Some("cancelled")
+                );
+            }
+            fake.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn guarded_send_uses_final_core_status_after_a_done_snapshot() {
+        use crate::daemon::collaboration::Delivery;
+        for final_state in ["idle", "done", "working", "blocked"] {
+            let (read, write, mut fake_read, mut fake_write) = transport();
+            let mut original = terminal_doc("t7", "live");
+            original["labels"] = pane_labels(7, &owner_key(), None);
+            original["status"] = json!({"state":"done", "app":"codex"});
+            let attached = original.clone();
+            let fake = std::thread::spawn(move || {
+                read_json_line(&mut fake_read);
+                write_line_reply(
+                    &mut fake_write,
+                    0,
+                    hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+                );
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let attach: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(attach["method"], "terminal.attach");
+                write_json_reply(
+                    &mut fake_write,
+                    attach["id"].as_u64().unwrap(),
+                    json!({"channel":7, "terminal":attached}),
+                );
+                let (channel, kind, _) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (7, CREDIT));
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let get: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(get["method"], "terminal.get");
+                write_json_reply(&mut fake_write, get["id"].as_u64().unwrap(), attached);
+                // The human can start a turn or reach a permission prompt
+                // after get and while hc waits for their unfinished draft.
+                // No acknowledgement key, status rewrite or unguarded send
+                // may be inserted between this snapshot and delivery.
+                let (channel, kind, payload) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (0, DATA));
+                let send: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(send["method"], "terminal.send");
+                assert_eq!(send["params"]["if"], "idle");
+                assert_eq!(send["params"]["force"], false);
+                assert_eq!(send["params"]["caller"], "stable-request");
+                let reply = match final_state {
+                    "idle" => {
+                        json!({"jsonrpc":"2.0", "id":send["id"], "result":{"status":"idle", "turn":3, "started":false}})
+                    }
+                    "blocked" => {
+                        json!({"jsonrpc":"2.0", "id":send["id"], "error":{"code":-32000, "message":"t7 is blocked (permission)", "data":{"kind":"blocked"}}})
+                    }
+                    state => {
+                        json!({"jsonrpc":"2.0", "id":send["id"], "error":{"code":-32000, "message":format!("t7 is {state}, not idle"), "data":{"kind":"status_mismatch"}}})
+                    }
+                };
+                write_frame_to(&mut fake_write, 0, DATA, reply.to_string().as_bytes());
+            });
+            let core = Core::from_transport(read, write, None).unwrap();
+            let (session, _reader) = Session::attach(
+                core,
+                &parse_terminal(&original).unwrap(),
+                WinSize {
+                    cols: 80,
+                    rows: 24,
+                    cell_w: 8,
+                    cell_h: 16,
+                },
+                0,
+            )
+            .unwrap();
+            let result = session.send_guarded(
+                "exact task".into(),
+                "stable-request".into(),
+                &AtomicBool::new(false),
+            );
+            match final_state {
+                "idle" => assert!(matches!(result, Delivery::Delivered)),
+                "done" => assert!(matches!(result, Delivery::Rejected(reason) if
+                    reason.contains("automatic delivery from done is unsupported")
+                    && reason.contains("nothing was typed"))),
+                state => assert!(matches!(result, Delivery::Rejected(reason) if
+                    reason.contains(state)
+                    && !reason.contains("automatic delivery from done"))),
+            }
+            fake.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn prompt_sends_untagged_text_from_done_without_if_guard_and_waits() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc("t7", "live");
+        original["labels"] = pane_labels(7, &owner_key(), None);
+        original["status"] = json!({"state":"done", "app":"qodercli"});
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(attach["method"], "terminal.attach");
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let get_send: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(get_send["method"], "terminal.get");
+            write_json_reply(&mut fake_write, get_send["id"].as_u64().unwrap(), attached);
+
+            let (channel, kind, payload) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (0, DATA));
+            let send: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(send["method"], "terminal.send");
+            assert_eq!(send["params"]["terminal"], "t7");
+            assert_eq!(send["params"]["text"], "check git branches");
+            assert_eq!(send["params"]["force"], false);
+            assert_eq!(send["params"]["wait"], false);
+            assert_eq!(send["params"]["caller"], "hitty-prompt-req1");
+            assert!(
+                send["params"].get("if").is_none(),
+                "prompt must accept done terminals without --if idle"
+            );
+            write_json_reply(
+                &mut fake_write,
+                send["id"].as_u64().unwrap(),
+                json!({"status":"working", "turn":4, "started":true}),
+            );
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let get_wait: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(get_wait["method"], "terminal.get");
+            write_json_reply(&mut fake_write, get_wait["id"].as_u64().unwrap(), original);
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let wait: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(wait["method"], "terminal.wait");
+            assert_eq!(wait["params"]["terminal"], "t7");
+            assert_eq!(wait["params"]["caller"], "hitty-prompt-req1");
+            write_json_reply(
+                &mut fake_write,
+                wait["id"].as_u64().unwrap(),
+                json!({"ended":true, "reason":"status", "status":"done", "turn":4}),
+            );
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&terminal_doc_with_owner(7)).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let sent = session
+            .prompt("check git branches".into(), "hitty-prompt-req1".into())
+            .unwrap();
+        assert_eq!(sent.pane, 7);
+        assert_eq!(sent.engine, "herdr-core");
+        assert_eq!(sent.terminal.as_deref(), Some("t7"));
+        assert_eq!(sent.status.as_deref(), Some("working"));
+        assert_eq!(sent.turn, Some(4));
+        assert_eq!(sent.started, Some(true));
+
+        let waited = session
+            .prompt_wait("hitty-prompt-req1".into(), 500)
+            .unwrap();
+        assert_eq!(waited.pane, 7);
+        assert_eq!(waited.engine, "herdr-core");
+        assert!(waited.ended);
+        assert_eq!(waited.reason.as_deref(), Some("status"));
+        assert_eq!(waited.status.as_deref(), Some("done"));
+        assert_eq!(waited.turn, Some(4));
+        fake.join().unwrap();
+    }
+
+    #[test]
+    fn prompt_refuses_blocked_and_working_terminals_without_sending() {
+        for state in ["blocked", "working"] {
+            let (read, write, mut fake_read, mut fake_write) = transport();
+            let mut original = terminal_doc_with_owner(7);
+            original["status"] = json!({"state": state, "app": "qodercli"});
+            let attached = original.clone();
+            let fake = std::thread::spawn(move || {
+                read_json_line(&mut fake_read);
+                write_line_reply(
+                    &mut fake_write,
+                    0,
+                    hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+                );
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let attach: Value = serde_json::from_slice(&payload).unwrap();
+                write_json_reply(
+                    &mut fake_write,
+                    attach["id"].as_u64().unwrap(),
+                    json!({"channel":7, "terminal":attached}),
+                );
+                let (channel, kind, _) = read_frame(&mut fake_read);
+                assert_eq!((channel, kind), (7, CREDIT));
+
+                let (_, _, payload) = read_frame(&mut fake_read);
+                let get: Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(get["method"], "terminal.get");
+                write_json_reply(&mut fake_write, get["id"].as_u64().unwrap(), attached);
+            });
+            let core = Core::from_transport(read, write, None).unwrap();
+            let (session, _reader) = Session::attach(
+                core,
+                &parse_terminal(&original).unwrap(),
+                WinSize {
+                    cols: 80,
+                    rows: 24,
+                    cell_w: 8,
+                    cell_h: 16,
+                },
+                0,
+            )
+            .unwrap();
+            let err = session
+                .prompt("do not send".into(), "hitty-prompt-req1".into())
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(state), "{err}");
+            fake.join().unwrap();
+        }
+    }
+
+    fn terminal_doc_with_owner(pane: u64) -> Value {
+        let mut doc = terminal_doc("t7", "live");
+        doc["labels"] = pane_labels(pane, &owner_key(), None);
+        doc
     }
 
     #[test]
@@ -2135,8 +2867,12 @@ pub(crate) mod tests {
     /// the terminal it started itself.
     #[test]
     fn real_core_roundtrip_when_installed() {
-        if locate().is_err() {
-            eprintln!("herdr-core not installed; skipping the real-core roundtrip");
+        if std::env::var_os("HITTY_TEST_ISOLATED_HC_BIN")
+            .is_none_or(|binary| Some(binary) != std::env::var_os("HITTY_HC_BIN"))
+        {
+            eprintln!(
+                "real hc acceptance not run: set HITTY_TEST_ISOLATED_HC_BIN and HITTY_HC_BIN to the same session-isolating wrapper"
+            );
             return;
         }
         let core = Core::connect().expect("connect to the real core");
@@ -2144,13 +2880,13 @@ pub(crate) mod tests {
             vec![
                 "cmd.exe".into(),
                 "/C".into(),
-                "echo HITTYTEST %HC_TERMINAL_ID% & exit /b 3".into(),
+                "set /p hitty_test_ready= & echo HITTYTEST %HC_TERMINAL_ID% & exit /b 3".into(),
             ]
         } else {
             vec![
                 "/bin/sh".into(),
                 "-c".into(),
-                "echo HITTYTEST $HC_TERMINAL_ID; exit 3".into(),
+                "read hitty_test_ready; echo HITTYTEST $HC_TERMINAL_ID; exit 3".into(),
             ]
         };
         let terminal = core
@@ -2164,6 +2900,10 @@ pub(crate) mod tests {
         let (channel, _attached, rx) = core
             .attach(&terminal.address, 80, 24, 0, false)
             .expect("attach the test terminal");
+        // A short-lived shell may exit before terminal.run returns. Release
+        // this test program only after the real output stream is attached.
+        core.input(channel, b"\r")
+            .expect("release the test program");
 
         let mut output = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -2180,8 +2920,6 @@ pub(crate) mod tests {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        let _ = channel; // kept for readability: the stream ends by itself here
-
         // Record the exit code before removing the terminal.
         let mut code = None;
         for _ in 0..20 {

@@ -36,6 +36,9 @@ pub struct Cli {
     #[arg(short, long, global = true, help = "Quiet mode: no output on success")]
     pub quiet: bool,
 
+    #[arg(long, help = "Print the agent skill bundled with this version")]
+    pub skill: bool,
+
     #[arg(
         value_name = "PATH",
         help = "Launch or activate the GUI, opening a new tab at PATH if given"
@@ -86,12 +89,51 @@ pub enum Command {
 
     #[command(about = "Processes and listening ports inside a pane")]
     Procs {
-        #[arg(value_name = "%PANE")]
+        #[arg(value_name = "PANE")]
         target: Option<String>,
     },
 
     #[command(about = "Every agent on this machine: running, waiting for a reply, idle")]
     Agents,
+
+    #[command(
+        about = "The panes around this one and the agents on this machine: where each \
+                 is (left, right, …), what runs in it, what it is doing"
+    )]
+    Peers,
+
+    #[command(
+        about = "Ask the agent in another pane something and print its answer — \
+                 `hitty ask right \"review my diff\"`",
+        long_about = "Hands MESSAGE to the agent in another pane and prints what it answers.\n\n\
+                      PANE is %42, a side of the calling pane (left, right, up, down), or the \
+                      name of the agent running there (claude, codex, …) — the nearest one, \
+                      and an error naming the candidates when two are equally near.\n\n\
+                      Nothing is sent to an agent that is mid-turn or stopped at a prompt for \
+                      its own user. The message goes in as one paste, marked with who is \
+                      asking. Success requires the complete final text from hooks tied to this \
+                      request and conversation (Claude Code, Codex).\n\n\
+                      Exit codes: 0 answered · 3 the agent stopped to ask its user something \
+                      · 124 the request is still pending at --timeout · 1 the request ended \
+                      without a complete answer. Resume the returned request ID with \
+                      `hitty wait PANE --request ID --json`; this never resends the message."
+    )]
+    Ask(AskArgs),
+
+    #[command(
+        about = "Send a plain prompt to the agent in another pane — \
+                 `hitty prompt right \"check git branches\" --wait`",
+        long_about = "Submits MESSAGE directly to the agent in another pane with no protocol \
+                      wrapper.\n\n\
+                      PANE is %42, a side of the calling pane (left, right, up, down), or an \
+                      agent's name (claude, codex, qoder, …). Refuses an agent that is mid-turn \
+                      or waiting on its user. On herdr-core panes, uses core's guarded \
+                      terminal.send (keeping draft protection and allowing done panes) with a \
+                      non-terminal caller so no <hc from=...> tag is injected.\n\n\
+                      Use --wait to wait for the started turn to settle, then read output with \
+                      `hitty capture PANE --plain`."
+    )]
+    Prompt(PromptArgs),
 
     #[command(
         about = "Block until a pane's agent needs input, finishes its turn, or the pane \
@@ -268,9 +310,14 @@ impl WaitState {
 
 #[derive(Debug, Args)]
 pub struct WaitArgs {
+    /// Resume this collaboration request without sending its task again.
+    #[arg(long, value_name = "REQUEST_ID", conflicts_with_all = ["until", "changed"])]
+    pub request: Option<String>,
+
     #[arg(
-        value_name = "%PANE",
-        help = "Pane to watch; defaults to $HITTY_PANE inside a hitty shell"
+        value_name = "PANE",
+        help = "Pane to watch — %42, left/right/up/down, or an agent's name; defaults \
+                to $HITTY_PANE inside a hitty shell"
     )]
     pub target: Option<String>,
 
@@ -326,10 +373,89 @@ pub struct WaitArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct AskArgs {
+    #[arg(
+        value_name = "PANE",
+        help = "%42, a side of this pane (left, right, up, down), or an agent's name \
+                (claude, codex, …)"
+    )]
+    pub target: String,
+
+    #[arg(value_name = "MESSAGE", help = "What to ask; may span several lines")]
+    pub message: String,
+
+    #[arg(
+        long,
+        help = "Register the request and return its ID without waiting for delivery or the answer"
+    )]
+    pub no_wait: bool,
+
+    // Long enough for a real review, short enough that a caller's own tool
+    // timeout is not what ends the wait: 124 says the request is pending.
+    // Its delivery and answer can be checked with `hitty wait --request`.
+    #[arg(
+        long,
+        value_name = "SECS",
+        default_value_t = 600,
+        help = "Stop waiting after this many seconds, with exit code 124; resume the \
+                returned request ID with wait --request without resending"
+    )]
+    pub timeout: u64,
+
+    #[arg(
+        long,
+        value_name = "MS",
+        default_value_t = 500,
+        value_parser = clap::value_parser!(u64).range(50..=3_600_000),
+        help = "Poll every this many milliseconds"
+    )]
+    pub interval: u64,
+}
+
+#[derive(Debug, Args)]
+pub struct PromptArgs {
+    #[arg(
+        value_name = "PANE",
+        help = "%42, a side of this pane (left, right, up, down), or an agent's name \
+                (claude, codex, …)"
+    )]
+    pub target: String,
+
+    #[arg(
+        value_name = "MESSAGE",
+        help = "Prompt to submit; may span several lines"
+    )]
+    pub message: String,
+
+    #[arg(long, help = "Wait until the started turn settles")]
+    pub wait: bool,
+
+    #[arg(
+        long,
+        value_name = "SECS",
+        default_value_t = 180,
+        help = "Stop waiting after this many seconds, with exit code 124 (inspect with \
+                `hitty capture`, do not resend)"
+    )]
+    pub timeout: u64,
+
+    #[arg(
+        long,
+        value_name = "MS",
+        default_value_t = 250,
+        value_parser = clap::value_parser!(u64).range(50..=3_600_000),
+        hide = true,
+        help = "Poll every this many milliseconds"
+    )]
+    pub interval: u64,
+}
+
+#[derive(Debug, Args)]
 pub struct CaptureArgs {
     #[arg(
-        value_name = "%PANE",
-        help = "Pane to read; defaults to $HITTY_PANE inside a hitty shell"
+        value_name = "PANE",
+        help = "Pane to read — %42, left/right/up/down, or an agent's name; defaults \
+                to $HITTY_PANE inside a hitty shell"
     )]
     pub target: Option<String>,
 
@@ -589,6 +715,33 @@ mod tests {
         assert!(matches!(
             parse(&["hitty", "procs", "%3"]).command,
             Some(Command::Procs { target: Some(t) }) if t == "%3"
+        ));
+    }
+
+    #[test]
+    fn ask_takes_a_pane_in_words_and_a_message() {
+        let cli = parse(&["hitty", "ask", "right", "review my diff"]);
+        let Some(Command::Ask(args)) = cli.command else {
+            panic!("ask did not parse");
+        };
+        assert_eq!(args.target, "right");
+        assert_eq!(args.message, "review my diff");
+        assert!(!args.no_wait);
+        assert_eq!(args.timeout, 600);
+
+        let cli = parse(&["hitty", "ask", "%52", "go", "--no-wait", "--json"]);
+        assert!(cli.json);
+        let Some(Command::Ask(args)) = cli.command else {
+            panic!("ask did not parse");
+        };
+        assert!(args.no_wait);
+
+        // A message without a pane is not a message to "whoever is there".
+        let err = Cli::try_parse_from(["hitty", "ask", "review my diff"]).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::MissingRequiredArgument);
+        assert!(matches!(
+            parse(&["hitty", "peers"]).command,
+            Some(Command::Peers)
         ));
     }
 

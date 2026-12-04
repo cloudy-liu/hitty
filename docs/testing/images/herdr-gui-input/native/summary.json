@@ -1,0 +1,105 @@
+{
+  "engine": "native",
+  "build": {
+    "source": "d08ed46734d53e3f347eee0fbcad6100c59d4bdb",
+    "source_dirty": false,
+    "build": "cargo build --locked -j 4 --features markdown-visual-tests --bin hitty-app --bin hitty --bin hitty-server",
+    "files": [
+      {
+        "name": "hitty-app.exe",
+        "size": 174067712,
+        "sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+      },
+      {
+        "name": "hitty.exe",
+        "size": 15637504,
+        "sha256": "d8b02df299bb28677f7fb44b3d2b46156ff9bac1bf7b098a7cf5fcd898842a59"
+      },
+      {
+        "name": "hitty-server.exe",
+        "size": 29479424,
+        "sha256": "4b2203b99da3d8609d6a3866c84d99802e86caf46e34db88c5aaaf0c662cc5e5"
+      },
+      {
+        "name": "conpty.dll",
+        "size": 109920,
+        "sha256": "39fba2713e2495117b1591ae8c32a3b904bea7aa66069cf7815e2844c76d75d8"
+      },
+      {
+        "name": "OpenConsole.exe",
+        "size": 1066296,
+        "sha256": "b7fd936c2668b87b9ecf7b3366dc6568afc1c6f981874cba3e955a1c35cf8160"
+      }
+    ],
+    "app": "D:\\gh-prj\\hitty-gui-binaries-20261129-d08ed46\\hitty-app.exe",
+    "app_sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+  },
+  "source_hashes": {
+    "init.bat": "78ea11ada9c761b223667cdcd856be98e4cb835e2ff96223c94b22171c0d4d34",
+    "bin/cexec.cmd": "07698fd68f21754bfbe345b90b50fe341f322059119dbe39e70c2808b5cb217b",
+    "lib/lib_base.cmd": "c32536180528b831d0a6be520078d3350a3e118ab9d1bd94451d7fa448efb3ed",
+    "lib/lib_console.cmd": "1d9d52542ef2bcaf94871b7c7d4d7bd7df0254c182f2856672cc655bad620372",
+    "lib/lib_git.cmd": "4dca3bfdd14621d5a808eda9000b16e28122f28a2a951e4e70e11207922d37b3",
+    "lib/lib_path.cmd": "7e28cb30171c3fc718363fee286eaf45882e44fac366b7cd8d94e9108b711d1f",
+    "lib/lib_profile.cmd": "7ace24034a56e60abb8906b70a2c525615c7312af9d9534a812e86f3a1fd6db9",
+    "clink.lua": "6fcb7c85e9db0f7ac0836443b008cfb1ea928771cefca632873be11185487a0d"
+  },
+  "input_path": "production GPUI KeyDown and TerminalView::paste",
+  "ime": {
+    "status": "passed",
+    "method": "Windows SendInput physical scan codes",
+    "installed_layout": "0x8040804",
+    "original_layout": "0x8040804",
+    "keys": "zhongwen, Space (candidate confirmation), Enter (submit)",
+    "composition_samples": [
+      {
+        "physical_key": "z",
+        "marked_text": "z"
+      },
+      {
+        "physical_key": "h",
+        "marked_text": "zh"
+      },
+      {
+        "physical_key": "o",
+        "marked_text": "zho"
+      },
+      {
+        "physical_key": "n",
+        "marked_text": "zhon"
+      },
+      {
+        "physical_key": "g",
+        "marked_text": "zhong"
+      },
+      {
+        "physical_key": "w",
+        "marked_text": "zhong'w"
+      },
+      {
+        "physical_key": "e",
+        "marked_text": "zhong'we"
+      },
+      {
+        "physical_key": "n",
+        "marked_text": "zhong'wen"
+      }
+    ],
+    "output": "GUI_IME_中文_73196",
+    "fallback_reason": "normal native UI bridge unavailable (os error 2 / Transport closed)"
+  },
+  "checks": [
+    "current-wrapper alias",
+    "Tab menu selection",
+    "Up/Down draft restoration",
+    "Right accepts suggestion",
+    "Ctrl+R history search",
+    "Unicode paste",
+    "Shift+Enter retains multiline draft",
+    "Ctrl+C cancels draft",
+    "tabs, split, pane focus and tab navigation",
+    "native resize",
+    "theme change"
+  ],
+  "status": "passed"
+}

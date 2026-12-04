@@ -24,6 +24,12 @@ pub const FEATURE_RESIZE_ECHO: &str = "resize-echo";
 /// claim a restore that never happened.
 pub const FEATURE_RESTORE_SCROLLBACK: &str = "restore-scrollback";
 
+/// Spawn can opt in to structured failures carrying a retained terminal's ID.
+pub const FEATURE_SPAWN_FAILURE_IDENTITY: &str = "spawn-failure-identity";
+
+/// Reserve a durable pane identity before sending a local hc create request.
+pub const FEATURE_SPAWN_RESERVATION: &str = "spawn-reservation";
+
 /// Record an explicitly selected conversation before submitting its resume
 /// command on the pane's controlling connection.
 pub const FEATURE_AGENT_RESUME: &str = "agent-resume";
@@ -59,6 +65,8 @@ impl DaemonVersion {
             FEATURE_PANE_OWNER.to_string(),
             FEATURE_RESIZE_ECHO.to_string(),
             FEATURE_RESTORE_SCROLLBACK.to_string(),
+            FEATURE_SPAWN_FAILURE_IDENTITY.to_string(),
+            FEATURE_SPAWN_RESERVATION.to_string(),
             FEATURE_AGENT_RESUME.to_string(),
             FEATURE_PASSIVE_INPUT.to_string(),
             FEATURE_NATIVE_SSH_GIT.to_string(),
@@ -129,6 +137,31 @@ pub fn ssh_option_takes_value(flag: char) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneRuntime {
+    pub engine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+}
+
+impl Default for PaneRuntime {
+    fn default() -> Self {
+        Self {
+            engine: "native".into(),
+            terminal: None,
+            owner: None,
+            connection: None,
+            fallback_reason: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneInfo {
     pub pane_id: u64,
     #[serde(default)]
@@ -142,6 +175,9 @@ pub struct PaneInfo {
     pub alive: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Actual execution backend, independent of the selection for new panes.
+    #[serde(default)]
+    pub runtime: PaneRuntime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -766,6 +802,15 @@ pub struct AgentResume {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientMsg {
+    ReserveSpawn {
+        previous: Option<u64>,
+        shell: Option<ShellSpec>,
+    },
+    SpawnReserved {
+        /// None permits only a native or managed WSL spawn.
+        pane_id: Option<u64>,
+        request: SpawnRequest,
+    },
     Spawn {
         cwd: Option<PathBuf>,
         size: WinSize,
@@ -773,6 +818,7 @@ pub enum ClientMsg {
         owner: Option<String>,
         workspace: Option<String>,
         restore: Option<RestoreFrom>,
+        recoverable_errors: bool,
     },
     Attach {
         pane_id: u64,
@@ -868,11 +914,32 @@ pub enum ClientMsg {
     Version,
 }
 
+/// A failed spawn can still own a terminal. Retry attaches to this identity;
+/// closing it records the same close intention as a successfully opened pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpawnFailure {
+    pub retained_pane: Option<u64>,
+    pub message: String,
+}
+
+impl std::fmt::Display for SpawnFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for SpawnFailure {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DaemonMsg {
+    /// None keeps native creation on the existing path.
+    SpawnReservation {
+        pane_id: Option<u64>,
+    },
     Spawned {
         pane_id: u64,
     },
+    SpawnFailed(SpawnFailure),
     Size(WinSize),
     Snapshot(Vec<u8>),
     Output(Vec<u8>),
@@ -967,6 +1034,8 @@ mod kind {
     pub const AGENT_EVENT: u8 = 58;
     pub const SSH_GIT: u8 = 62;
     pub const PASSIVE_INPUT: u8 = 63;
+    pub const RESERVE_SPAWN: u8 = 66;
+    pub const SPAWN_RESERVED: u8 = 67;
 
     pub const SPAWNED: u8 = 1;
     pub const SNAPSHOT: u8 = 2;
@@ -1004,6 +1073,8 @@ mod kind {
     pub const DELETE_IMAGE: u8 = 61;
     pub const SSH_GIT_OUTPUT: u8 = 62;
     pub const MANAGED_SSH: u8 = 64;
+    pub const SPAWN_FAILED: u8 = 65;
+    pub const SPAWN_RESERVATION: u8 = 68;
 }
 
 pub fn write_frame<W: Write>(w: &mut W, kind: u8, payload: &[u8]) -> io::Result<()> {
@@ -1074,19 +1145,21 @@ fn from_json<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> io::Result<T> {
     serde_json::from_slice(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct OwnedSpawn {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpawnRequest {
     #[serde(default)]
-    cwd: Option<PathBuf>,
-    size: WinSize,
+    pub cwd: Option<PathBuf>,
+    pub size: WinSize,
     #[serde(default)]
-    shell: Option<ShellSpec>,
+    pub shell: Option<ShellSpec>,
     #[serde(default)]
-    owner: Option<String>,
+    pub owner: Option<String>,
     #[serde(default)]
-    workspace: Option<String>,
+    pub workspace: Option<String>,
     #[serde(default)]
-    restore: Option<RestoreFrom>,
+    pub restore: Option<RestoreFrom>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recoverable_errors: bool,
 }
 
 /// "This pane replaces one that died with the daemon."
@@ -1113,7 +1186,14 @@ pub struct RestoreFrom {
 impl ClientMsg {
     pub fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
         match self {
+            ClientMsg::ReserveSpawn { previous, shell } => {
+                write_frame(w, kind::RESERVE_SPAWN, &to_json(&(previous, shell))?)
+            }
+            ClientMsg::SpawnReserved { pane_id, request } => {
+                write_frame(w, kind::SPAWN_RESERVED, &to_json(&(pane_id, request))?)
+            }
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd,
                 size,
                 shell: None,
@@ -1122,6 +1202,7 @@ impl ClientMsg {
                 restore: None,
             } => write_frame(w, kind::SPAWN, &to_json(&(cwd, size))?),
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd,
                 size,
                 shell: shell @ Some(_),
@@ -1136,16 +1217,18 @@ impl ClientMsg {
                 owner,
                 workspace,
                 restore,
+                recoverable_errors,
             } => write_frame(
                 w,
                 kind::SPAWN_OWNED,
-                &to_json(&OwnedSpawn {
+                &to_json(&SpawnRequest {
                     cwd: cwd.clone(),
                     size: *size,
                     shell: shell.clone(),
                     owner: owner.clone(),
                     workspace: workspace.clone(),
                     restore: restore.clone(),
+                    recoverable_errors: *recoverable_errors,
                 })?,
             ),
             ClientMsg::Attach { pane_id, size } => {
@@ -1224,9 +1307,18 @@ impl ClientMsg {
 
     pub fn from_frame(k: u8, payload: Vec<u8>) -> io::Result<Self> {
         Ok(match k {
+            kind::RESERVE_SPAWN => {
+                let (previous, shell) = from_json(&payload)?;
+                ClientMsg::ReserveSpawn { previous, shell }
+            }
+            kind::SPAWN_RESERVED => {
+                let (pane_id, request) = from_json(&payload)?;
+                ClientMsg::SpawnReserved { pane_id, request }
+            }
             kind::SPAWN => {
                 let (cwd, size) = from_json(&payload)?;
                 ClientMsg::Spawn {
+                    recoverable_errors: false,
                     cwd,
                     size,
                     shell: None,
@@ -1238,6 +1330,7 @@ impl ClientMsg {
             kind::SPAWN_SHELL => {
                 let (cwd, size, shell) = from_json(&payload)?;
                 ClientMsg::Spawn {
+                    recoverable_errors: false,
                     cwd,
                     size,
                     shell,
@@ -1247,13 +1340,14 @@ impl ClientMsg {
                 }
             }
             kind::SPAWN_OWNED => {
-                let OwnedSpawn {
+                let SpawnRequest {
                     cwd,
                     size,
                     shell,
                     owner,
                     workspace,
                     restore,
+                    recoverable_errors,
                 } = from_json(&payload)?;
                 ClientMsg::Spawn {
                     cwd,
@@ -1262,6 +1356,7 @@ impl ClientMsg {
                     owner,
                     workspace,
                     restore,
+                    recoverable_errors,
                 }
             }
             kind::ATTACH => {
@@ -1370,7 +1465,13 @@ impl ClientMsg {
 impl DaemonMsg {
     pub fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
         match self {
+            DaemonMsg::SpawnReservation { pane_id } => {
+                write_frame(w, kind::SPAWN_RESERVATION, &to_json(pane_id)?)
+            }
             DaemonMsg::Spawned { pane_id } => write_frame(w, kind::SPAWNED, &to_json(pane_id)?),
+            DaemonMsg::SpawnFailed(failure) => {
+                write_frame(w, kind::SPAWN_FAILED, &to_json(failure)?)
+            }
             DaemonMsg::Size(size) => write_frame(w, kind::SIZE, &to_json(size)?),
             DaemonMsg::Snapshot(bytes) => write_frame(w, kind::SNAPSHOT, bytes),
             DaemonMsg::Output(bytes) => write_frame(w, kind::OUTPUT, bytes),
@@ -1432,9 +1533,13 @@ impl DaemonMsg {
 
     pub fn from_frame(k: u8, payload: Vec<u8>) -> io::Result<Self> {
         Ok(match k {
+            kind::SPAWN_RESERVATION => DaemonMsg::SpawnReservation {
+                pane_id: from_json(&payload)?,
+            },
             kind::SPAWNED => DaemonMsg::Spawned {
                 pane_id: from_json(&payload)?,
             },
+            kind::SPAWN_FAILED => DaemonMsg::SpawnFailed(from_json(&payload)?),
             kind::SIZE => DaemonMsg::Size(from_json(&payload)?),
             kind::SNAPSHOT => DaemonMsg::Snapshot(payload),
             kind::OUTPUT => DaemonMsg::Output(payload),
@@ -1520,6 +1625,7 @@ mod tests {
 
         let client_msgs = vec![
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/work")),
                 size: SIZE,
                 shell: None,
@@ -1582,6 +1688,7 @@ mod tests {
     fn client_roundtrip() {
         let msgs = vec![
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/tmp/x")),
                 size: SIZE,
                 shell: None,
@@ -1590,6 +1697,7 @@ mod tests {
                 restore: None,
             },
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: None,
                 size: SIZE,
                 shell: None,
@@ -1598,6 +1706,7 @@ mod tests {
                 restore: None,
             },
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/tmp/x")),
                 size: SIZE,
                 shell: Some(ShellSpec {
@@ -1610,6 +1719,7 @@ mod tests {
                 restore: None,
             },
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/tmp/x")),
                 size: SIZE,
                 shell: None,
@@ -1618,6 +1728,7 @@ mod tests {
                 restore: None,
             },
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/tmp/x")),
                 size: SIZE,
                 shell: None,
@@ -1798,6 +1909,7 @@ mod tests {
                     osc_title: Some("user@host:~/x".into()),
                     alive: true,
                     owner: None,
+                    runtime: Default::default(),
                 },
                 PaneInfo {
                     pane_id: 4,
@@ -1806,6 +1918,7 @@ mod tests {
                     osc_title: None,
                     alive: true,
                     owner: Some("ffe038d0-9ad6-40c0-815d-1fcc43c17ec0".into()),
+                    runtime: Default::default(),
                 },
             ]),
             DaemonMsg::InputAck { pane_id: 42 },
@@ -1974,6 +2087,7 @@ mod tests {
     #[test]
     fn default_spawn_stays_wire_compatible_with_old_daemons() {
         let msg = ClientMsg::Spawn {
+            recoverable_errors: false,
             cwd: Some(PathBuf::from("/work")),
             size: SIZE,
             shell: None,
@@ -1994,6 +2108,7 @@ mod tests {
         assert_eq!(
             decoded,
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/old")),
                 size: SIZE,
                 shell: None,
@@ -2012,6 +2127,7 @@ mod tests {
             args_are_hitty_defaults: true,
         };
         let msg = ClientMsg::Spawn {
+            recoverable_errors: false,
             cwd: Some(PathBuf::from("/work")),
             size: SIZE,
             shell: Some(shell.clone()),
@@ -2027,6 +2143,7 @@ mod tests {
         assert_eq!(
             decoded,
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: Some(PathBuf::from("/work")),
                 size: SIZE,
                 shell: Some(shell),
@@ -2040,6 +2157,7 @@ mod tests {
     #[test]
     fn owned_spawn_uses_the_owned_kind_and_round_trips() {
         let msg = ClientMsg::Spawn {
+            recoverable_errors: false,
             cwd: Some(PathBuf::from("/work")),
             size: SIZE,
             shell: Some(ShellSpec {
@@ -2069,6 +2187,7 @@ mod tests {
         assert_eq!(
             decoded,
             ClientMsg::Spawn {
+                recoverable_errors: false,
                 cwd: None,
                 size: WinSize {
                     cols: 80,
@@ -2087,6 +2206,7 @@ mod tests {
     #[test]
     fn a_workspace_spawn_uses_the_owned_kind_and_round_trips() {
         let msg = ClientMsg::Spawn {
+            recoverable_errors: false,
             cwd: None,
             size: SIZE,
             shell: None,

@@ -1,0 +1,20 @@
+{
+  "owned_panes_closed": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "owned_app_pid": 21176,
+  "owned_daemon_pid": 27452,
+  "owned_shared_server_pid": 20656,
+  "owned_process_exit_checked": true,
+  "whole_hc_core_stopped": false,
+  "tool_permissions_approved": 0,
+  "credential_files_deleted": [
+    "home\\.claude\\settings.json",
+    "home\\.codex\\config.toml"
+  ],
+  "known_secret_scan_of_deliverables": "passed",
+  "additional_secret_copies_in_private_home": 0
+}

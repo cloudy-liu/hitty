@@ -30,9 +30,12 @@ def main():
     parser.add_argument("--reconnect", action="store_true", help="also restart the GUI and reuse its pane")
     parser.add_argument("--pane-engine", choices=("native", "herdr-core"))
     parser.add_argument("--hc-bin", type=Path, help="hc executable for the optional herdr-core smoke")
+    parser.add_argument("--core-messaging", action="store_true", help="exercise peer discovery and ordinary core messaging in a split")
     args = parser.parse_args()
     if args.pane_engine == "herdr-core" and args.hc_bin is None:
         parser.error("--pane-engine herdr-core requires --hc-bin for verification and cleanup")
+    if args.core_messaging and args.pane_engine != "herdr-core":
+        parser.error("--core-messaging requires --pane-engine herdr-core")
     if os.name != "nt" and not args.no_capture:
         parser.error("use --no-capture outside Windows; native visual CI has separate captures")
     root = Path(__file__).resolve().parents[1]
@@ -111,8 +114,13 @@ def main():
             def panes():
                 if process.poll() is not None:
                     raise RuntimeError(f"Application exited: {process.returncode}")
-                result = cli("pane", "ls", "--json", check=False)
-                return json.loads(result.stdout)["panes"] if result.returncode == 0 else None
+                result = cli("pane", "ls", "--all", "--json", check=False)
+                if result.returncode:
+                    return []
+                return [
+                    pane for pane in json.loads(result.stdout)["panes"]
+                    if pane["live"] and pane["workspace"]
+                ]
 
             pane = wait_for(panes, "first terminal pane")[0]
             target = "%" + str(pane["pane"])
@@ -147,13 +155,74 @@ def main():
                 text = wait_for(lambda: (value if expected in value else None)
                     if (value := cli("capture", target, "--plain").stdout) else None, "engine identity")
                 (output / f"{args.phase}-engine-identity.txt").write_text(text, encoding="utf-8", newline="\n")
+            if args.core_messaging:
+                environment[prefix + "_PANE"] = str(pane["pane"])
+                cli("split", "--h", target)
+                peers = wait_for(
+                    lambda: (snapshot if any(p.get("direction") == "right" and
+                        p.get("runtime", {}).get("connection") == "connected" for p in snapshot["peers"]) else None)
+                    if (snapshot := json.loads(cli("peers", "--json").stdout)) else None,
+                    "connected right-hand core pane",
+                )
+                (output / "core-peers.json").write_text(json.dumps(peers, indent=2), encoding="utf-8")
+                assert peers["runtime"]["terminal"] == hc_address
+                neighbor = next(p for p in peers["peers"] if p["direction"] == "right")
+                assert neighbor["runtime"]["engine"] == "herdr-core"
+                assert neighbor["runtime"]["owner"] == peers["runtime"]["owner"]
+                peer = "%" + str(neighbor["pane"])
+                address = neighbor["runtime"]["terminal"]
+                wait_for(lambda: cli("capture", peer, "--plain").stdout.strip(), "neighbor shell prompt")
+                binding = (
+                    "Write-Output ('CORE_CLI=' + $env:HITTY_HC_CLI)" if os.name == "nt" else
+                    "printf 'CORE_CLI=%s\\n' \"$HITTY_HC_CLI\""
+                )
+                cli("send", peer, binding, "--enter")
+                bound = "CORE_CLI=" + str(args.hc_bin.resolve())
+                text = wait_for(lambda: value if bound in (value := cli("capture", peer, "--plain").stdout)
+                    else None, "bound core CLI in the new pane")
+                (output / "core-cli-binding.txt").write_text(text, encoding="utf-8")
+
+                def status_command(state):
+                    return (
+                        "$e=[string][char]27; [Console]::Write($e+']7501;state=" + state + "'+$e+'\\')"
+                        if os.name == "nt" else "printf '\\033]7501;state=" + state + "\\033\\\\'"
+                    )
+
+                cli("send", peer, status_command("done"), "--enter")
+                wait_for(lambda: (hc("get", address).get("status") or {}).get("state") == "done", "core Done status")
+                for number in (1, 2):
+                    result_command = (
+                        "Write-Output ('CORE_'+'ROUND_" + str(number) + "')" if os.name == "nt" else
+                        "printf '%s%s\\n' 'CORE_' 'ROUND_" + str(number) + "'"
+                    )
+                    core_command = status_command("working") + "; " + result_command + "; " + status_command("done")
+                    result = hc("send", address, core_command, "--wait", "--timeout", "10")
+                    assert result["status"] == "done", result
+                    assert result["started"] is True and result["wait"]["ended"], result
+                    assert result["wait"]["status"] == "done", result
+                    (output / f"core-round-{number}.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+                    # read prints text rather than JSON, unlike the hc helper.
+                    read = subprocess.run([str(args.hc_bin.resolve()), "read", address, "--lines", "100"],
+                        env=environment, check=True, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                    assert f"CORE_ROUND_{number}" in read.stdout, read.stdout
+                    (output / f"core-round-{number}.txt").write_text(read.stdout, encoding="utf-8")
+                cli("send", peer, status_command("blocked"), "--enter")
+                wait_for(lambda: (hc("get", address).get("status") or {}).get("state") == "blocked", "core permission guard")
+                refused = subprocess.run([str(args.hc_bin.resolve()), "send", address, "MUST_NOT_TYPE"],
+                    env=environment, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                assert refused.returncode != 0 and "blocked" in refused.stdout + refused.stderr
+                (output / "core-blocked.json").write_text(refused.stdout or refused.stderr, encoding="utf-8")
             if args.reconnect:
                 process.terminate()
                 process.wait(timeout=15)
                 process = launch(log)
-                restored = wait_for(panes, "pane after GUI restart")
-                if not any(p["pane"] == pane["pane"] and p["workspace"] == pane["workspace"] for p in restored):
-                    raise AssertionError("GUI restart did not retain the existing pane and workspace")
+                wait_for(
+                    lambda: any(
+                        p["pane"] == pane["pane"] and p["workspace"] == pane["workspace"]
+                        for p in panes()
+                    ),
+                    "existing pane and workspace after GUI restart",
+                )
                 cli("send", target, command.replace("BOOTSTRAP_", "RECONNECT_"), "--enter")
                 text = wait_for(
                     lambda: (value if "RECONNECT_OK" in value else None)
@@ -183,6 +252,7 @@ def main():
                 "test_preferences": preferences,
                 "pane_engine": args.pane_engine or "native", "hc_terminal": hc_address,
                 "cli_wait_free": "passed",
+                "core_messaging": "passed" if args.core_messaging else "not exercised",
             }
             (output / f"{args.phase}-metadata.json").write_text(
                 json.dumps(metadata, indent=2), encoding="utf-8", newline="\n"

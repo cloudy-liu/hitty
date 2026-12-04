@@ -43,6 +43,10 @@ fn report(human: impl Into<String>, json: Value) -> Result<Outcome> {
 }
 
 pub fn execute(cli: Cli, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
+    if cli.skill {
+        let skill = include_str!("../../../skills/hitty/SKILL.md");
+        return report(skill, json!({ "skill": skill }));
+    }
     let json_mode = cli.json;
     let machine = cli.machine.clone();
     match cli.command {
@@ -79,6 +83,9 @@ pub fn execute(cli: Cli, ctx: &Context, backend: &mut dyn Backend) -> Result<Out
         }
         Some(Command::Send(args)) => send(args, ctx, backend),
         Some(Command::Capture(args)) => capture(args, ctx, backend),
+        Some(Command::Peers) => crate::ask::peers(ctx, backend),
+        Some(Command::Ask(args)) => crate::ask::ask(args, ctx, backend),
+        Some(Command::Prompt(args)) => crate::ask::prompt(args, ctx, backend),
         Some(Command::Procs { target }) => procs(target.as_deref(), ctx, backend),
         Some(Command::Tab(TabCmd::Ls { ws })) => tab_ls(ws.as_deref(), ctx, backend),
         Some(Command::Tab(TabCmd::New { ws, cwd })) => tab_new(ws.as_deref(), cwd, ctx, backend),
@@ -232,7 +239,16 @@ fn expand_home(raw: &str) -> Option<std::path::PathBuf> {
     })
 }
 
-fn fetch_machine(backend: &mut dyn Backend) -> Result<Machine> {
+pub(crate) fn agent_states(
+    backend: &mut dyn Backend,
+) -> Result<Vec<hitty_core::daemon::control::PaneAgentState>> {
+    match backend.control(ControlRequest::AgentStates)? {
+        ReplyOk::AgentStates(states) => Ok(states),
+        other => bail!("the server answered AgentStates with {other:?}"),
+    }
+}
+
+pub(crate) fn fetch_machine(backend: &mut dyn Backend) -> Result<Machine> {
     match backend.control(ControlRequest::MachineGet)? {
         ReplyOk::MachineTree(m) => Ok(*m),
         other => bail!("the server answered MachineGet with {other:?}"),
@@ -593,7 +609,7 @@ fn tried_to_write_an_address(s: &str) -> bool {
 }
 
 fn capture(args: CaptureArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
-    let pane = address::pane_or_context(args.target.as_deref(), ctx)?;
+    let pane = crate::target::pane_or_context(args.target.as_deref(), ctx, backend)?;
     let segments = backend.capture(pane, args.scrollback)?;
     // Raw is the default and stays byte-for-byte what the daemon stored, joined
     // in replay order; `--plain` hands the same bytes to a grid instead. Either
@@ -608,7 +624,7 @@ fn capture(args: CaptureArgs, ctx: &Context, backend: &mut dyn Backend) -> Resul
 }
 
 fn procs(target: Option<&str>, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
-    let pane = address::pane_or_context(target, ctx)?;
+    let pane = crate::target::pane_or_context(target, ctx, backend)?;
     let procs = backend.procs(pane)?;
     report(output::procs_tables(&procs), serde_json::to_value(&procs)?)
 }
@@ -772,6 +788,7 @@ fn pane_ls(explicit: Option<&str>, all: bool, backend: &mut dyn Backend) -> Resu
                     "tab": tab.id.to_string(),
                     "cwd": record.and_then(|r| r.cwd.clone()),
                     "live": record.map(|r| r.live),
+                    "runtime": record.map(|r| &r.runtime),
                 }));
             }
         }
@@ -808,6 +825,7 @@ fn pane_ls_all(backend: &mut dyn Backend) -> Result<Outcome> {
                 "title": info.title,
                 "cwd": info.cwd,
                 "live": info.alive,
+                "runtime": info.runtime,
             })
         })
         .collect();
@@ -996,8 +1014,8 @@ fn event_line(event: &ControlEvent) -> String {
 /// A poll rather than an `events` subscription on purpose: a one-shot,
 /// stateless question composes into scripts (`hitty wait %3 && hitty capture %3
 /// --plain`), survives a server restart mid-wait, and needs no cursor
-/// management. At the default 500ms interval an agent wait costs one aggregate
-/// control request per tick — the same request `hitty agents` makes once.
+/// management. Each poll reads hook state and the pane's current title before
+/// reconciling them with the captured screen.
 fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
     use hitty_core::core::cli_agent::AgentStatus;
     use std::time::{Duration, Instant};
@@ -1006,15 +1024,17 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
     /// snapshot carries no liveness of its own and the daemon keeps a dead
     /// pane in its registry until it is closed, so an agent that died
     /// mid-turn would otherwise report `working` until the timeout. Every
-    /// few polls is cheap; the fast path — the first poll already answers —
-    /// still costs exactly one request.
+    /// few polls is cheap; a matching first poll still answers immediately.
     const LIVENESS_EVERY: u32 = 4;
 
     /// Where the pane stood the moment we looked. `None` is "no agent state
     /// at all", which is itself a position: an agent appearing is a change.
     type Cursor = Option<(AgentStatus, u64)>;
 
-    let pane = address::pane_or_context(args.target.as_deref(), ctx)?;
+    let pane = crate::target::pane_or_context(args.target.as_deref(), ctx, backend)?;
+    if let Some(request) = &args.request {
+        return crate::ask::wait_request(pane, request, args.timeout, args.interval, backend);
+    }
     // `checked_add` rather than `+`: an absurd `--timeout` must not panic.
     let deadline = args
         .timeout
@@ -1026,14 +1046,33 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
     // This is `--changed`'s edge for `free` — see the flag's own comment.
     let mut seen_busy = false;
     let mut polls: u32 = 0;
+    let mut screen = None;
     loop {
-        let states = match backend.control(ControlRequest::AgentStates)? {
-            ReplyOk::AgentStates(states) => states,
-            other => bail!("the server answered AgentStates with {other:?}"),
+        let entry = agent_states(backend)?
+            .into_iter()
+            .find(|s| s.pane_id == pane);
+        let machine = fetch_machine(backend)?;
+        let record = machine.panes.iter().find(|p| p.id == pane && p.live);
+        let agent = entry
+            .as_ref()
+            .and_then(|e| e.agent)
+            .or_else(|| record.and_then(|p| p.agent.as_ref().map(|a| a.agent)));
+        if screen.as_ref().map(|(previous, _)| *previous) != agent {
+            screen =
+                agent.map(|agent| (agent, crate::status::ScreenReader::new(pane, Some(agent))));
+        }
+        let standing = match &mut screen {
+            Some((_, reader)) => reader.status(
+                backend,
+                record
+                    .and_then(|p| p.osc_title.as_deref())
+                    .unwrap_or_default(),
+                entry.as_ref().map(|e| &e.state),
+            ),
+            None => entry.as_ref().map(|e| e.state.status),
         };
-        let entry = states.into_iter().find(|s| s.pane_id == pane);
-        let mut current = match &entry {
-            Some(e) => match e.state.status {
+        let mut current = match standing {
+            Some(status) => match status {
                 AgentStatus::Idle => WaitState::Idle,
                 AgentStatus::Working => WaitState::Working,
                 AgentStatus::Waiting => WaitState::Waiting,
@@ -1043,15 +1082,15 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
             // shell, or an agent whose hooks never got installed — and a dead
             // or vanished one has exited. Reporting `idle` here (as this once
             // did) made `--until idle` answer "finished" about a pane that was
-            // midway through a build. The machine tree is only fetched on this
-            // branch — while an agent is reporting, its state alone answers.
-            None if pane_is_live(backend, pane)? => WaitState::NoAgent,
+            // midway through a build.
+            None if record.is_some() => WaitState::NoAgent,
             None => WaitState::Exit,
         };
 
         // Status is a level, not an edge (see `--changed` in cli.rs): the
         // position we arrived at is last turn's answer until the agent moves.
-        let cursor: Cursor = entry.as_ref().map(|e| (e.state.status, e.state.activity));
+        let cursor: Cursor =
+            standing.map(|status| (status, entry.as_ref().map_or(0, |e| e.state.activity)));
         let baseline = *baseline.get_or_insert(cursor);
         let mut changed = cursor != baseline;
 
@@ -1100,6 +1139,10 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
                 "activity": session.map(|s| s.activity),
                 "message": session.and_then(|s| s.message.clone()),
                 "session_id": session.and_then(|s| s.session_id.clone()),
+                // The agent's final answer for the turn it last finished, when
+                // its hooks report one — what a caller that sent it a question
+                // came back for. Null while a turn is running.
+                "reply": entry.as_ref().and_then(|e| e.reply.clone()),
             });
             if !matched {
                 // Structured even here: a script has to tell "my peer died"
@@ -1179,6 +1222,7 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
                             "activity": session.map(|s| s.activity),
                             "message": session.and_then(|s| s.message.clone()),
                             "session_id": session.and_then(|s| s.session_id.clone()),
+                            "reply": entry.as_ref().and_then(|e| e.reply.clone()),
                         })
                     },
                 },
@@ -1229,15 +1273,55 @@ fn agents(backend: &mut dyn Backend) -> Result<Outcome> {
             // event. The machine snapshot independently records the daemon's
             // foreground-process detection, including a supported agent that
             // has not been able to report yet.
-            let diagnostics = fetch_machine(backend)
-                .map(|machine| agent_hook_diagnostics(&states, &machine, backend))
+            let machine = fetch_machine(backend).ok();
+            let diagnostics = machine
+                .as_ref()
+                .map(|machine| agent_hook_diagnostics(&states, machine, backend))
                 .unwrap_or_default();
+            let mut displayed = states.clone();
             let mut json = json!({ "agents": serde_json::to_value(&states)? });
+            // A survey, not a mailbox: every agent's whole last answer would
+            // bury the statuses a caller ran this to see. `wait` and `ask`
+            // hand over the one answer that was asked for.
+            for (agent, state) in json["agents"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .zip(&mut displayed)
+            {
+                if let Some(fields) = agent.as_object_mut() {
+                    fields.remove("reply");
+                    if let Some(record) = machine
+                        .as_ref()
+                        .and_then(|m| m.panes.iter().find(|p| p.id == state.pane_id))
+                    {
+                        let detected = state
+                            .agent
+                            .or_else(|| record.agent.as_ref().map(|a| a.agent));
+                        let status = crate::status::ScreenReader::new(state.pane_id, detected)
+                            .status(
+                                backend,
+                                record.osc_title.as_deref().unwrap_or_default(),
+                                Some(&state.state),
+                            );
+                        // Keep state.status as the original hook report. The top-level
+                        // status and human table use the same presentation as peers.
+                        fields.insert(
+                            "status".into(),
+                            serde_json::to_value(status.map(|s| s.name()))?,
+                        );
+                        fields.insert("runtime".into(), serde_json::to_value(&record.runtime)?);
+                        if let Some(status) = status {
+                            state.state.status = status;
+                        }
+                    }
+                }
+            }
             if !diagnostics.is_empty() {
                 json["diagnostics"] =
                     Value::Array(diagnostics.iter().map(AgentHookDiagnostic::json).collect());
             }
-            report(agents_human(&states, &diagnostics), json)
+            report(agents_human(&displayed, &diagnostics), json)
         }
         other => bail!("the server answered AgentStates with {other:?}"),
     }
@@ -1588,6 +1672,43 @@ mod tests {
             osc_title: None,
             alive: true,
             owner: owner.map(str::to_string),
+            runtime: Default::default(),
+        }
+    }
+
+    #[test]
+    fn pane_list_json_reports_actual_runtime_in_both_scopes() {
+        let mut backend = mock();
+        let runtime = hitty_core::daemon::protocol::PaneRuntime {
+            engine: "herdr-core".into(),
+            terminal: Some("t9".into()),
+            owner: Some("profile-owner".into()),
+            connection: Some("connected".into()),
+            fallback_reason: None,
+        };
+        backend.machine.panes[0].runtime = runtime.clone();
+        let mut info = pane_info(1, None);
+        info.runtime = runtime;
+        backend.registry = vec![info];
+        for args in [
+            vec!["hitty", "pane", "ls", "--json"],
+            vec!["hitty", "pane", "ls", "--all", "--json"],
+        ] {
+            let report = json_of(run_cli(&args, &Context::default(), &mut backend));
+            let pane = report["panes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|pane| pane["pane"] == 1)
+                .unwrap();
+            assert_eq!(
+                pane["runtime"],
+                json!({
+                    "engine": "herdr-core", "terminal": "t9",
+                    "owner": "profile-owner", "connection": "connected",
+                }),
+                "actual identity must survive JSON output: {args:?}"
+            );
         }
     }
 
@@ -2929,6 +3050,8 @@ mod tests {
                 activity,
                 ..Default::default()
             },
+            reply: None,
+            turns: 0,
         }
     }
 
@@ -2952,7 +3075,7 @@ mod tests {
         });
     }
 
-    /// The happy path is one aggregate poll: a matching agent state answers
+    /// The happy path is one poll: a matching agent state answers
     /// immediately, carrying the event's message and native session id — the
     /// two things an orchestrator needs to act on the wake-up.
     #[test]
@@ -2974,8 +3097,10 @@ mod tests {
         // …and flagged as a state we merely walked in on, not one we watched
         // the pane move into: it may be answering a previous turn.
         assert_eq!(json["stale"], true);
-        // The machine tree was never consulted — the agent state alone answered.
-        assert_eq!(backend.control_calls, vec![ControlRequest::AgentStates]);
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::AgentStates, ControlRequest::MachineGet]
+        );
     }
 
     /// `--changed` is the fix for a level-triggered status: right after a
@@ -3483,7 +3608,10 @@ mod tests {
             &Context::default(),
             &mut backend,
         ));
-        assert_eq!(json, json!({ "agents": [reporting] }));
+        let mut expected = serde_json::to_value(reporting).unwrap();
+        expected["status"] = "waiting".into();
+        expected["runtime"] = json!({"engine": "native"});
+        assert_eq!(json, json!({ "agents": [expected] }));
         assert!(json.get("diagnostics").is_none());
     }
 

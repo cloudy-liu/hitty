@@ -1,0 +1,88 @@
+[
+  {
+    "scene": "01-ready",
+    "capture": "hwnd=723268 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=61924",
+    "gui": {
+      "sequence": 1,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "[Hitty: using native terminal; herdr-core unavailable: herdr-core (`hc`) not found; install a\nD:/gh-prj/hitty-gui-fallback-20261129-01/project                                             \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 1,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "8705aa3b-d7b2-4e14-b4a6-11b4f63b8613",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-fallback-20261129-01\\project",
+          "live": true,
+          "runtime": {
+            "engine": "native",
+            "fallback_reason": "herdr-core unavailable: herdr-core (`hc`) not found; install and enable it in Terminal settings"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "02-fallback-interactive",
+    "capture": "hwnd=723268 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=76674",
+    "gui": {
+      "sequence": 5,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "[Hitty: using native terminal; herdr-core unavailable: herdr-core (`hc`) not found; install a\nD:/gh-prj/hitty-gui-fallback-20261129-01/project                                             \n$ echo GUI_FALLBACK_INTERACTIVE                                                              \nGUI_FALLBACK_INTERACTIVE                                                                     \n                                                                                             \nD:/gh-prj/hitty-gui-fallback-20261129-01/project                                             \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "8705aa3b-d7b2-4e14-b4a6-11b4f63b8613",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-fallback-20261129-01\\project",
+          "live": true,
+          "runtime": {
+            "engine": "native",
+            "fallback_reason": "herdr-core unavailable: herdr-core (`hc`) not found; install and enable it in Terminal settings"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  }
+]

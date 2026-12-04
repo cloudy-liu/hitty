@@ -30,6 +30,7 @@ pub(super) async fn spawn(
     size: WinSize,
 ) -> Result<u64> {
     let request = ClientMsg::Spawn {
+        recoverable_errors: false,
         cwd,
         size,
         shell: None,
@@ -228,6 +229,7 @@ mod tests {
             expect_command(
                 &mut peer,
                 ClientMsg::Spawn {
+                    recoverable_errors: false,
                     cwd: Some(PathBuf::from("/work")),
                     size: initial_size,
                     shell: None,
