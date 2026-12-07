@@ -1,8 +1,9 @@
 use gpui::Focusable as _;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Background, Context, Div, Entity, FontWeight,
-    Image, ImageFormat, KeyDownEvent, MouseButton, SharedString, Stateful, Subscription, Window,
-    div, img, prelude::*, px, relative, rgb,
+    Animation, AnimationExt as _, AnyElement, App, Axis, Background, Bounds, Context, Div, Entity,
+    FontWeight, Image, ImageFormat, KeyDownEvent, MouseButton, Pixels, SharedString, Stateful,
+    Subscription, Window, canvas, deferred, div, ease_out_quint, img, prelude::*, px, relative,
+    rgb,
 };
 use gpui_component::InteractiveElementExt as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -18,7 +19,8 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Sizable as _, WindowExt as _,
     h_flex, v_flex,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -919,8 +921,28 @@ pub(crate) struct SettingsState {
     pub(crate) agent_hooks_states: AgentHooksView,
     pub(crate) agent_hooks_seq: u64,
     pub(crate) agent_hooks_note: Option<(crate::core::agent_hooks::HookAgent, String)>,
-    pub(crate) agent_launch_inputs: std::collections::HashMap<String, Entity<InputState>>,
+    pub(crate) launcher_rows: Vec<LauncherRowState>,
+    pub(crate) launcher_rows_dirty: Cell<bool>,
+    pub(crate) launcher_note: Option<String>,
     pub(crate) _subs: Vec<Subscription>,
+}
+
+pub(crate) struct LauncherRowState {
+    pub(crate) id: String,
+    pub(crate) agent: Option<String>,
+    pub(crate) saved_command: String,
+    pub(crate) name_input: Entity<InputState>,
+    pub(crate) command_input: Entity<InputState>,
+    pub(crate) _subs: Vec<Subscription>,
+}
+
+#[derive(Clone)]
+struct DragLauncher;
+
+impl Render for DragLauncher {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
 }
 
 #[derive(Clone)]
@@ -1745,7 +1767,7 @@ impl HittyApp {
             SettingsSection::Terminal => self.render_settings_terminal(cx),
             SettingsSection::Input => self.render_settings_input(cx),
             SettingsSection::Ssh => self.render_settings_ssh(cx),
-            SettingsSection::Agents => self.render_settings_agents(cx),
+            SettingsSection::Agents => self.render_settings_agents(window, cx),
             SettingsSection::WindowTabs => self.render_settings_window_tabs(cx),
             SettingsSection::Keybindings => self.render_settings_keybindings(cx),
             SettingsSection::About => self.render_settings_about(cx),
@@ -5721,23 +5743,779 @@ impl HittyApp {
             .into_any_element()
     }
 
-    fn render_settings_agents(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn launcher_agent_menu_item(
+        agent: Option<crate::core::cli_agent::CLIAgent>,
+        label: impl Into<String>,
+        hint_command: Option<String>,
+        claude: Option<gpui::ImageSource>,
+        cx: &App,
+    ) -> AnyElement {
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .size(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(crate::ui::sidebar_agent_icons::launcher_icon(
+                                agent, &claude, 16., cx,
+                            )),
+                    )
+                    .child(div().text_sm().truncate().child(label.into())),
+            )
+            .when_some(hint_command, |row, cmd| {
+                row.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .child(cmd),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn launcher_add_button(
+        &self,
+        entries: Vec<crate::core::config::LauncherEntry>,
+        claude_icon: Option<gpui::ImageSource>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        use crate::core::agent_launcher::{missing_detected_agents, other_builtin_agents};
+
+        let add_app = cx.entity().downgrade();
+        let installed = self.installed_agents.clone();
+        Button::new("launchers-add")
+            .small()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(Icon::new(IconName::Plus).xsmall())
+                    .child(t(L10nKey::SettingsLauncherAdd))
+                    .child(Icon::new(IconName::ChevronDown).xsmall()),
+            )
+            .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |mut menu, window, cx| {
+                let missing = missing_detected_agents(&entries, &installed);
+                let others = other_builtin_agents(&entries, &installed);
+                let has_missing = !missing.is_empty();
+                let has_others = !others.is_empty();
+
+                menu = menu.min_w(px(236.));
+                if has_missing {
+                    menu = menu.item(PopupMenuItem::label(t(
+                        L10nKey::SettingsLauncherAddInstalled,
+                    )));
+                    for entry in missing {
+                        let agent = entry.agent;
+                        let cmd = entry.default_command;
+                        let claude = claude_icon.clone();
+                        let app = add_app.clone();
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_window, cx| {
+                                Self::launcher_agent_menu_item(
+                                    Some(agent),
+                                    agent.display_name(),
+                                    Some(cmd.clone()),
+                                    claude.clone(),
+                                    cx,
+                                )
+                            })
+                            .on_click(move |_, window, cx| {
+                                if let Some(app) = app.upgrade() {
+                                    app.update(cx, |this, cx| {
+                                        this.add_builtin_launcher(agent, window, cx);
+                                    });
+                                }
+                            }),
+                        );
+                    }
+                }
+
+                if has_others {
+                    if has_missing {
+                        menu = menu.separator();
+                    }
+                    let sub_app = add_app.clone();
+                    let sub_claude = claude_icon.clone();
+                    menu = menu.submenu(
+                        t(L10nKey::SettingsLauncherAddOther),
+                        window,
+                        cx,
+                        move |mut sub, _window, _cx| {
+                            sub = sub.scrollable(true).max_h(px(300.)).min_w(px(200.));
+                            for agent in others.iter().copied() {
+                                let claude = sub_claude.clone();
+                                let app = sub_app.clone();
+                                sub = sub.item(
+                                    PopupMenuItem::element(move |_window, cx| {
+                                        Self::launcher_agent_menu_item(
+                                            Some(agent),
+                                            agent.display_name(),
+                                            None,
+                                            claude.clone(),
+                                            cx,
+                                        )
+                                    })
+                                    .on_click(
+                                        move |_, window, cx| {
+                                            if let Some(app) = app.upgrade() {
+                                                app.update(cx, |this, cx| {
+                                                    this.add_builtin_launcher(agent, window, cx);
+                                                });
+                                            }
+                                        },
+                                    ),
+                                );
+                            }
+                            sub
+                        },
+                    );
+                }
+
+                if has_missing || has_others {
+                    menu = menu.separator();
+                }
+                let custom_app = add_app.clone();
+                menu.item(
+                    PopupMenuItem::element(|_window, cx| {
+                        Self::launcher_agent_menu_item(
+                            None,
+                            t(L10nKey::SettingsLauncherAddCustom),
+                            None,
+                            None,
+                            cx,
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        if let Some(app) = custom_app.upgrade() {
+                            app.update(cx, |this, cx| {
+                                this.add_custom_launcher(window, cx);
+                            });
+                        }
+                    }),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn launcher_more_button(&self, customized: bool, cx: &Context<Self>) -> AnyElement {
+        let more_app = cx.entity().downgrade();
+        Button::new("launchers-more")
+            .icon(Icon::empty().path("stock/icons/ellipsis.svg"))
+            .ghost()
+            .small()
+            .tooltip(t(L10nKey::TabTooltipMore))
+            .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |menu, _window, _cx| {
+                let scan_app = more_app.clone();
+                let restore_app = more_app.clone();
+                menu.min_w(px(196.))
+                    .item(
+                        PopupMenuItem::new(t(L10nKey::SettingsLauncherScan)).on_click(
+                            move |_, window, cx| {
+                                if let Some(app) = scan_app.upgrade() {
+                                    app.update(cx, |this, cx| {
+                                        this.scan_launchers(window, cx);
+                                    });
+                                }
+                            },
+                        ),
+                    )
+                    .item(
+                        PopupMenuItem::new(t(L10nKey::SettingsLauncherRestoreDefaults))
+                            .disabled(!customized)
+                            .on_click(move |_, window, cx| {
+                                if let Some(app) = restore_app.upgrade() {
+                                    app.update(cx, |this, cx| {
+                                        this.restore_default_launchers(window, cx);
+                                    });
+                                }
+                            }),
+                    )
+            })
+            .into_any_element()
+    }
+
+    fn launcher_icon_picker(
+        &self,
+        row_id: &str,
+        row_agent: Option<String>,
+        resolved_agent: Option<crate::core::cli_agent::CLIAgent>,
+        claude_icon: &Option<gpui::ImageSource>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        use crate::core::agent_launcher::{TERMINAL_ICON_SLUG, ordered_cli_agents};
+
+        let picker_app = cx.entity().downgrade();
+        let picker_id = row_id.to_string();
+        let picker_claude = claude_icon.clone();
+        Button::new(SharedString::from(format!("launcher-icon-{row_id}")))
+            .small()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .size(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(crate::ui::sidebar_agent_icons::launcher_icon(
+                                resolved_agent,
+                                claude_icon,
+                                16.,
+                                cx,
+                            )),
+                    )
+                    .child(Icon::new(IconName::ChevronDown).xsmall()),
+            )
+            .dropdown_menu_with_anchor(gpui::Anchor::TopLeft, move |mut menu, _window, _cx| {
+                menu = menu.scrollable(true).max_h(px(300.)).min_w(px(196.));
+
+                let auto_app = picker_app.clone();
+                let auto_id = picker_id.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(t(L10nKey::SettingsLauncherIconAuto))
+                        .checked(row_agent.is_none())
+                        .on_click(move |_, _, cx| {
+                            if let Some(app) = auto_app.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.set_launcher_row_agent(&auto_id, None, cx);
+                                });
+                            }
+                        }),
+                );
+
+                let term_app = picker_app.clone();
+                let term_id = picker_id.clone();
+                menu = menu
+                    .item(
+                        PopupMenuItem::element(|_window, cx| {
+                            Self::launcher_agent_menu_item(
+                                None,
+                                t(L10nKey::SettingsLauncherIconTerminal),
+                                None,
+                                None,
+                                cx,
+                            )
+                        })
+                        .checked(row_agent.as_deref() == Some(TERMINAL_ICON_SLUG))
+                        .on_click(move |_, _, cx| {
+                            if let Some(app) = term_app.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.set_launcher_row_agent(
+                                        &term_id,
+                                        Some(TERMINAL_ICON_SLUG.to_string()),
+                                        cx,
+                                    );
+                                });
+                            }
+                        }),
+                    )
+                    .separator();
+
+                for agent in ordered_cli_agents() {
+                    let slug = agent.slug().to_string();
+                    let checked = row_agent.as_deref() == Some(slug.as_str());
+                    let app = picker_app.clone();
+                    let id = picker_id.clone();
+                    let claude = picker_claude.clone();
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_window, cx| {
+                            Self::launcher_agent_menu_item(
+                                Some(agent),
+                                agent.display_name(),
+                                None,
+                                claude.clone(),
+                                cx,
+                            )
+                        })
+                        .checked(checked)
+                        .on_click(move |_, _, cx| {
+                            if let Some(app) = app.upgrade() {
+                                app.update(cx, |this, cx| {
+                                    this.set_launcher_row_agent(&id, Some(slug.clone()), cx);
+                                });
+                            }
+                        }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_launcher_row(
+        &self,
+        slot: usize,
+        row_id: String,
+        row_agent: Option<String>,
+        name_input: Entity<InputState>,
+        command_input: Entity<InputState>,
+        slots: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+        drag_gap: f32,
+        measure_bounds: bool,
+        stacked: bool,
+        section_has_hits: bool,
+        launch_section_matches: bool,
+        query: &str,
+        claude_icon: &Option<gpui::ImageSource>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        use crate::core::agent_launcher::resolve_launcher_agent;
+        use crate::ui::reorder::{self, Reorder, Surface};
+
+        let theme = cx.theme();
+        let (foreground, muted_fg, danger) =
+            (theme.foreground, theme.muted_foreground, theme.danger);
+        let accent_hit = theme.accent.opacity(0.16);
+        let mono_font = theme.mono_font_family.clone();
+        let row_hover = rgb(cx.global::<presets::Surfaces>().window.hover);
+
+        let name_val = name_input.read(cx).value().trim().to_string();
+        let cmd_val = command_input.read(cx).value().trim().to_string();
+        let cmd_blank = cmd_val.is_empty();
+        let resolved_agent = resolve_launcher_agent(row_agent.as_deref(), &cmd_val);
+        let hit = section_has_hits
+            && (launch_section_matches
+                || name_val.to_lowercase().contains(query)
+                || cmd_val.to_lowercase().contains(query));
+        let miss = section_has_hits && !hit;
+
+        let icon_picker =
+            self.launcher_icon_picker(&row_id, row_agent, resolved_agent, claude_icon, cx);
+
+        let grip = reorder::cursor_grab(
+            div()
+                .id(SharedString::from(format!("launcher-grip-{row_id}")))
+                .flex_shrink_0()
+                .w(px(20.))
+                .h(px(26.))
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(muted_fg)
+                .hover(move |s| s.bg(row_hover).text_color(foreground))
+                .tooltip(|window, cx| {
+                    gpui_component::tooltip::Tooltip::new(t(L10nKey::SettingsLauncherDragTooltip))
+                        .build(window, cx)
+                })
+                .child(Icon::empty().path("icons/grip-vertical.svg").size(px(14.))),
+        )
+        .on_drag(DragLauncher, {
+            let state = self.reorder.clone();
+            let drag_slots = slots.clone();
+            move |_drag, grab, _window, cx| {
+                cx.stop_propagation();
+                *state.borrow_mut() = Some(Reorder::new(
+                    Surface::Launchers,
+                    slot,
+                    drag_slots.borrow().clone(),
+                    Axis::Vertical,
+                    px(drag_gap),
+                    grab,
+                ));
+                cx.new(|_| DragLauncher)
+            }
+        });
+
+        let dup_id = row_id.clone();
+        let del_id = row_id.clone();
+        let actions = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_0p5()
+            .child(
+                Button::new(SharedString::from(format!("launcher-dup-{row_id}")))
+                    .icon(IconName::Copy)
+                    .ghost()
+                    .xsmall()
+                    .tooltip(t(L10nKey::SettingsLauncherDuplicate))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.duplicate_launcher_row(&dup_id, window, cx);
+                    })),
+            )
+            .child(
+                Button::new(SharedString::from(format!("launcher-del-{row_id}")))
+                    .icon(Icon::empty().path("icons/trash.svg"))
+                    .ghost()
+                    .xsmall()
+                    .tooltip(t(L10nKey::Delete))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.delete_launcher_row(&del_id, cx);
+                    })),
+            );
+
+        let name_field = div()
+            .w(px(150.))
+            .max_w_full()
+            .when(stacked, |w| w.flex_1().w_auto())
+            .child(Input::new(&name_input).small());
+
+        let cmd_field = v_flex()
+            .flex_1()
+            .min_w(px(140.))
+            .when(stacked, |w| w.w_full())
+            .gap_1()
+            .child(
+                div()
+                    .w_full()
+                    .font_family(mono_font)
+                    .when(cmd_blank, |d| {
+                        d.rounded_md().border_1().border_color(danger)
+                    })
+                    .child(Input::new(&command_input).small()),
+            )
+            .when(cmd_blank, |col| {
+                col.child(field_error(t(L10nKey::SettingsLauncherCommandRequired), cx))
+            });
+
+        let mut cmd_slot = Some(cmd_field);
+        let top_line = h_flex()
+            .items_center()
+            .gap_2()
+            .child(grip)
+            .child(icon_picker)
+            .child(name_field)
+            .when(!stacked, |r| {
+                r.child(cmd_slot.take().expect("command field used once"))
+            })
+            .child(actions);
+
+        div()
+            .id(SharedString::from(format!("launcher-row-{row_id}")))
+            .relative()
+            .w_full()
+            .py_1p5()
+            .px_2p5()
+            .mx_neg_2p5()
+            .rounded_lg()
+            .when(hit, |row| row.bg(accent_hit))
+            .when(miss, |row| row.opacity(0.45))
+            .when(measure_bounds, |row| {
+                let slots = slots.clone();
+                row.hover(move |h| h.bg(row_hover))
+                    .on_hover(cx.listener(|_this, _hovered, _window, cx| cx.notify()))
+                    .child(
+                        canvas(
+                            move |bounds, _window, _cx| {
+                                if let Some(s) = slots.borrow_mut().get_mut(slot) {
+                                    *s = bounds;
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+            })
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(top_line)
+                    .when_some(cmd_slot, |col, field| {
+                        col.child(div().pl(px(28.)).child(field))
+                    }),
+            )
+    }
+
+    fn render_settings_quick_launch(
+        &self,
+        stacked: bool,
+        section_has_hits: bool,
+        launch_section_matches: bool,
+        query: &str,
+        launcher_note: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        use crate::ui::reorder::{self, Surface};
+
+        const LAUNCHER_ROW_GAP: f32 = 4.;
+
+        let theme = cx.theme();
+        let (foreground, muted_fg) = (theme.foreground, theme.muted_foreground);
+        let (border, secondary, accent, panel_bg) = (
+            theme.border,
+            theme.secondary,
+            theme.accent,
+            theme.background,
+        );
+        let customized = cx.global::<Config>().launchers.is_some();
+        let current_entries = self.launcher_entries_snapshot(cx);
+        let claude_icon = crate::ui::sidebar_agent_icons::selected_claude_icon(cx);
+
+        let mode_badge = div()
+            .px_2()
+            .py_0p5()
+            .rounded_full()
+            .text_xs()
+            .font_weight(FontWeight::MEDIUM)
+            .when(customized, |badge| {
+                badge.bg(accent.opacity(0.14)).text_color(accent)
+            })
+            .when(!customized, |badge| {
+                badge.bg(secondary.opacity(0.65)).text_color(muted_fg)
+            })
+            .child(t(if customized {
+                L10nKey::SettingsLauncherModeCustom
+            } else {
+                L10nKey::SettingsLauncherModeAuto
+            }));
+
+        let header = h_flex()
+            .id(settings_header_id(t(L10nKey::SettingsAgentLaunchHeading)))
+            .anchor_scroll(self.first_hit_anchor(t(L10nKey::SettingsAgentLaunchHeading), cx))
+            .mb_4()
+            .when(stacked, |h| h.flex_col().items_start().gap_3())
+            .when(!stacked, |h| h.items_start().justify_between().gap_4())
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .flex_1()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_wrap()
+                            .child(self.header_text(t(L10nKey::SettingsAgentLaunchHeading), cx))
+                            .child(mode_badge),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child(t(L10nKey::SettingsAgentLaunchDesc)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(self.launcher_add_button(current_entries, claude_icon.clone(), cx))
+                    .child(self.launcher_more_button(customized, cx)),
+            );
+
+        let mut section = v_flex().child(header);
+        if let Some(note_text) = launcher_note {
+            section = section.child(
+                h_flex()
+                    .mb_3()
+                    .px_3()
+                    .py_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(accent.opacity(0.28))
+                    .bg(accent.opacity(0.10))
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_xs().text_color(foreground).child(note_text))
+                    .child(
+                        Button::new("launchers-note-dismiss")
+                            .icon(IconName::Close)
+                            .ghost()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dismiss_launcher_note(cx);
+                            })),
+                    ),
+            );
+        }
+
+        let rows_snapshot: Vec<(
+            String,
+            Option<String>,
+            Entity<InputState>,
+            Entity<InputState>,
+        )> = self
+            .active_settings()
+            .map(|s| {
+                s.launcher_rows
+                    .iter()
+                    .map(|r| {
+                        (
+                            r.id.clone(),
+                            r.agent.clone(),
+                            r.name_input.clone(),
+                            r.command_input.clone(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if rows_snapshot.is_empty() {
+            return section.child(
+                v_flex()
+                    .p_4()
+                    .gap_3()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(border)
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted_fg)
+                            .child(t(L10nKey::SettingsLauncherEmpty)),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Button::new("launchers-empty-custom")
+                                    .small()
+                                    .label(t(L10nKey::SettingsLauncherAddCustom))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.add_custom_launcher(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("launchers-empty-scan")
+                                    .small()
+                                    .label(t(L10nKey::SettingsLauncherScan))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.scan_launchers(window, cx);
+                                    })),
+                            )
+                            .when(customized, |row| {
+                                row.child(
+                                    Button::new("launchers-empty-restore")
+                                        .small()
+                                        .label(t(L10nKey::SettingsLauncherRestoreDefaults))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.restore_default_launchers(window, cx);
+                                        })),
+                                )
+                            }),
+                    ),
+            );
+        }
+
+        let row_count = rows_snapshot.len();
+        let slots: Rc<RefCell<Vec<Bounds<Pixels>>>> =
+            Rc::new(RefCell::new(vec![Bounds::default(); row_count]));
+        let active_preview = reorder::preview(
+            &self.reorder,
+            &Surface::Launchers,
+            row_count,
+            window.mouse_position(),
+        );
+        if let Some(p) = &active_preview {
+            reorder::set_pending_launchers(&self.reorder, p.order.clone());
+        }
+
+        let mut rendered_rows: Vec<Option<Stateful<Div>>> = Vec::with_capacity(row_count);
+        for (slot, (row_id, row_agent, name_input, command_input)) in
+            rows_snapshot.into_iter().enumerate()
+        {
+            rendered_rows.push(Some(self.render_launcher_row(
+                slot,
+                row_id,
+                row_agent,
+                name_input,
+                command_input,
+                slots.clone(),
+                LAUNCHER_ROW_GAP,
+                active_preview.is_none(),
+                stacked,
+                section_has_hits,
+                launch_section_matches,
+                query,
+                &claude_icon,
+                cx,
+            )));
+        }
+
+        let order: Vec<usize> = match &active_preview {
+            Some(p) => p.order.clone(),
+            None => (0..row_count).collect(),
+        };
+        let list = v_flex()
+            .gap(px(LAUNCHER_ROW_GAP))
+            .children(order.into_iter().map(|slot| {
+                let row = rendered_rows[slot]
+                    .take()
+                    .expect("each launcher slot emitted once");
+                match &active_preview {
+                    Some(p) if p.from == slot => deferred(
+                        row.relative()
+                            .top(p.held)
+                            .bg(panel_bg)
+                            .border_1()
+                            .border_color(border)
+                            .shadow_md(),
+                    )
+                    .into_any_element(),
+                    Some(p) => {
+                        let offset = p.offsets[slot].as_f32();
+                        row.with_animation(
+                            (
+                                SharedString::from(format!("launcher-slide-{}", p.generation)),
+                                slot,
+                            ),
+                            Animation::new(std::time::Duration::from_millis(
+                                crate::ui::tab_strip::REORDER_SLIDE_MS,
+                            ))
+                            .with_easing(ease_out_quint()),
+                            move |el, delta| el.top(px(offset * (1. - delta))),
+                        )
+                        .into_any_element()
+                    }
+                    None => row.into_any_element(),
+                }
+            }));
+        section.child(list)
+    }
+
+    fn render_settings_agents(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::core::agent_hooks::HooksState;
+
+        if let Some(s) = self.active_settings()
+            && s.launcher_rows_dirty.replace(false)
+        {
+            let app = cx.entity().downgrade();
+            window.defer(cx, move |window, cx| {
+                if let Some(app) = app.upgrade() {
+                    app.update(cx, |this, cx| this.rebuild_auto_launcher_rows(window, cx));
+                }
+            });
+        }
 
         let theme = cx.theme();
         let (foreground, muted_fg) = (theme.foreground, theme.muted_foreground);
         let (success, warning) = (theme.success, theme.warning);
-        let mono_font = theme.mono_font_family.clone();
-        let accent_hit = theme.accent.opacity(0.16);
-        let row_hover = rgb(cx.global::<presets::Surfaces>().window.hover);
-        let (view, note, selected_host, query) = match self.active_settings() {
+        let (view, note, selected_host, query, launcher_note) = match self.active_settings() {
             Some(s) => (
                 s.agent_hooks_states.clone(),
                 s.agent_hooks_note.clone(),
                 s.agent_hooks_host,
                 s.search.read(cx).value().trim().to_lowercase(),
+                s.launcher_note.clone(),
             ),
-            None => (AgentHooksView::Loading, None, HostId::LOCAL, String::new()),
+            None => (
+                AgentHooksView::Loading,
+                None,
+                HostId::LOCAL,
+                String::new(),
+                None,
+            ),
         };
         let stacked = self.settings_row_under(STACK_ROW_BELOW, cx);
         let section_has_hits =
@@ -5749,137 +6527,15 @@ impl HittyApp {
                 &query,
             );
 
-        let mut page = v_flex().child(self.section_intro(
-            t(L10nKey::SettingsAgentLaunchHeading),
-            t(L10nKey::SettingsAgentLaunchDesc),
+        let mut page = self.render_settings_quick_launch(
+            stacked,
+            section_has_hits,
+            launch_section_matches,
+            &query,
+            launcher_note,
+            window,
             cx,
-        ));
-
-        let launch_agents = crate::core::agent_launcher::settings_launch_agents(
-            &self.installed_agents,
-            cx.global::<Config>(),
         );
-        if launch_agents.is_empty() {
-            page = page.child(
-                div()
-                    .py_2()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(t(L10nKey::SettingsAgentLaunchEmpty)),
-            );
-        } else {
-            let claude_icon = crate::ui::sidebar_agent_icons::selected_claude_icon(cx);
-            let inputs = self
-                .active_settings()
-                .map(|s| s.agent_launch_inputs.clone())
-                .unwrap_or_default();
-            for entry in launch_agents {
-                let agent = entry.agent;
-                let slug = agent.slug();
-                let Some(input) = inputs.get(slug).cloned() else {
-                    continue;
-                };
-                let has_value = !input.read(cx).value().trim().is_empty();
-                let artwork = crate::ui::sidebar_agent_icons::selected_product_icon(
-                    agent,
-                    &claude_icon,
-                    cx.global::<Config>(),
-                );
-                let default_hint = t_fmt(
-                    L10nKey::SettingsAgentLaunchDefault,
-                    &[("command", &entry.default_command)],
-                );
-                let hit = section_has_hits
-                    && (launch_section_matches
-                        || agent.display_name().to_lowercase().contains(&query)
-                        || entry.default_command.to_lowercase().contains(&query));
-                let miss = section_has_hits && !hit;
-                let reset_slug = slug.to_string();
-                let reset_slot: AnyElement = if has_value {
-                    Button::new(("agent-launch-reset", agent as usize))
-                        .icon(IconName::Close)
-                        .ghost()
-                        .xsmall()
-                        .tooltip(t(L10nKey::SettingsAgentLaunchReset))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.reset_agent_launch_command(&reset_slug, window, cx);
-                        }))
-                        .into_any_element()
-                } else {
-                    div().w(px(22.)).flex_shrink_0().into_any_element()
-                };
-
-                let labels = h_flex()
-                    .items_center()
-                    .gap_2p5()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .size(px(20.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(crate::ui::sidebar_agent_icons::agent_icon(
-                                agent, artwork, 20., cx,
-                            )),
-                    )
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(foreground)
-                                    .child(agent.display_name()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted_fg)
-                                    .font_family(mono_font.clone())
-                                    .child(default_hint),
-                            ),
-                    );
-
-                let control = h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .when(stacked, |c| c.w_full())
-                    .when(!stacked, |c| c.flex_shrink_0())
-                    .child(
-                        div()
-                            .w(px(260.))
-                            .max_w_full()
-                            .when(stacked, |w| w.flex_1())
-                            .font_family(mono_font.clone())
-                            .child(Input::new(&input).small()),
-                    )
-                    .child(reset_slot);
-
-                page = page.child(
-                    div()
-                        .id(("settings-agent-launch", agent as usize))
-                        .flex()
-                        .when(stacked, |row| row.flex_col().items_start().gap_2())
-                        .when(!stacked, |row| {
-                            row.flex_row().items_center().justify_between().gap_8()
-                        })
-                        .py_2()
-                        .px_2p5()
-                        .mx_neg_2p5()
-                        .rounded_lg()
-                        .when(hit, |row| row.bg(accent_hit))
-                        .when(miss, |row| row.opacity(0.45))
-                        .hover(move |h| h.bg(row_hover))
-                        .on_hover(cx.listener(|_this, _hovered, _window, cx| cx.notify()))
-                        .child(labels)
-                        .child(control),
-                );
-            }
-        }
 
         page = page
             .child(self.section_rule(cx))
@@ -9368,59 +10024,207 @@ mod gpui_tests {
     }
 
     #[gpui::test]
-    fn agents_quick_launch_commands_save_and_reset_in_settings(cx: &mut TestAppContext) {
-        use crate::core::agent_launcher::DetectedAgent;
+    fn agents_launchers_edit_duplicate_reorder_delete_and_restore(cx: &mut TestAppContext) {
+        use crate::core::agent_launcher::{DetectedAgent, menu_launchers};
         use crate::core::cli_agent::CLIAgent;
 
         crate::core::config::pin_test_config_dir();
         let (app, mut vcx) = harness(cx);
+        let initial_detected = vec![
+            DetectedAgent {
+                agent: CLIAgent::Claude,
+                default_command: "claude".into(),
+            },
+            DetectedAgent {
+                agent: CLIAgent::Codex,
+                default_command: "codex".into(),
+            },
+        ];
         app.update_in(&mut vcx, |app, window, cx| {
-            app.installed_agents = vec![
-                DetectedAgent {
-                    agent: CLIAgent::Claude,
-                    default_command: "claude".into(),
-                },
-                DetectedAgent {
-                    agent: CLIAgent::Codex,
-                    default_command: "codex".into(),
-                },
-            ];
+            app.installed_agents = initial_detected.clone();
             app.open_settings_section(SettingsSection::Agents, window, cx);
         });
         vcx.simulate_resize(size(px(1100.), px(800.)));
         vcx.run_until_parked();
 
+        // No-op commit or stale auto rows before viewing Agents keep launchers as None.
+        app.update_in(&mut vcx, |app, _, cx| {
+            app.commit_launcher_rows(cx);
+            if let Some(s) = app.active_settings() {
+                s.launcher_rows_dirty.set(true);
+            }
+            app.installed_agents.push(DetectedAgent {
+                agent: CLIAgent::Cursor,
+                default_command: "cursor-agent".into(),
+            });
+            app.commit_launcher_rows(cx);
+            if let Some(s) = app.active_settings() {
+                s.launcher_rows_dirty.set(false);
+            }
+            app.installed_agents = initial_detected.clone();
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.update(|_, cx| cx.global::<Config>().launchers.clone()),
+            None
+        );
+
+        // Opening an empty custom draft does not materialize until a command is filled.
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.add_custom_launcher(window, cx);
+            app.commit_launcher_rows(cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.update(|_, cx| cx.global::<Config>().launchers.clone()),
+            None
+        );
+        app.update_in(&mut vcx, |app, _, cx| {
+            if let Some(s) = app.active_settings_mut() {
+                s.launcher_rows.pop();
+            }
+            let _ = cx;
+        });
+
+        // Editing a command materializes launchers and clears legacy overrides.
         app.update_in(&mut vcx, |app, window, cx| {
             let input = app
                 .active_settings()
-                .and_then(|s| s.agent_launch_inputs.get("codex").cloned())
-                .expect("codex input exists");
+                .and_then(|s| s.launcher_rows.iter().find(|r| r.id == "codex"))
+                .map(|r| r.command_input.clone())
+                .expect("codex row exists");
             input.update(cx, |state, cx| {
                 state.set_value("codex --yolo", window, cx);
             });
-            app.commit_agent_launch_command("codex", cx);
+            app.commit_launcher_rows(cx);
         });
         vcx.run_until_parked();
 
-        let saved = vcx.update(|_, cx| {
-            cx.global::<Config>()
-                .agent_launch_commands
-                .get("codex")
-                .cloned()
-        });
-        assert_eq!(saved.as_deref(), Some("codex --yolo"));
+        let saved = vcx.update(|_, cx| cx.global::<Config>().launchers.clone());
+        let list = saved.expect("launchers materialized");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[1].command, "codex --yolo");
 
+        // Clearing an existing row's command to blank keeps its last valid command in Config.
         app.update_in(&mut vcx, |app, window, cx| {
-            app.reset_agent_launch_command("codex", window, cx);
+            let input = app
+                .active_settings()
+                .and_then(|s| s.launcher_rows.iter().find(|r| r.id == "codex"))
+                .map(|r| r.command_input.clone())
+                .expect("codex row exists");
+            input.update(cx, |state, cx| {
+                state.set_value("   ", window, cx);
+            });
+            app.commit_launcher_rows(cx);
+        });
+        vcx.run_until_parked();
+        let preserved = vcx.update(|_, cx| cx.global::<Config>().launchers.clone().unwrap());
+        assert_eq!(preserved.len(), 2);
+        assert_eq!(preserved[1].command, "codex --yolo");
+        app.update_in(&mut vcx, |app, window, cx| {
+            let input = app
+                .active_settings()
+                .and_then(|s| s.launcher_rows.iter().find(|r| r.id == "codex"))
+                .map(|r| r.command_input.clone())
+                .expect("codex row exists");
+            input.update(cx, |state, cx| {
+                state.set_value("codex --yolo", window, cx);
+            });
+            app.commit_launcher_rows(cx);
         });
         vcx.run_until_parked();
 
-        let after_reset = vcx.update(|_, cx| {
-            cx.global::<Config>()
-                .agent_launch_commands
-                .get("codex")
-                .cloned()
+        // Duplicate Claude -> suggests Claude YOLO; reorder puts it first.
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.duplicate_launcher_row("claude", window, cx);
+            app.apply_launcher_order(&[1, 0, 2], cx);
         });
-        assert_eq!(after_reset, None);
+        vcx.run_until_parked();
+
+        let reordered =
+            vcx.update(|_, cx| menu_launchers(&initial_detected, cx.global::<Config>()));
+        assert_eq!(reordered.len(), 3);
+        assert_eq!(reordered[0].name, "Claude YOLO");
+        assert_eq!(reordered[1].id, "claude");
+        assert_eq!(reordered[2].id, "codex");
+
+        // Add custom launcher, set terminal icon, then scan a new installed agent.
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.add_custom_launcher(window, cx);
+            if let Some(id) = app
+                .active_settings()
+                .and_then(|s| s.launcher_rows.last().map(|r| r.id.clone()))
+            {
+                let row = app
+                    .active_settings()
+                    .and_then(|s| s.launcher_rows.iter().find(|r| r.id == id))
+                    .unwrap();
+                let name_in = row.name_input.clone();
+                let cmd_in = row.command_input.clone();
+                name_in.update(cx, |st, cx| st.set_value("Herdr", window, cx));
+                cmd_in.update(cx, |st, cx| st.set_value("herdr", window, cx));
+                app.set_launcher_row_agent(&id, Some("terminal".into()), cx);
+            }
+            app.apply_scanned_launchers(
+                vec![
+                    DetectedAgent {
+                        agent: CLIAgent::Claude,
+                        default_command: "claude".into(),
+                    },
+                    DetectedAgent {
+                        agent: CLIAgent::Codex,
+                        default_command: "codex".into(),
+                    },
+                    DetectedAgent {
+                        agent: CLIAgent::Cursor,
+                        default_command: "cursor-agent".into(),
+                    },
+                ],
+                window,
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+
+        let after_scan = vcx.update(|_, cx| cx.global::<Config>().launchers.clone().unwrap());
+        assert_eq!(after_scan.len(), 5);
+        assert_eq!(after_scan[3].name, "Herdr");
+        assert_eq!(after_scan[3].agent.as_deref(), Some("terminal"));
+        assert_eq!(after_scan[4].id, "cursor");
+
+        // Delete every launcher -> persists Some([]) so menu_launchers is empty.
+        app.update_in(&mut vcx, |app, _, cx| {
+            let ids: Vec<String> = app
+                .active_settings()
+                .map(|s| s.launcher_rows.iter().map(|r| r.id.clone()).collect())
+                .unwrap_or_default();
+            for id in ids {
+                app.delete_launcher_row(&id, cx);
+            }
+        });
+        vcx.run_until_parked();
+
+        let emptied = vcx.update(|_, cx| cx.global::<Config>().launchers.clone());
+        assert_eq!(emptied, Some(Vec::new()));
+        assert!(
+            vcx.update(|_, cx| menu_launchers(&initial_detected, cx.global::<Config>()))
+                .is_empty()
+        );
+
+        // Restore defaults returns launchers to None.
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.restore_default_launchers(window, cx);
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(
+            vcx.update(|_, cx| cx.global::<Config>().launchers.clone()),
+            None
+        );
+        assert_eq!(
+            vcx.update(|_, cx| menu_launchers(&initial_detected, cx.global::<Config>()))
+                .len(),
+            2
+        );
     }
 }

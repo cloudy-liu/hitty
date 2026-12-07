@@ -558,16 +558,34 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SettingsAgentsIntroDesc => {
             "Hooks give panes running these agents live status (working / waiting / done) in the tab bar. Only inside Hitty."
         }
-        L10nKey::SettingsAgentLaunchHeading => "Quick launch commands",
+        L10nKey::SettingsAgentLaunchHeading => "Quick launch",
         L10nKey::SettingsAgentLaunchDesc => {
-            "Command run when launching an agent from a sidebar directory's + button. Leave blank to use the default command."
+            "Entries in the sidebar directory + menu. Drag to reorder, edit commands, or add your own."
         }
-        L10nKey::SettingsAgentLaunchDefault => "Default: {command}",
-        L10nKey::SettingsAgentLaunchReset => "Reset to default command",
-        L10nKey::SettingsAgentLaunchEmpty => "No supported CLI agents were found on PATH.",
+        L10nKey::SettingsLauncherModeAuto => "Auto-detected",
+        L10nKey::SettingsLauncherModeCustom => "Customized",
+        L10nKey::SettingsLauncherAdd => "Add",
+        L10nKey::SettingsLauncherAddInstalled => "Installed",
+        L10nKey::SettingsLauncherAddOther => "Other agents",
+        L10nKey::SettingsLauncherAddCustom => "Custom command…",
+        L10nKey::SettingsLauncherScan => "Scan installed agents",
+        L10nKey::SettingsLauncherRestoreDefaults => "Restore defaults",
+        L10nKey::SettingsLauncherIconAuto => "Auto-detect",
+        L10nKey::SettingsLauncherIconTerminal => "Terminal",
+        L10nKey::SettingsLauncherNamePlaceholder => "Display name",
+        L10nKey::SettingsLauncherCommandPlaceholder => "Command, e.g. codex --yolo",
+        L10nKey::SettingsLauncherCommandRequired => "Command is required",
+        L10nKey::SettingsLauncherDragTooltip => "Drag to reorder",
+        L10nKey::SettingsLauncherDuplicate => "Duplicate",
+        L10nKey::SettingsLauncherEmpty => {
+            "No launchers configured. Clicking + opens Terminal directly."
+        }
+        L10nKey::SettingsLauncherScanAdded => "Added {names}",
+        L10nKey::SettingsLauncherScanUpToDate => "All installed agents are already in the list.",
+        L10nKey::SettingsLauncherRestored => "Restored auto-detected defaults.",
         L10nKey::SettingsAgentHooksHeading => "Status hooks",
         L10nKey::SettingsSearchAgentLaunchKeywords => {
-            "quick launch command args yolo alias sidebar plus codex claude"
+            "quick launch launcher command args yolo alias sidebar plus custom add reorder delete"
         }
         L10nKey::SettingsReadingAgentConfig => "Reading this machine's agent config…",
         L10nKey::SettingsStatusNotInstalled => "Not installed",
@@ -1947,6 +1965,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SidebarNewTabHere => "New Tab Here",
         L10nKey::SidebarNewTabIn => "New tab in {name}",
         L10nKey::SidebarLaunchTerminal => "Terminal",
+        L10nKey::SidebarManageLaunchers => "Manage Launchers…",
         L10nKey::SidebarCollapseOthers => "Collapse Others",
         L10nKey::SidebarCollapseAll => "Collapse All",
         L10nKey::SidebarExpandAll => "Expand All",

@@ -1636,9 +1636,12 @@ impl HittyApp {
                             let new_key = section.key.clone();
                             #[cfg(feature = "markdown-visual-tests")]
                             let measured_key = new_key.clone();
-                            let launch_agents = self.installed_agents.clone();
+                            let launchers = crate::core::agent_launcher::menu_launchers(
+                                &self.installed_agents,
+                                cx.global::<Config>(),
+                            );
                             let launch_app = dropdown_app.clone();
-                            let button_el: AnyElement = if is_local && !launch_agents.is_empty() {
+                            let button_el: AnyElement = if is_local && !launchers.is_empty() {
                                 let claude_icon = claude_product_icon.clone();
                                 Button::new(("sidebar-group-new", group_ix))
                                     .icon(Icon::empty().path("icons/plus.svg"))
@@ -1650,7 +1653,7 @@ impl HittyApp {
                                             menu,
                                             &launch_app,
                                             new_key.clone(),
-                                            &launch_agents,
+                                            &launchers,
                                             &claude_icon,
                                         )
                                     })
@@ -2507,11 +2510,10 @@ impl HittyApp {
         }
     }
 
-    fn new_agent_tab_in_group(
+    fn new_launcher_tab_in_group(
         &mut self,
         key: Option<PathBuf>,
-        agent: crate::core::cli_agent::CLIAgent,
-        default_command: String,
+        command: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2519,11 +2521,6 @@ impl HittyApp {
             return;
         }
         self.unfold_group(&group_name_key(&key), cx);
-        let command = crate::core::agent_launcher::effective_launch_command(
-            agent,
-            &default_command,
-            cx.global::<Config>(),
-        );
         self.new_tab_at_with_command(key, command, window, cx);
     }
 
@@ -2531,7 +2528,7 @@ impl HittyApp {
         mut menu: PopupMenu,
         app: &gpui::WeakEntity<Self>,
         key: Option<PathBuf>,
-        agents: &[crate::core::agent_launcher::DetectedAgent],
+        launchers: &[crate::core::config::LauncherEntry],
         claude_icon: &Option<gpui::ImageSource>,
     ) -> PopupMenu {
         menu = menu.min_w(px(176.));
@@ -2571,21 +2568,20 @@ impl HittyApp {
                 });
             }),
         );
-        if !agents.is_empty() {
+        if !launchers.is_empty() {
             menu = menu.item(PopupMenuItem::separator());
-            for detected in agents {
-                let agent = detected.agent;
-                let default_command = detected.default_command.clone();
+            for entry in launchers {
+                let resolved_agent = crate::core::agent_launcher::resolve_launcher_agent(
+                    entry.agent.as_deref(),
+                    &entry.command,
+                );
+                let label = entry.display_name().to_string();
+                let command = entry.command.trim().to_string();
                 let claude = claude_icon.clone();
-                let app_agent = app.clone();
-                let agent_key = key.clone();
+                let app_launcher = app.clone();
+                let launcher_key = key.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_window, cx| {
-                        let artwork = super::sidebar_agent_icons::selected_product_icon(
-                            agent,
-                            &claude,
-                            cx.global::<Config>(),
-                        );
                         h_flex()
                             .items_center()
                             .gap_2()
@@ -2596,8 +2592,11 @@ impl HittyApp {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(super::sidebar_agent_icons::agent_icon(
-                                        agent, artwork, 16., cx,
+                                    .child(super::sidebar_agent_icons::launcher_icon(
+                                        resolved_agent,
+                                        &claude,
+                                        16.,
+                                        cx,
                                     )),
                             )
                             .child(
@@ -2606,15 +2605,14 @@ impl HittyApp {
                                     .min_w_0()
                                     .truncate()
                                     .text_sm()
-                                    .child(agent.display_name()),
+                                    .child(label.clone()),
                             )
                     })
                     .on_click(move |_, window, cx| {
-                        let _ = app_agent.update(cx, |this, cx| {
-                            this.new_agent_tab_in_group(
-                                agent_key.clone(),
-                                agent,
-                                default_command.clone(),
+                        let _ = app_launcher.update(cx, |this, cx| {
+                            this.new_launcher_tab_in_group(
+                                launcher_key.clone(),
+                                command.clone(),
                                 window,
                                 cx,
                             );
@@ -2623,6 +2621,45 @@ impl HittyApp {
                 );
             }
         }
+        let app_manage = app.clone();
+        menu = menu.item(PopupMenuItem::separator()).item(
+            PopupMenuItem::element(|_window, cx| {
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .size(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::Settings)
+                                    .size(px(14.))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t(L10nKey::SidebarManageLaunchers)),
+                    )
+            })
+            .on_click(move |_, window, cx| {
+                let _ = app_manage.update(cx, |this, cx| {
+                    this.open_settings_section(
+                        crate::ui::settings::SettingsSection::Agents,
+                        window,
+                        cx,
+                    );
+                });
+            }),
+        );
         menu
     }
 

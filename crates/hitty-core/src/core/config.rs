@@ -429,6 +429,16 @@ pub struct Config {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub agent_launch_commands: BTreeMap<String, String>,
+    /// Ordered sidebar directory `+` launcher entries once the user edits the
+    /// list. `None` keeps automatic PATH discovery merged with legacy
+    /// `agent_launch_commands`; `Some(vec![])` intentionally disables all extra
+    /// launchers so clicking `+` opens a plain terminal directly.
+    #[serde(
+        default,
+        deserialize_with = "de_lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub launchers: Option<Vec<LauncherEntry>>,
     #[serde(default = "default_true")]
     pub restore_agent_sessions: bool,
     /// Give each pane its own shell history instead of one file every pane
@@ -625,6 +635,100 @@ pub struct CustomShell {
     pub args: Vec<String>,
 }
 
+/// An entry in the sidebar directory `+` launch menu, persisted once the user
+/// adds, edits, duplicates, removes, or reorders launchers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct LauncherEntry {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
+impl LauncherEntry {
+    /// Label rendered in the `+` menu: the configured display name, or the
+    /// trimmed command when the name is left blank.
+    pub fn display_name(&self) -> &str {
+        let name = self.name.trim();
+        if name.is_empty() {
+            self.command.trim()
+        } else {
+            name
+        }
+    }
+}
+
+fn sanitize_launchers(entries: Vec<LauncherEntry>) -> Vec<LauncherEntry> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let command = entry.command.trim().to_string();
+        if command.is_empty() {
+            continue;
+        }
+        let name = entry.name.trim().to_string();
+        let agent = entry
+            .agent
+            .map(|a| a.trim().to_ascii_lowercase())
+            .filter(|a| !a.is_empty());
+        let raw_id = entry.id.trim();
+        let id = if !raw_id.is_empty() {
+            unique_from_seed(&mut seen, raw_id)
+        } else {
+            let source = if name.is_empty() { &command } else { &name };
+            unique_from_seed(&mut seen, &slugify_launcher_seed(source))
+        };
+        out.push(LauncherEntry {
+            id,
+            name,
+            command,
+            agent,
+        });
+    }
+    out
+}
+
+/// Returns a deterministic unique launcher ID derived from `seed`, appending
+/// `-2`, `-3`, ... when `taken` already contains that ID.
+pub fn unique_launcher_id<'a>(taken: impl Iterator<Item = &'a str>, seed: &str) -> String {
+    let mut seen: std::collections::HashSet<String> = taken.map(ToOwned::to_owned).collect();
+    unique_from_seed(&mut seen, &slugify_launcher_seed(seed))
+}
+
+fn unique_from_seed(seen: &mut std::collections::HashSet<String>, seed: &str) -> String {
+    let mut id = seed.to_string();
+    let mut suffix = 2usize;
+    while !seen.insert(id.clone()) {
+        id = format!("{seed}-{suffix}");
+        suffix += 1;
+    }
+    id
+}
+
+fn slugify_launcher_seed(source: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_dash = true;
+    for ch in source.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "launcher".to_string()
+    } else {
+        slug
+    }
+}
+
 pub fn default_font_fallbacks() -> Vec<String> {
     let names: &[&str] = if cfg!(target_os = "macos") {
         &[
@@ -765,6 +869,7 @@ impl Default for Config {
             command_frecency: HashMap::new(),
             agent_commands: HashMap::new(),
             agent_launch_commands: BTreeMap::new(),
+            launchers: None,
             restore_agent_sessions: true,
             per_pane_history: false,
             quarantined: false,
@@ -951,6 +1056,7 @@ impl Config {
                 (!slug.is_empty() && !command.is_empty()).then_some((slug, command))
             })
             .collect();
+        self.launchers = self.launchers.take().map(sanitize_launchers);
     }
 
     pub fn save(&self) {
@@ -2791,5 +2897,61 @@ mod tests {
                 .expect("a mistyped agent_launch_commands must not break the rest of config.json");
         assert!(lenient.agent_launch_commands.is_empty());
         assert_eq!(lenient.font_size, 16.0);
+    }
+
+    #[test]
+    fn launchers_default_none_round_trip_empty_and_sanitize() {
+        let cfg = Config::default();
+        assert_eq!(cfg.launchers, None);
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(!json.contains("launchers"));
+
+        let empty = Config {
+            launchers: Some(Vec::new()),
+            ..Config::default()
+        };
+        let empty_json = serde_json::to_string(&empty).unwrap();
+        assert!(empty_json.contains("\"launchers\":[]"));
+        let empty_back: Config = serde_json::from_str(&empty_json).unwrap();
+        assert_eq!(empty_back.launchers, Some(Vec::new()));
+
+        let mut dirty: Config = serde_json::from_str(
+            r#"{
+                "launchers": [
+                    {"id": " claude ", "name": "  Claude Code ", "command": " claude ", "agent": " Claude "},
+                    {"id": "claude", "name": "", "command": " claude --dangerously-skip-permissions ", "agent": "CLAUDE"},
+                    {"id": "", "name": "Herdr", "command": "  herdr  "},
+                    {"id": "blank", "name": "Ignored", "command": "   "}
+                ]
+            }"#,
+        )
+        .unwrap();
+        dirty.sanitize();
+        let list = dirty.launchers.as_ref().expect("Some launchers preserved");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].id, "claude");
+        assert_eq!(list[0].name, "Claude Code");
+        assert_eq!(list[0].command, "claude");
+        assert_eq!(list[0].agent.as_deref(), Some("claude"));
+        assert_eq!(list[0].display_name(), "Claude Code");
+
+        assert_eq!(list[1].id, "claude-2");
+        assert_eq!(list[1].name, "");
+        assert_eq!(list[1].command, "claude --dangerously-skip-permissions");
+        assert_eq!(list[1].agent.as_deref(), Some("claude"));
+        assert_eq!(
+            list[1].display_name(),
+            "claude --dangerously-skip-permissions"
+        );
+
+        assert_eq!(list[2].id, "herdr");
+        assert_eq!(list[2].name, "Herdr");
+        assert_eq!(list[2].command, "herdr");
+        assert_eq!(list[2].agent, None);
+
+        let lenient: Config = serde_json::from_str(r#"{"font_size": 15.0, "launchers": "bad"}"#)
+            .expect("a mistyped launchers field must not break the rest of config.json");
+        assert_eq!(lenient.launchers, None);
+        assert_eq!(lenient.font_size, 15.0);
     }
 }

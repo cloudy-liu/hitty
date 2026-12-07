@@ -36,7 +36,9 @@ use crate::ui::palette::{
 use crate::ui::pane::{CloseOutcome, Dir, Pane, PaneSlot};
 use crate::ui::presets::Fill;
 use crate::ui::scm::ScmIntent;
-use crate::ui::settings::{Recording, SettingsSection, SettingsState, ThemeEditor};
+use crate::ui::settings::{
+    LauncherRowState, Recording, SettingsSection, SettingsState, ThemeEditor,
+};
 use crate::ui::theme::{apply_theme, set_menus};
 
 /// What to start in a pane that is about to be opened.
@@ -3319,6 +3321,11 @@ impl HittyApp {
             let _ = this.update(cx, |app, cx| {
                 if app.installed_agents != detected {
                     app.installed_agents = detected;
+                    if let Some(s) = app.active_settings()
+                        && cx.global::<Config>().launchers.is_none()
+                    {
+                        s.launcher_rows_dirty.set(true);
+                    }
                     cx.notify();
                 }
             });
@@ -5918,7 +5925,7 @@ impl HittyApp {
             self.build_shell_inputs(&mut subs, window, cx);
         let link_file_command_input = self.build_link_file_command_input(&mut subs, window, cx);
         let http_proxy_input = self.build_http_proxy_input(&mut subs, window, cx);
-        let agent_launch_inputs = self.build_agent_launch_inputs(&mut subs, window, cx);
+        let launcher_rows = self.build_launcher_rows(window, cx);
         let scroll_slider = self.build_scroll_slider(&mut subs, window, cx);
         let window_opacity_slider = self.build_window_opacity_slider(&mut subs, window, cx);
         let theme_search = cx.new(|cx| {
@@ -6029,7 +6036,9 @@ impl HittyApp {
             agent_hooks_states: crate::ui::settings::AgentHooksView::Loading,
             agent_hooks_seq: 0,
             agent_hooks_note: None,
-            agent_launch_inputs,
+            launcher_rows,
+            launcher_rows_dirty: Cell::new(false),
+            launcher_note: None,
             _subs: subs,
         });
         let search_focus = self
@@ -6425,114 +6434,378 @@ impl HittyApp {
         input
     }
 
-    fn build_agent_launch_inputs(
-        &mut self,
-        subs: &mut Vec<Subscription>,
+    fn make_launcher_row(
+        &self,
+        entry: crate::core::config::LauncherEntry,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> std::collections::HashMap<String, Entity<InputState>> {
-        use crate::core::agent_launcher::default_command_for;
-        use crate::core::cli_agent::CLIAgent;
-
-        let mut inputs = std::collections::HashMap::with_capacity(CLIAgent::ALL.len());
-        for agent in CLIAgent::ALL {
-            let slug = agent.slug().to_string();
-            let default_cmd = self
-                .installed_agents
-                .iter()
-                .find(|entry| entry.agent == agent)
-                .map(|entry| entry.default_command.clone())
-                .unwrap_or_else(|| default_command_for(agent, None));
-            let value = cx
-                .global::<Config>()
-                .agent_launch_commands
-                .get(&slug)
-                .cloned()
-                .unwrap_or_default();
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(default_cmd)
-                    .default_value(value)
-            });
-            let commit_slug = slug.clone();
+    ) -> LauncherRowState {
+        let saved_command = entry.command.trim().to_string();
+        let name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t(L10nKey::SettingsLauncherNamePlaceholder))
+                .default_value(entry.name.clone())
+        });
+        let command_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t(L10nKey::SettingsLauncherCommandPlaceholder))
+                .default_value(entry.command.clone())
+        });
+        let mut subs = Vec::with_capacity(2);
+        for input in [&name_input, &command_input] {
             subs.push(
-                cx.subscribe_in(&input, window, move |this, _i, ev, _w, cx| match ev {
+                cx.subscribe_in(input, window, move |this, _i, ev, _w, cx| match ev {
                     InputEvent::Change => cx.notify(),
                     InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                        this.commit_agent_launch_command(&commit_slug, cx);
+                        this.commit_launcher_rows(cx);
                     }
                     _ => {}
                 }),
             );
-            inputs.insert(slug, input);
         }
-        inputs
+        LauncherRowState {
+            id: entry.id,
+            agent: entry.agent,
+            saved_command,
+            name_input,
+            command_input,
+            _subs: subs,
+        }
     }
 
-    pub(crate) fn commit_agent_launch_command(&mut self, slug: &str, cx: &mut Context<Self>) {
-        let Some(value) = self.active_settings().and_then(|s| {
-            s.agent_launch_inputs
-                .get(slug)
-                .map(|input| input.read(cx).value().trim().to_string())
-        }) else {
+    fn entries_to_launcher_rows(
+        &self,
+        entries: Vec<crate::core::config::LauncherEntry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<LauncherRowState> {
+        entries
+            .into_iter()
+            .map(|entry| self.make_launcher_row(entry, window, cx))
+            .collect()
+    }
+
+    fn build_launcher_rows(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<LauncherRowState> {
+        let entries = crate::core::agent_launcher::editable_launchers(
+            &self.installed_agents,
+            cx.global::<Config>(),
+        );
+        self.entries_to_launcher_rows(entries, window, cx)
+    }
+
+    pub(crate) fn rebuild_auto_launcher_rows(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.global::<Config>().launchers.is_some() {
             return;
+        }
+        let rows = self.build_launcher_rows(window, cx);
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_rows = rows;
+            s.launcher_rows_dirty.set(false);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn launcher_entries_snapshot(
+        &self,
+        cx: &App,
+    ) -> Vec<crate::core::config::LauncherEntry> {
+        self.active_settings()
+            .map(|s| {
+                s.launcher_rows
+                    .iter()
+                    .map(|row| crate::core::config::LauncherEntry {
+                        id: row.id.clone(),
+                        name: row.name_input.read(cx).value().trim().to_string(),
+                        command: row.command_input.read(cx).value().trim().to_string(),
+                        agent: row.agent.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Reads all launcher rows for persistence. Rows with a blank live command
+    /// keep their last valid `saved_command` (preventing accidental deletion on
+    /// focus loss); brand-new unsaved drafts (`saved_command` also blank) are
+    /// skipped until a non-empty command is entered.
+    fn launcher_entries_for_save(&mut self, cx: &App) -> Vec<crate::core::config::LauncherEntry> {
+        let Some(s) = self.active_settings_mut() else {
+            return Vec::new();
         };
+        let mut out = Vec::with_capacity(s.launcher_rows.len());
+        for row in &mut s.launcher_rows {
+            let name = row.name_input.read(cx).value().trim().to_string();
+            let live_cmd = row.command_input.read(cx).value().trim().to_string();
+            let command = if live_cmd.is_empty() {
+                if row.saved_command.is_empty() {
+                    continue;
+                }
+                row.saved_command.clone()
+            } else {
+                row.saved_command = live_cmd.clone();
+                live_cmd
+            };
+            out.push(crate::core::config::LauncherEntry {
+                id: row.id.clone(),
+                name,
+                command,
+                agent: row.agent.clone(),
+            });
+        }
+        out
+    }
+
+    fn persist_launcher_entries(
+        &mut self,
+        entries: Vec<crate::core::config::LauncherEntry>,
+        cx: &mut Context<Self>,
+    ) {
         let cfg = cx.global_mut::<Config>();
-        let changed = if value.is_empty() {
-            cfg.agent_launch_commands.remove(slug).is_some()
-        } else if cfg.agent_launch_commands.get(slug) == Some(&value) {
-            false
-        } else {
-            cfg.agent_launch_commands.insert(slug.to_string(), value);
-            true
-        };
+        let changed =
+            cfg.launchers.as_ref() != Some(&entries) || !cfg.agent_launch_commands.is_empty();
         if changed {
+            cfg.launchers = Some(entries);
+            cfg.agent_launch_commands.clear();
             cfg.save();
             cx.notify();
         }
     }
 
-    fn commit_all_agent_launch_commands(&mut self, cx: &mut Context<Self>) {
-        let Some(pending): Option<Vec<(String, String)>> = self.active_settings().map(|s| {
-            s.agent_launch_inputs
-                .iter()
-                .map(|(slug, input)| (slug.clone(), input.read(cx).value().trim().to_string()))
-                .collect()
-        }) else {
-            return;
-        };
-        let cfg = cx.global_mut::<Config>();
-        let mut changed = false;
-        for (slug, value) in pending {
-            if value.is_empty() {
-                changed |= cfg.agent_launch_commands.remove(&slug).is_some();
-            } else if cfg.agent_launch_commands.get(&slug) != Some(&value) {
-                cfg.agent_launch_commands.insert(slug, value);
-                changed = true;
-            }
-        }
-        if changed {
-            cfg.save();
-        }
+    fn persist_launcher_rows(&mut self, cx: &mut Context<Self>) {
+        let entries = self.launcher_entries_for_save(cx);
+        self.persist_launcher_entries(entries, cx);
     }
 
-    pub(crate) fn reset_agent_launch_command(
+    pub(crate) fn commit_launcher_rows(&mut self, cx: &mut Context<Self>) {
+        let is_auto = cx.global::<Config>().launchers.is_none();
+        if is_auto
+            && self
+                .active_settings()
+                .is_some_and(|s| s.launcher_rows_dirty.get())
+        {
+            return;
+        }
+        let entries = self.launcher_entries_for_save(cx);
+        let cfg = cx.global::<Config>();
+        if is_auto {
+            let baseline =
+                crate::core::agent_launcher::editable_launchers(&self.installed_agents, cfg);
+            if entries == baseline {
+                return;
+            }
+        } else if cfg.launchers.as_ref() == Some(&entries) {
+            return;
+        }
+        self.persist_launcher_entries(entries, cx);
+    }
+
+    pub(crate) fn add_builtin_launcher(
         &mut self,
-        slug: &str,
+        agent: crate::core::cli_agent::CLIAgent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(input) = self
-            .active_settings()
-            .and_then(|s| s.agent_launch_inputs.get(slug).cloned())
-        {
-            input.update(cx, |state, cx| state.set_value("", window, cx));
+        let current = self.launcher_entries_snapshot(cx);
+        let entry = crate::core::agent_launcher::builtin_launcher_entry(
+            agent,
+            &current,
+            &self.installed_agents,
+        );
+        let row = self.make_launcher_row(entry, window, cx);
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_rows.push(row);
+            s.launcher_note = None;
         }
+        self.persist_launcher_rows(cx);
+    }
+
+    pub(crate) fn add_custom_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.launcher_entries_snapshot(cx);
+        let id = crate::core::config::unique_launcher_id(
+            current.iter().map(|e| e.id.as_str()),
+            "custom",
+        );
+        let entry = crate::core::config::LauncherEntry {
+            id,
+            name: String::new(),
+            command: String::new(),
+            agent: None,
+        };
+        let row = self.make_launcher_row(entry, window, cx);
+        let focus = row.name_input.read(cx).focus_handle(cx);
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_rows.push(row);
+            s.launcher_note = None;
+        }
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn duplicate_launcher_row(
+        &mut self,
+        row_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.launcher_entries_snapshot(cx);
+        let Some(index) = current.iter().position(|e| e.id == row_id) else {
+            return;
+        };
+        let Some(dup) = crate::core::agent_launcher::duplicate_launcher(&current, index) else {
+            return;
+        };
+        let row = self.make_launcher_row(dup, window, cx);
+        let focus = row.name_input.read(cx).focus_handle(cx);
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_rows.insert(index + 1, row);
+            s.launcher_note = None;
+        }
+        window.focus(&focus, cx);
+        self.persist_launcher_rows(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn delete_launcher_row(&mut self, row_id: &str, cx: &mut Context<Self>) {
+        let Some(s) = self.active_settings_mut() else {
+            return;
+        };
+        let before = s.launcher_rows.len();
+        s.launcher_rows.retain(|row| row.id != row_id);
+        if s.launcher_rows.len() == before {
+            return;
+        }
+        s.launcher_note = None;
+        self.persist_launcher_rows(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn set_launcher_row_agent(
+        &mut self,
+        row_id: &str,
+        agent: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(s) = self.active_settings_mut() else {
+            return;
+        };
+        let Some(row) = s.launcher_rows.iter_mut().find(|r| r.id == row_id) else {
+            return;
+        };
+        if row.agent == agent {
+            return;
+        }
+        row.agent = agent;
+        self.commit_launcher_rows(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn apply_launcher_order(&mut self, order: &[usize], cx: &mut Context<Self>) {
+        let Some(s) = self.active_settings_mut() else {
+            return;
+        };
+        let len = s.launcher_rows.len();
+        if order.len() != len {
+            return;
+        }
+        let mut seen = vec![false; len];
+        if order
+            .iter()
+            .any(|&idx| idx >= len || std::mem::replace(&mut seen[idx], true))
+        {
+            return;
+        }
+        if order.iter().enumerate().all(|(i, &src)| i == src) {
+            return;
+        }
+        let mut slots: Vec<Option<LauncherRowState>> =
+            s.launcher_rows.drain(..).map(Some).collect();
+        s.launcher_rows = order
+            .iter()
+            .map(|&src| slots[src].take().expect("valid permutation"))
+            .collect();
+        s.launcher_note = None;
+        self.persist_launcher_rows(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn scan_launchers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let detected = cx
+                .background_executor()
+                .spawn(async { crate::core::agent_launcher::detect_installed_agents() })
+                .await;
+            let _ = cx.update_window(handle, |_, window, cx| {
+                let _ = this.update(cx, |app, cx| {
+                    app.apply_scanned_launchers(detected, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn apply_scanned_launchers(
+        &mut self,
+        detected: Vec<crate::core::agent_launcher::DetectedAgent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.installed_agents = detected.clone();
+        let mut current = self.launcher_entries_snapshot(cx);
+        let prev_len = current.len();
+        let added = crate::core::agent_launcher::scan_new_launchers(&mut current, &detected);
+        if added.is_empty() {
+            if let Some(s) = self.active_settings_mut() {
+                s.launcher_note = Some(t(L10nKey::SettingsLauncherScanUpToDate).to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let new_rows =
+            self.entries_to_launcher_rows(current.into_iter().skip(prev_len).collect(), window, cx);
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_rows.extend(new_rows);
+            s.launcher_note = Some(t_fmt(
+                L10nKey::SettingsLauncherScanAdded,
+                &[("names", &added.join(", "))],
+            ));
+        }
+        self.persist_launcher_rows(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn restore_default_launchers(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let cfg = cx.global_mut::<Config>();
-        if cfg.agent_launch_commands.remove(slug).is_some() {
-            cfg.save();
+        cfg.launchers = None;
+        cfg.agent_launch_commands.clear();
+        cfg.save();
+
+        let rows = self.build_launcher_rows(window, cx);
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_rows = rows;
+            s.launcher_rows_dirty.set(false);
+            s.launcher_note = Some(t(L10nKey::SettingsLauncherRestored).to_string());
         }
         cx.notify();
+    }
+
+    pub(crate) fn dismiss_launcher_note(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.active_settings_mut() {
+            s.launcher_note = None;
+            cx.notify();
+        }
     }
 
     fn commit_http_proxy(&mut self, cx: &mut Context<Self>) {
@@ -6633,7 +6906,7 @@ impl HittyApp {
     }
 
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.commit_all_agent_launch_commands(cx);
+        self.commit_launcher_rows(cx);
         if self.settings.take().is_some() {
             self.focus_active(window, cx);
             cx.notify();
@@ -7904,6 +8177,9 @@ impl Render for HittyApp {
                         self.update_config(cx, |cfg| {
                             cfg.sidebar_pinned_groups = pinned;
                         });
+                    }
+                    crate::ui::reorder::PendingOrder::Launchers(order) => {
+                        self.apply_launcher_order(&order, cx);
                     }
                 }
             }

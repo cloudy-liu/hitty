@@ -497,16 +497,32 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsAgentsIntroDesc => {
             "hook 让跑这些 agent 的窗格在标签栏实时显示状态（进行中 / 等待中 / 已完成）。仅在 Hitty 内生效。"
         }
-        L10nKey::SettingsAgentLaunchHeading => "快捷启动命令",
+        L10nKey::SettingsAgentLaunchHeading => "快捷启动项",
         L10nKey::SettingsAgentLaunchDesc => {
-            "从侧栏目录标题的 + 按钮启动对应 Agent 时执行的命令。留空则使用默认命令。"
+            "侧栏目录 + 菜单中的启动项。可拖拽排序、修改命令或添加自定义项。"
         }
-        L10nKey::SettingsAgentLaunchDefault => "默认：{command}",
-        L10nKey::SettingsAgentLaunchReset => "恢复默认命令",
-        L10nKey::SettingsAgentLaunchEmpty => "未在 PATH 中检测到受支持的 CLI Agent。",
+        L10nKey::SettingsLauncherModeAuto => "自动发现",
+        L10nKey::SettingsLauncherModeCustom => "已自定义",
+        L10nKey::SettingsLauncherAdd => "添加",
+        L10nKey::SettingsLauncherAddInstalled => "已安装（未添加）",
+        L10nKey::SettingsLauncherAddOther => "其他内置 Agent",
+        L10nKey::SettingsLauncherAddCustom => "自定义命令…",
+        L10nKey::SettingsLauncherScan => "扫描已安装 Agent",
+        L10nKey::SettingsLauncherRestoreDefaults => "恢复默认",
+        L10nKey::SettingsLauncherIconAuto => "自动识别",
+        L10nKey::SettingsLauncherIconTerminal => "通用终端",
+        L10nKey::SettingsLauncherNamePlaceholder => "显示名称",
+        L10nKey::SettingsLauncherCommandPlaceholder => "启动命令，如 codex --yolo",
+        L10nKey::SettingsLauncherCommandRequired => "命令不能为空",
+        L10nKey::SettingsLauncherDragTooltip => "拖动调整顺序",
+        L10nKey::SettingsLauncherDuplicate => "复制",
+        L10nKey::SettingsLauncherEmpty => "未配置启动项，点击目录 + 将直接打开终端。",
+        L10nKey::SettingsLauncherScanAdded => "已追加：{names}",
+        L10nKey::SettingsLauncherScanUpToDate => "已安装的 Agent 均已在列表中。",
+        L10nKey::SettingsLauncherRestored => "已恢复自动发现默认列表。",
         L10nKey::SettingsAgentHooksHeading => "状态 Hook",
         L10nKey::SettingsSearchAgentLaunchKeywords => {
-            "快捷启动 命令 参数 yolo 别名 侧栏 加号 codex claude"
+            "快捷启动 启动项 命令 参数 yolo 别名 侧栏 加号 自定义 添加 删除 排序"
         }
         L10nKey::SettingsReadingAgentConfig => "正在读取这台机器的 agent 配置…",
         L10nKey::SettingsStatusNotInstalled => "未安装",
@@ -1842,6 +1858,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SidebarNewTabHere => "在此新建标签页",
         L10nKey::SidebarNewTabIn => "在 {name} 中新建标签页",
         L10nKey::SidebarLaunchTerminal => "终端",
+        L10nKey::SidebarManageLaunchers => "管理启动项…",
         L10nKey::SidebarCollapseOthers => "折叠其他",
         L10nKey::SidebarCollapseAll => "全部折叠",
         L10nKey::SidebarExpandAll => "全部展开",
