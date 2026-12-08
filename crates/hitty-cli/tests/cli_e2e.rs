@@ -100,6 +100,10 @@ fn main() {
             prompt_reaches_the_agent_cleanly_and_settles_from_done,
         ),
         (
+            "hc_background_workers_list_show_park_and_end_with_ownership_isolation",
+            hc_background_workers_list_show_park_and_end_with_ownership_isolation,
+        ),
+        (
             "screen_only_permission_cancels_a_queued_ask",
             screen_only_permission_cancels_a_queued_ask,
         ),
@@ -1786,4 +1790,407 @@ fn capture_plain_returns_text_not_escapes(daemon: &Daemon) {
         );
         std::thread::sleep(Duration::from_millis(200));
     }
+}
+
+fn hc_background_workers_list_show_park_and_end_with_ownership_isolation(daemon: &Daemon) {
+    let Some(hc_bin) = std::env::var_os("HITTY_CLI_E2E_HC") else {
+        let listed = daemon.run_json(&["worker", "ls"]);
+        assert_eq!(
+            listed["workers"],
+            serde_json::json!([]),
+            "passive worker listing without hc should return empty: {listed}"
+        );
+        return;
+    };
+
+    let profile = daemon.dir.path().to_path_buf();
+    let session = format!(
+        "hitty-c-e2e-{:x}",
+        hitty_core::host::fnv1a64(profile.to_string_lossy().as_bytes())
+    );
+    let xdg_config = profile.join("hc-config");
+    let xdg_state = profile.join("hc-state");
+
+    struct IsolatedHcGuard {
+        hc_bin: std::ffi::OsString,
+        session: String,
+        xdg_config: PathBuf,
+        xdg_state: PathBuf,
+    }
+
+    impl Drop for IsolatedHcGuard {
+        fn drop(&mut self) {
+            let _ = Command::new(&self.hc_bin)
+                .args(["server", "stop"])
+                .env("HC_SESSION", &self.session)
+                .env_remove("HC_SOCKET")
+                .env_remove("HC_TERMINAL_ID")
+                .env("XDG_CONFIG_HOME", &self.xdg_config)
+                .env("XDG_STATE_HOME", &self.xdg_state)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+
+    let _hc_guard = IsolatedHcGuard {
+        hc_bin: hc_bin.clone(),
+        session: session.clone(),
+        xdg_config: xdg_config.clone(),
+        xdg_state: xdg_state.clone(),
+    };
+
+    let hc_json = |args: &[&str]| -> serde_json::Value {
+        let out = Command::new(&hc_bin)
+            .args(args)
+            .env("HC_SESSION", &session)
+            .env_remove("HC_SOCKET")
+            .env_remove("HC_TERMINAL_ID")
+            .env("XDG_CONFIG_HOME", &xdg_config)
+            .env("XDG_STATE_HOME", &xdg_state)
+            .output()
+            .unwrap_or_else(|e| panic!("failed running isolated hc {args:?}: {e}"));
+        assert!(
+            out.status.success(),
+            "isolated hc {args:?} failed ({}): {}{}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+            panic!(
+                "isolated hc {args:?} did not emit JSON ({e}): {}",
+                String::from_utf8_lossy(&out.stdout)
+            )
+        })
+    };
+
+    let created = daemon.run_json(&["new", &workdir()]);
+    let ws_id = created["id"]
+        .as_str()
+        .expect("new prints workspace id")
+        .to_string();
+    let caller = created["pane"].as_u64().expect("new prints pane id");
+
+    let panes = daemon.run_json(&["pane", "ls", "--all"]);
+    let caller_entry = panes["panes"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|p| p["pane"].as_u64() == Some(caller)))
+        .unwrap_or_else(|| panic!("caller pane %{caller} missing from pane ls --all: {panes}"));
+    assert_eq!(
+        caller_entry["runtime"]["engine"].as_str(),
+        Some("herdr-core"),
+        "{caller_entry}"
+    );
+    let caller_terminal = caller_entry["runtime"]["terminal"]
+        .as_str()
+        .expect("caller pane carries hc terminal address")
+        .to_string();
+
+    let tree_before = daemon.run_json(&["ws", "tree", &ws_id]);
+    let initial_active_tab = tree_before["active_tab"]
+        .as_str()
+        .expect("new workspace has initial active_tab")
+        .to_string();
+
+    let worker_a_cmd = if cfg!(windows) {
+        vec![
+            "cmd.exe",
+            "/d",
+            "/c",
+            "echo BG_WORKER_MARKER_1 & ping -n 120 127.0.0.1 >nul",
+        ]
+    } else {
+        vec!["/bin/sh", "-c", "printf 'BG_WORKER_MARKER_1\\n'; sleep 120"]
+    };
+    let sleep_cmd = if cfg!(windows) {
+        vec!["cmd.exe", "/d", "/c", "ping -n 120 127.0.0.1 >nul"]
+    } else {
+        vec!["/bin/sh", "-c", "sleep 120"]
+    };
+
+    let mut run_a = vec![
+        "run",
+        "--bg",
+        "--no-notify",
+        "--name",
+        "worker-a",
+        "--parent",
+        &caller_terminal,
+        "--json",
+        "--",
+    ];
+    run_a.extend(worker_a_cmd.iter().copied());
+    let started_a = hc_json(&run_a);
+    let worker_a_addr = started_a["address"]
+        .as_str()
+        .expect("worker-a address")
+        .to_string();
+
+    let worker_a_pid = {
+        let deadline = Instant::now() + READY_WITHIN;
+        loop {
+            let info = hc_json(&["get", &worker_a_addr, "--json"]);
+            if info["state"].as_str() == Some("live")
+                && let Some(pid) = info["pid"].as_u64()
+            {
+                break pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "worker-a never reported live pid: {info}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+
+    let mut run_grandchild = vec![
+        "run",
+        "--bg",
+        "--no-notify",
+        "--name",
+        "grandchild",
+        "--parent",
+        "worker-a",
+        "--json",
+        "--",
+    ];
+    run_grandchild.extend(sleep_cmd.iter().copied());
+    let started_gc = hc_json(&run_grandchild);
+    let grandchild_addr = started_gc["address"]
+        .as_str()
+        .expect("grandchild address")
+        .to_string();
+
+    let mut run_foreign = vec![
+        "run",
+        "--bg",
+        "--no-notify",
+        "--no-parent",
+        "--name",
+        "foreign",
+        "--json",
+        "--",
+    ];
+    run_foreign.extend(sleep_cmd.iter().copied());
+    let started_foreign = hc_json(&run_foreign);
+    let foreign_addr = started_foreign["address"]
+        .as_str()
+        .expect("foreign address")
+        .to_string();
+
+    // 1. Passive discovery lists owned descendants only, never primary or foreign terminals.
+    let listed = daemon.run_json(&["worker", "ls"]);
+    let workers = listed["workers"]
+        .as_array()
+        .expect("worker ls returns array");
+    let worker_a_info = workers
+        .iter()
+        .find(|w| w["terminal"].as_str() == Some(worker_a_addr.as_str()))
+        .unwrap_or_else(|| panic!("worker-a missing from worker ls: {listed}"));
+    assert_eq!(
+        worker_a_info["parent"].as_str(),
+        Some(caller_terminal.as_str())
+    );
+    assert_eq!(worker_a_info["parent_pane"].as_u64(), Some(caller));
+    assert_eq!(worker_a_info["visible"], false);
+    assert!(worker_a_info["pane"].is_null());
+    assert_eq!(worker_a_info["pid"].as_u64(), Some(worker_a_pid));
+    assert!(
+        worker_a_info["live_dependent_children"]
+            .as_array()
+            .is_some_and(|c| c
+                .iter()
+                .any(|x| x.as_str() == Some(grandchild_addr.as_str()))),
+        "{worker_a_info}"
+    );
+    assert!(
+        workers
+            .iter()
+            .any(|w| w["terminal"].as_str() == Some(grandchild_addr.as_str())),
+        "owned grandchild missing from worker ls: {listed}"
+    );
+    assert!(
+        workers
+            .iter()
+            .all(|w| w["terminal"].as_str() != Some(caller_terminal.as_str())),
+        "primary pane leaked into worker ls: {listed}"
+    );
+    assert!(
+        workers
+            .iter()
+            .all(|w| w["terminal"].as_str() != Some(foreign_addr.as_str())),
+        "foreign terminal leaked into worker ls: {listed}"
+    );
+
+    // 2. Ownership isolation refuses foreign terminals on show and end.
+    let bad_show = daemon.run(&["worker", "show", "foreign", "--ws", &ws_id, "--json"]);
+    assert!(!bad_show.status.success(), "foreign show must fail");
+    let bad_end = daemon.run(&["worker", "end", "foreign", "--json"]);
+    assert!(!bad_end.status.success(), "foreign end must fail");
+    assert_eq!(
+        hc_json(&["get", &foreign_addr, "--json"])["state"].as_str(),
+        Some("live")
+    );
+
+    // 3. Show worker-a as an inactive tab, verify PID & active_tab preserved, and capture marker.
+    let show1 = daemon.run_json(&["worker", "show", "worker-a", "--ws", &ws_id]);
+    assert_eq!(show1["already_visible"], false, "{show1}");
+    assert_eq!(
+        show1["worker"]["terminal"].as_str(),
+        Some(worker_a_addr.as_str()),
+        "{show1}"
+    );
+    assert_eq!(
+        show1["worker"]["pid"].as_u64(),
+        Some(worker_a_pid),
+        "{show1}"
+    );
+    let pane_w1 = show1["pane"].as_u64().expect("worker show pane id");
+
+    let tree_after_show = daemon.run_json(&["ws", "tree", &ws_id]);
+    assert_eq!(
+        tree_after_show["active_tab"].as_str(),
+        Some(initial_active_tab.as_str()),
+        "worker show without --activate must preserve active_tab: {tree_after_show}"
+    );
+    assert_eq!(
+        tree_after_show["tabs"].as_array().map(|t| t.len()),
+        Some(2),
+        "{tree_after_show}"
+    );
+
+    let w1_addr = format!("%{pane_w1}");
+    let deadline = Instant::now() + SETTLE_WITHIN;
+    loop {
+        let cap = daemon.run_json(&["capture", &w1_addr, "--plain"]);
+        let text = cap["text"].as_str().unwrap_or_default();
+        if text.contains("BG_WORKER_MARKER_1") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker-a output never reached captured pane %{pane_w1}: {cap}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // 4. Re-showing an already visible worker returns already_visible: true and the same pane.
+    let show2 = daemon.run_json(&["worker", "show", "worker-a", "--ws", &ws_id]);
+    assert_eq!(show2["already_visible"], true, "{show2}");
+    assert_eq!(show2["pane"].as_u64(), Some(pane_w1), "{show2}");
+
+    // 5. Park detaches the view pane without killing worker-a or changing its PID.
+    let parked = daemon.run_json(&["worker", "park", "worker-a"]);
+    assert_eq!(parked["parked"], true, "{parked}");
+    assert_eq!(parked["pane"].as_u64(), Some(pane_w1), "{parked}");
+    assert_eq!(parked["worker"]["visible"], false, "{parked}");
+    assert_eq!(parked["worker"]["state"].as_str(), Some("live"), "{parked}");
+    assert_eq!(
+        parked["worker"]["pid"].as_u64(),
+        Some(worker_a_pid),
+        "{parked}"
+    );
+
+    let panes_after_park = daemon.run_json(&["pane", "ls", &ws_id]);
+    assert!(
+        panes_after_park["panes"]
+            .as_array()
+            .is_some_and(|arr| arr.iter().all(|p| p["pane"].as_u64() != Some(pane_w1))),
+        "parked pane %{pane_w1} remained in workspace: {panes_after_park}"
+    );
+    let hc_after_park = hc_json(&["get", &worker_a_addr, "--json"]);
+    assert_eq!(hc_after_park["state"].as_str(), Some("live"));
+    assert_eq!(hc_after_park["pid"].as_u64(), Some(worker_a_pid));
+
+    let ls_after_park = daemon.run_json(&["worker", "ls"]);
+    let a_after_park = ls_after_park["workers"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .find(|w| w["terminal"].as_str() == Some(worker_a_addr.as_str()))
+        })
+        .expect("worker-a still listed after park");
+    assert_eq!(a_after_park["visible"], false, "{a_after_park}");
+
+    // 6. Re-show beside caller via --split and confirm the exact same PID & readable output.
+    let caller_addr = format!("%{caller}");
+    let show_split =
+        daemon.run_json(&["worker", "show", "worker-a", "--split", &caller_addr, "--h"]);
+    assert_eq!(show_split["already_visible"], false, "{show_split}");
+    assert_eq!(
+        show_split["worker"]["terminal"].as_str(),
+        Some(worker_a_addr.as_str()),
+        "{show_split}"
+    );
+    assert_eq!(
+        show_split["worker"]["pid"].as_u64(),
+        Some(worker_a_pid),
+        "{show_split}"
+    );
+    let pane_w2 = show_split["pane"].as_u64().expect("split pane id");
+
+    let w2_addr = format!("%{pane_w2}");
+    let deadline = Instant::now() + SETTLE_WITHIN;
+    loop {
+        let cap = daemon.run_json(&["capture", &w2_addr, "--plain"]);
+        let text = cap["text"].as_str().unwrap_or_default();
+        if text.contains("BG_WORKER_MARKER_1") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker-a split pane %{pane_w2} never replayed marker: {cap}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // 7. Dependent-child guard refuses ending without --force.
+    let unforced_end = daemon.run(&["worker", "end", "worker-a", "--json"]);
+    assert!(
+        !unforced_end.status.success(),
+        "ending worker-a with live grandchild must refuse without --force"
+    );
+    let stderr = String::from_utf8_lossy(&unforced_end.stderr);
+    assert!(
+        stderr.contains(&grandchild_addr) && stderr.contains("--force"),
+        "expected grandchild address and --force hint in stderr: {stderr}"
+    );
+
+    // 8. Forced end tears down worker-a + grandchild + view pane while leaving foreign live.
+    let ended = daemon.run_json(&["worker", "end", "worker-a", "--force"]);
+    assert_eq!(ended["ended"], true, "{ended}");
+    assert_eq!(
+        ended["terminal"].as_str(),
+        Some(worker_a_addr.as_str()),
+        "{ended}"
+    );
+    assert_eq!(ended["detached_pane"].as_u64(), Some(pane_w2), "{ended}");
+    assert!(
+        ended["affected_children"].as_array().is_some_and(|c| c
+            .iter()
+            .any(|x| x.as_str() == Some(grandchild_addr.as_str()))),
+        "{ended}"
+    );
+
+    let ls_after_end = daemon.run_json(&["worker", "ls", "--all"]);
+    assert!(
+        ls_after_end["workers"].as_array().is_some_and(|arr| arr
+            .iter()
+            .all(|w| w["terminal"].as_str() != Some(worker_a_addr.as_str()))),
+        "ended worker-a still listed: {ls_after_end}"
+    );
+    let panes_after_end = daemon.run_json(&["pane", "ls", &ws_id]);
+    assert!(
+        panes_after_end["panes"]
+            .as_array()
+            .is_some_and(|arr| arr.iter().all(|p| p["pane"].as_u64() != Some(pane_w2))),
+        "detached pane %{pane_w2} remained after end: {panes_after_end}"
+    );
+    assert_eq!(
+        hc_json(&["get", &foreign_addr, "--json"])["state"].as_str(),
+        Some("live"),
+        "foreign terminal must remain untouched"
+    );
 }

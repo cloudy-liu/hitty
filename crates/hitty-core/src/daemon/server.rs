@@ -10,7 +10,7 @@ use crate::daemon::ssh::SshConnection;
 use crate::daemon::transport::{self, Stream};
 
 struct Registry {
-    panes: Mutex<HashMap<u64, Arc<DaemonPane>>>,
+    panes: Arc<Mutex<HashMap<u64, Arc<DaemonPane>>>>,
     next_id: AtomicU64,
     lifecycle: Mutex<()>,
 }
@@ -18,7 +18,7 @@ struct Registry {
 impl Registry {
     fn new() -> Self {
         Self {
-            panes: Mutex::new(HashMap::new()),
+            panes: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
             lifecycle: Mutex::new(()),
         }
@@ -92,6 +92,172 @@ impl Registry {
             .map(|p| p.info())
             .collect()
     }
+
+    fn pane_by_terminal_map(&self) -> HashMap<String, u64> {
+        self.panes
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|p| {
+                let addr = p.hc_terminal_address()?;
+                p.info().alive.then_some((addr, p.id))
+            })
+            .collect()
+    }
+
+    fn live_pane_by_terminal(&self, address: &str) -> Option<Arc<DaemonPane>> {
+        self.panes
+            .lock()
+            .unwrap()
+            .values()
+            .find(|p| {
+                p.hc_terminal_address().as_deref() == Some(address)
+                    && p.is_hc_worker_view()
+                    && p.info().alive
+            })
+            .cloned()
+    }
+}
+
+fn require_existing_hc_core() -> std::io::Result<Arc<crate::daemon::hc::Core>> {
+    crate::daemon::hc::existing_core()
+        .map_err(std::io::Error::other)?
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no herdr-core session is active on this server",
+            )
+        })
+}
+
+fn parse_worker_pane_target(
+    target: &str,
+    all: &[crate::daemon::hc::Terminal],
+    owner: &str,
+) -> Option<u64> {
+    if let Some(raw) = target.strip_prefix('%') {
+        return raw.parse::<u64>().ok();
+    }
+    if target.bytes().all(|b| b.is_ascii_digit())
+        && resolve_worker_terminal(all, owner, target, true).is_err()
+    {
+        return target.parse::<u64>().ok();
+    }
+    None
+}
+
+fn resolve_worker_terminal(
+    all: &[crate::daemon::hc::Terminal],
+    owner: &str,
+    target: &str,
+    prefer_live: bool,
+) -> std::io::Result<crate::daemon::hc::Terminal> {
+    use crate::daemon::hc::{LABEL_PANE, Terminal, is_owned_terminal};
+
+    if let Some(by_addr) = all.iter().find(|t| t.address == target) {
+        if by_addr.labels.get(LABEL_PANE).is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "terminal {} is a primary Hitty pane, not a background worker",
+                    by_addr.address
+                ),
+            ));
+        }
+        if !is_owned_terminal(by_addr, all, owner) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "terminal {} does not belong to this Hitty profile",
+                    by_addr.address
+                ),
+            ));
+        }
+        return Ok(by_addr.clone());
+    }
+
+    let matches: Vec<&Terminal> = all
+        .iter()
+        .filter(|t| t.name.as_deref() == Some(target))
+        .collect();
+    if matches.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("no owned background worker matches '{target}'"),
+        ));
+    }
+    let owned: Vec<&Terminal> = matches
+        .iter()
+        .copied()
+        .filter(|t| t.labels.get(LABEL_PANE).is_none() && is_owned_terminal(t, all, owner))
+        .collect();
+    if owned.is_empty() {
+        let is_primary = matches
+            .iter()
+            .any(|t| t.labels.get(LABEL_PANE).is_some() && is_owned_terminal(t, all, owner));
+        return Err(std::io::Error::new(
+            if is_primary {
+                std::io::ErrorKind::InvalidInput
+            } else {
+                std::io::ErrorKind::PermissionDenied
+            },
+            if is_primary {
+                format!("'{target}' names a primary Hitty pane, not a background worker")
+            } else {
+                format!("worker '{target}' does not belong to this Hitty profile")
+            },
+        ));
+    }
+    let live: Vec<&Terminal> = owned
+        .iter()
+        .copied()
+        .filter(|t| t.state == "live")
+        .collect();
+    let pool = if (prefer_live || owned.len() > 1) && !live.is_empty() {
+        &live
+    } else {
+        &owned
+    };
+    if pool.len() > 1 {
+        let candidates: Vec<&str> = pool.iter().map(|t| t.address.as_str()).collect();
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "worker name '{target}' is ambiguous across {}",
+                candidates.join(", ")
+            ),
+        ));
+    }
+    Ok(pool[0].clone())
+}
+
+fn worker_info_for(
+    all: &[crate::daemon::hc::Terminal],
+    owner: &str,
+    pane_by_terminal: &HashMap<String, u64>,
+    address: &str,
+) -> std::io::Result<crate::daemon::collaboration::HcWorkerInfo> {
+    crate::daemon::hc::collect_owned_workers(all, owner, pane_by_terminal, true)
+        .into_iter()
+        .find(|w| w.terminal == address)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("owned worker {address} is no longer listed"),
+            )
+        })
+}
+
+fn reaper_callback(registry: &Registry, id: u64) -> impl FnOnce() + Send + 'static {
+    let panes = registry.panes.clone();
+    move || {
+        std::thread::Builder::new()
+            .name("hitty-daemon-pane-reap".to_string())
+            .spawn(move || {
+                panes.lock().unwrap().remove(&id);
+            })
+            .ok();
+    }
 }
 
 impl crate::host::server::PaneDirectory for Registry {
@@ -105,6 +271,213 @@ impl crate::host::server::PaneDirectory for Registry {
 
     fn supports_prompt(&self) -> bool {
         true
+    }
+
+    fn supports_hc_workers(&self) -> bool {
+        true
+    }
+
+    fn hc_workers(
+        &self,
+        include_finished: bool,
+    ) -> std::io::Result<Vec<crate::daemon::collaboration::HcWorkerInfo>> {
+        let Some(core) = crate::daemon::hc::existing_core().map_err(std::io::Error::other)? else {
+            return Ok(Vec::new());
+        };
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+        let pane_by_terminal = self.pane_by_terminal_map();
+        Ok(crate::daemon::hc::collect_owned_workers(
+            &all,
+            &owner,
+            &pane_by_terminal,
+            include_finished,
+        ))
+    }
+
+    fn attach_hc_worker(
+        &self,
+        target: &str,
+    ) -> std::io::Result<(u64, crate::daemon::collaboration::HcWorkerInfo, bool)> {
+        let core = require_existing_hc_core()?;
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+        let terminal = resolve_worker_terminal(&all, &owner, target, true)?;
+        if terminal.state != "live" {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "hc worker {} has finished and cannot be shown",
+                    terminal.address
+                ),
+            ));
+        }
+
+        let _lifecycle = self.lifecycle.lock().unwrap();
+        if let Some(existing) = self.live_pane_by_terminal(&terminal.address) {
+            let pane_by_terminal = self.pane_by_terminal_map();
+            let info = worker_info_for(&all, &owner, &pane_by_terminal, &terminal.address)?;
+            return Ok((existing.id, info, true));
+        }
+
+        let id = self.alloc_id();
+        let pane = DaemonPane::attach_hc_worker(
+            id,
+            core,
+            owner.clone(),
+            terminal.clone(),
+            reaper_callback(self, id),
+        )
+        .map_err(std::io::Error::other)?;
+        self.insert(pane);
+        let pane_by_terminal = self.pane_by_terminal_map();
+        let info = worker_info_for(&all, &owner, &pane_by_terminal, &terminal.address)?;
+        Ok((id, info, false))
+    }
+
+    fn detach_hc_worker_pane(&self, pane: u64) {
+        if let Some(pane_ref) = self.remove(pane) {
+            pane_ref.shutdown();
+            crate::daemon::scrollback::forget(pane);
+        }
+    }
+
+    fn park_hc_worker(
+        &self,
+        target: &str,
+    ) -> std::io::Result<(u64, crate::daemon::collaboration::HcWorkerInfo)> {
+        let core = require_existing_hc_core()?;
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+
+        let _lifecycle = self.lifecycle.lock().unwrap();
+        let pane_ref = if let Some(pane_id) = parse_worker_pane_target(target, &all, &owner) {
+            let pane = self.get(pane_id).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("no visible pane %{pane_id}"),
+                )
+            })?;
+            if !pane.is_hc_worker_view() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("pane %{pane_id} is a primary pane, not a background worker view"),
+                ));
+            }
+            pane
+        } else {
+            let terminal = resolve_worker_terminal(&all, &owner, target, true)?;
+            self.live_pane_by_terminal(&terminal.address)
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!(
+                            "hc worker {} is not currently shown in a pane",
+                            terminal.address
+                        ),
+                    )
+                })?
+        };
+
+        let pane_id = pane_ref.id;
+        let address = pane_ref
+            .hc_terminal_address()
+            .ok_or_else(|| std::io::Error::other("worker view has no hc terminal address"))?;
+        drop(pane_ref);
+        self.detach_hc_worker_pane(pane_id);
+        drop(_lifecycle);
+
+        let all_after = core.list_all(true).map_err(std::io::Error::other)?;
+        let pane_by_terminal = self.pane_by_terminal_map();
+        let info = worker_info_for(&all_after, &owner, &pane_by_terminal, &address)?;
+        Ok((pane_id, info))
+    }
+
+    fn end_hc_worker(
+        &self,
+        target: &str,
+        force: bool,
+    ) -> std::io::Result<crate::daemon::collaboration::HcWorkerEndResult> {
+        let core = require_existing_hc_core()?;
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+
+        let terminal = if let Some(raw) = target.strip_prefix('%') {
+            let pane_id = raw.parse::<u64>().map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("invalid pane address '{target}'"),
+                )
+            })?;
+            let pane = self.get(pane_id).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("no visible pane %{pane_id}"),
+                )
+            })?;
+            if !pane.is_hc_worker_view() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "pane %{pane_id} is a primary pane; close it with `hitty pane close` instead"
+                    ),
+                ));
+            }
+            let addr = pane
+                .hc_terminal_address()
+                .ok_or_else(|| std::io::Error::other("worker view has no hc terminal address"))?;
+            resolve_worker_terminal(&all, &owner, &addr, false)?
+        } else {
+            resolve_worker_terminal(&all, &owner, target, false)?
+        };
+
+        let affected = crate::daemon::hc::live_dependent_children(&terminal.address, &all);
+        if !affected.is_empty() && !force {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "ending {} will also terminate {} live dependent child terminal(s): {}; re-run with --force to end them",
+                    terminal.address,
+                    affected.len(),
+                    affected.join(", ")
+                ),
+            ));
+        }
+
+        let _lifecycle = self.lifecycle.lock().unwrap();
+        let detached_pane = self.live_pane_by_terminal(&terminal.address).map(|pane| {
+            let id = pane.id;
+            drop(pane);
+            self.detach_hc_worker_pane(id);
+            id
+        });
+        for child_addr in &affected {
+            if let Some(child_pane) = self.live_pane_by_terminal(child_addr) {
+                let id = child_pane.id;
+                drop(child_pane);
+                self.detach_hc_worker_pane(id);
+            }
+        }
+
+        if terminal.state == "live"
+            && let Err(err) = core.kill(&terminal.address)
+            && !crate::daemon::hc::gone(&err)
+        {
+            return Err(std::io::Error::other(err));
+        }
+        if let Err(err) = core.remove(&terminal.address)
+            && !crate::daemon::hc::gone(&err)
+        {
+            return Err(std::io::Error::other(err));
+        }
+
+        Ok(crate::daemon::collaboration::HcWorkerEndResult {
+            terminal: terminal.address,
+            name: terminal.name,
+            ended: true,
+            detached_pane,
+            affected_children: affected,
+        })
     }
 
     fn agent_send(

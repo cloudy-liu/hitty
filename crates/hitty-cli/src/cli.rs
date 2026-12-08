@@ -171,6 +171,12 @@ pub enum Command {
     )]
     Machine(MachineCmd),
 
+    #[command(
+        subcommand,
+        about = "Owned herdr-core background workers: discover, show, park, or end"
+    )]
+    Worker(WorkerCmd),
+
     #[command(subcommand, about = "The hitty-server process on this machine")]
     Server(ServerCmd),
 }
@@ -625,6 +631,101 @@ pub enum MachineCmd {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum WorkerCmd {
+    #[command(about = "List owned herdr-core background workers on this machine")]
+    Ls {
+        #[arg(long, help = "Include finished owned workers")]
+        all: bool,
+    },
+
+    #[command(
+        about = "Attach an owned background worker into a workspace tab or split without killing it on close"
+    )]
+    Show(WorkerShowArgs),
+
+    #[command(about = "Close a worker's view pane while keeping the background worker running")]
+    Park {
+        #[arg(
+            value_name = "WORKER|%PANE",
+            help = "Worker address, name, or visible view %pane; defaults to $HITTY_PANE"
+        )]
+        target: Option<String>,
+    },
+
+    #[command(about = "Terminate and remove an owned background worker")]
+    End {
+        #[arg(
+            value_name = "WORKER|%PANE",
+            help = "Worker address, name, or visible view %pane"
+        )]
+        target: String,
+
+        #[arg(
+            long,
+            help = "Also terminate live dependent children whose lifetime is tied to this worker"
+        )]
+        force: bool,
+    },
+}
+
+#[derive(Debug, Args)]
+#[command(group = ArgGroup::new("axis").required(false))]
+pub struct WorkerShowArgs {
+    #[arg(
+        value_name = "WORKER",
+        help = "hc terminal address (e.g. t2) or worker name"
+    )]
+    pub target: String,
+
+    #[arg(
+        long,
+        value_name = "WORKSPACE",
+        help = "Workspace to open the worker view in; defaults to $HITTY_WS or the --split pane's workspace"
+    )]
+    pub ws: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "%PANE",
+        requires = "axis",
+        help = "Split this existing pane instead of creating a new tab"
+    )]
+    pub split: Option<String>,
+
+    #[arg(
+        long = "horizontal",
+        visible_alias = "h",
+        group = "axis",
+        requires = "split",
+        help = "Side by side with --split"
+    )]
+    pub horizontal: bool,
+
+    #[arg(
+        long = "vertical",
+        visible_alias = "v",
+        group = "axis",
+        requires = "split",
+        help = "Stacked with --split"
+    )]
+    pub vertical: bool,
+
+    #[arg(
+        long,
+        default_value_t = 0.5,
+        value_name = "RATIO",
+        help = "Split share kept by the existing pane (only used with --split)"
+    )]
+    pub ratio: f32,
+
+    #[arg(
+        long,
+        help = "Activate and focus the worker tab/pane (default keeps current focus)"
+    )]
+    pub activate: bool,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum ServerCmd {
     #[command(about = "Start the server on this machine")]
     Start,
@@ -1014,6 +1115,78 @@ mod tests {
             panic!("capture did not parse");
         };
         assert!(args.plain && args.scrollback);
+    }
+
+    #[test]
+    fn every_worker_verb_parses() {
+        assert!(matches!(
+            parse(&["hitty", "worker", "ls"]).command,
+            Some(Command::Worker(WorkerCmd::Ls { all: false }))
+        ));
+        assert!(matches!(
+            parse(&["hitty", "worker", "ls", "--all"]).command,
+            Some(Command::Worker(WorkerCmd::Ls { all: true }))
+        ));
+
+        let Some(Command::Worker(WorkerCmd::Show(args))) = parse(&[
+            "hitty",
+            "worker",
+            "show",
+            "worker-a",
+            "--ws",
+            "api",
+            "--activate",
+        ])
+        .command
+        else {
+            panic!("worker show did not parse");
+        };
+        assert_eq!(args.target, "worker-a");
+        assert_eq!(args.ws.as_deref(), Some("api"));
+        assert!(args.split.is_none());
+        assert!(args.activate);
+
+        let Some(Command::Worker(WorkerCmd::Show(args))) = parse(&[
+            "hitty", "worker", "show", "t2", "--split", "%1", "--h", "--ratio", "0.4",
+        ])
+        .command
+        else {
+            panic!("worker show split did not parse");
+        };
+        assert_eq!(args.target, "t2");
+        assert_eq!(args.split.as_deref(), Some("%1"));
+        assert!(args.horizontal && !args.vertical);
+        assert_eq!(args.ratio, 0.4);
+        assert!(!args.activate);
+
+        let err =
+            Cli::try_parse_from(["hitty", "worker", "show", "t2", "--split", "%1"]).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        let err = Cli::try_parse_from(["hitty", "worker", "show", "t2", "--h"]).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        let err = Cli::try_parse_from([
+            "hitty", "worker", "show", "t2", "--split", "%1", "--h", "--v",
+        ])
+        .unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+
+        assert!(matches!(
+            parse(&["hitty", "worker", "park"]).command,
+            Some(Command::Worker(WorkerCmd::Park { target: None }))
+        ));
+        assert!(matches!(
+            parse(&["hitty", "worker", "park", "worker-a"]).command,
+            Some(Command::Worker(WorkerCmd::Park { target: Some(t) })) if t == "worker-a"
+        ));
+
+        assert!(matches!(
+            parse(&["hitty", "worker", "end", "t2"]).command,
+            Some(Command::Worker(WorkerCmd::End { target, force: false })) if target == "t2"
+        ));
+        assert!(matches!(
+            parse(&["hitty", "worker", "end", "t2", "--force"]).command,
+            Some(Command::Worker(WorkerCmd::End { target, force: true })) if target == "t2"
+        ));
     }
 
     #[test]

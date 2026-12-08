@@ -431,9 +431,73 @@ Open items remaining from Sequence 1 and Sequence 2:
 - Genuine Codex two-turn ordinary `prompt` verification (blocked by Codex
   official quota protection during this run).
 - Enhanced `hitty ask` complete-answer and runtime contract gates.
-- Sequence 2 App workbench alignment (owned background-worker discovery and
-  viewing, named launch workflow, explicit-target layout actions, lifetime
-  semantics, and worktree workflow).
+- Sequence 2 App workbench alignment (GUI background-worker viewer/sidebar
+  surfaces and remaining Sequence 2 workstreams).
+
+## Sequence 2 owned background workers checkpoint, December 9
+
+Workstream 1 of Sequence 2 adds owned `herdr-core` background-worker discovery
+and view-pane lifecycle across core, server, CLI, and skill documentation
+while keeping `CONTROL_VERSION = 8` (negotiated via `feature::HC_WORKERS`,
+`"hc-workers-v1"`):
+
+- Passive discovery (`hitty worker ls [--all]`) queries
+  `hc::existing_core()` (without starting a dormant `hc` server) and filters
+  `terminal.list({"all": true})` strictly to background terminals whose cycle-safe
+  `parent` chain traces back to a local primary pane carrying this profile's
+  `hitty.owner`; primary panes and foreign `hc` terminals are excluded and
+  refused.
+- Temporary viewing (`hitty worker show WORKER [--ws WS] [--split %PANE (--h|--v) [--ratio R]] [--activate]`)
+  attaches an owned background worker via `DaemonPane::attach_hc_worker` into
+  a workspace tab or split without changing `active_tab` unless `--activate` is
+  passed (`MachineStore::tab_create_with_focus`), preserving existing GUI
+  sync deltas cleanly.
+- View parking (`hitty worker park [WORKER|%PANE]`) closes only Hitty's
+  display view pane while detaching cleanly in `hc.rs` (`SessionOwnership::Worker`),
+  leaving the underlying `hc` worker terminal and PID alive and repeatable via
+  `worker show`.
+- Explicit termination (`hitty worker end WORKER|%PANE [--force]`) stops and
+  removes the owned worker and any attached view panes, while refusing to kill
+  workers with live `die_with_parent` descendants unless `--force` is passed.
+
+Verification on the current `feat/agent-ask` working tree passed without
+weakened assertions and with zero stray test processes remaining:
+
+- Formatting and whitespace hygiene: `cargo fmt --all -- --check` and
+  `git diff --check` exited `0`.
+- `hitty-core` lib suite (`--offline --locked -p hitty-core --lib`): **1,295
+  passed, zero failed, 4 ignored**.
+- `hitty-cli` unit suite (`--offline --locked -p hitty-cli --bin hitty`):
+  **172 passed, zero failed** (including worker grammar, `hc-workers-v1`
+  capability gating, table/JSON formatting, tab/split resolution, park/end
+  verbs).
+- Isolated official `hc 0.1.21` `cli_e2e` (`HITTY_CLI_E2E_HC`): both
+  `hc_background_workers_list_show_park_and_end_with_ownership_isolation`
+  (ownership scoping, foreign refusal, inactive-tab `show` PID/output replay,
+  idempotent re-show, `park` keeping live worker and exact PID, `--split --h`
+  reattach, dependent-child `--force` guard, and `end --force` leaving
+  `foreign` alive) and `prompt_reaches_the_agent_cleanly_and_settles_from_done`
+  passed.
+- Full native `cli_e2e` (native PTY backend): all **18 tests passed, zero
+  failed**.
+- Offline skill export (`hitty --skill` on `D:/gh-prj/hitty/target/debug/hitty.exe`)
+  matched `skills/hitty/SKILL.md` byte-for-byte (**5,441 bytes**) without
+  creating a profile directory.
+- Full locked offline workspace + updater suite
+  (`cargo test --offline --locked --workspace --features updater`): **3,487
+  passed, zero failed, 15 ignored** across 20 libtest suites plus all 18
+  native `cli_e2e` tests (`D:/gh-prj/hitty/target/verification/workspace-updater-seq2.log`).
+
+Open items remaining for Sequence 2 and full acceptance:
+
+- GUI temporary background-worker sidebar/viewer affordances with reproducible
+  Before/After native captures.
+- Remaining Sequence 2 workstreams (named launch workflow, explicit-target
+  layout actions, lifetime semantics, worktree workflow).
+- Genuine Codex two-turn ordinary `prompt` verification (blocked by Codex
+  official quota protection during this run).
+- Enhanced `hitty ask` complete-answer and runtime contract gates, plus
+  cross-platform CI, packaged release verification, and maintainer acceptance.
 
 ## Remaining acceptance
 

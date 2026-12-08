@@ -105,6 +105,11 @@ longer needs them. Inspect uncommitted work before removing its worktree.
 Preserve branches and deliverables until their disposition is agreed. Never
 stop the user's shared Hitty server or core to clean up a worker.
 
-For background core children, follow the bound core manual's parent/child
-lifetime contract. Hiding a view and ending a task are different operations;
-use only operations supported by the current app and runtime.
+For owned background `hc` children descending from this profile's panes, use
+`hitty worker ls [--all]`, `hitty worker show` (in a tab or `--split %PANE
+--h|--v`, keeping current focus unless `--activate` is passed), `hitty worker
+park` (detaches the view pane while keeping the worker and its PID alive), and
+`hitty worker end [--force]` (kills the owned worker and requires `--force` when
+live dependent children exist). Foreign `hc` terminals are never modified.
+Hiding a view and ending a task are separate operations; follow the bound core
+manual's parent/child lifetime contract.

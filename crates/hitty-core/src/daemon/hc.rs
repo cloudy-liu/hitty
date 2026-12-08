@@ -108,6 +108,14 @@ pub(crate) struct Terminal {
     #[serde(default)]
     pub turn: Option<u64>,
     #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub die_with_parent: bool,
+    #[serde(default)]
+    pub template: Option<String>,
+    #[serde(default)]
     pub labels: HashMap<String, String>,
 }
 
@@ -117,6 +125,8 @@ pub(crate) enum TerminalStatus {
     Object {
         #[serde(default)]
         state: String,
+        #[serde(default)]
+        app: Option<String>,
     },
     Word(String),
 }
@@ -124,8 +134,15 @@ pub(crate) enum TerminalStatus {
 impl TerminalStatus {
     pub(crate) fn state(&self) -> &str {
         match self {
-            TerminalStatus::Object { state } => state.as_str(),
+            TerminalStatus::Object { state, .. } => state.as_str(),
             TerminalStatus::Word(state) => state.as_str(),
+        }
+    }
+
+    pub(crate) fn app(&self) -> Option<&str> {
+        match self {
+            TerminalStatus::Object { app, .. } => app.as_deref().filter(|s| !s.is_empty()),
+            TerminalStatus::Word(_) => None,
         }
     }
 }
@@ -253,6 +270,26 @@ pub(crate) fn core() -> anyhow::Result<Arc<Core>> {
     core.start_watch()?;
     *slot = Some(core.clone());
     Ok(core)
+}
+
+/// Returns the already-connected core without spawning `hc connect`.
+/// Passive discovery uses this so checking workers never starts a new core.
+pub(crate) fn existing_core() -> anyhow::Result<Option<Arc<Core>>> {
+    #[cfg(test)]
+    if let Some(core) = TEST_CORE.lock().unwrap().as_ref() {
+        let core = core.clone();
+        if !core.watching.load(Ordering::SeqCst) {
+            core.start_watch()?;
+        }
+        return Ok(Some(core));
+    }
+    let slot = CORE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(core) = slot.as_ref().cloned() else {
+        return Ok(None);
+    };
+    drop(slot);
+    core.ensure_connected()?;
+    Ok(Some(core))
 }
 
 /// The label value identifying this hitty profile, so two profiles on one
@@ -516,6 +553,19 @@ impl Core {
             Duration::from_secs(10),
         )?;
         parse_terminal(&result)
+    }
+
+    pub(crate) fn list_all(&self, include_finished: bool) -> anyhow::Result<Vec<Terminal>> {
+        let result = self.call("terminal.list", json!({"all": include_finished}))?;
+        let terminals = result
+            .get("terminals")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        Ok(terminals
+            .into_iter()
+            .filter_map(|t| parse_terminal(&t).ok())
+            .collect())
     }
 
     /// Terminals carrying exactly these labels. Used to adopt a pane's own
@@ -1341,11 +1391,25 @@ impl ChildExit {
     }
 }
 
+#[derive(Clone)]
+enum SessionOwnership {
+    Primary { pane: u64, owner: String },
+    Worker { pane: u64, owner: String },
+}
+
+impl SessionOwnership {
+    fn pane(&self) -> u64 {
+        match self {
+            SessionOwnership::Primary { pane, .. } | SessionOwnership::Worker { pane, .. } => *pane,
+        }
+    }
+}
+
 /// Reader, writer and resize always follow the same reattached channel.
 pub(crate) struct Session {
     core: Arc<Core>,
     address: String,
-    identity: Option<(u64, String)>,
+    ownership: Option<SessionOwnership>,
     bound: Mutex<Option<(u64, u32)>>,
     available: Condvar,
     size: Mutex<WinSize>,
@@ -1444,7 +1508,7 @@ impl Session {
         let started = reply_started.or_else(|| advanced_during_send.then_some(true));
         let turn = reply_turn.or(terminal.turn);
         Ok(PromptSendResult {
-            pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
+            pane: self.pane_id(),
             engine: "herdr-core".into(),
             terminal: Some(self.address.clone()),
             status: reply
@@ -1471,7 +1535,7 @@ impl Session {
             Duration::from_secs(3),
         )?;
         Ok(PromptWaitResult {
-            pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
+            pane: self.pane_id(),
             engine: "herdr-core".into(),
             terminal: Some(self.address.clone()),
             ended: reply.get("ended").and_then(Value::as_bool).unwrap_or(false),
@@ -1485,6 +1549,14 @@ impl Session {
                 .map(str::to_owned),
             turn: reply.get("turn").and_then(Value::as_u64),
         })
+    }
+
+    fn pane_id(&self) -> u64 {
+        self.ownership.as_ref().map_or(0, SessionOwnership::pane)
+    }
+
+    pub(crate) fn is_worker_view(&self) -> bool {
+        matches!(self.ownership, Some(SessionOwnership::Worker { .. }))
     }
 
     pub(crate) fn address(&self) -> &str {
@@ -1505,17 +1577,37 @@ impl Session {
 
     fn owned_terminal(&self) -> anyhow::Result<Terminal> {
         anyhow::ensure!(!self.detached.load(Ordering::SeqCst), "hc pane is detached");
-        let (pane, owner) = self
-            .identity
+        let ownership = self
+            .ownership
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("hc terminal has no confirmed Hitty ownership"))?;
         self.core.ensure_connected()?;
-        let terminal = self.core.get(&self.address)?;
-        anyhow::ensure!(
-            terminal.address == self.address && super::hc_lifecycle::owns(&terminal, *pane, owner),
-            "hc terminal ownership changed"
-        );
-        Ok(terminal)
+        match ownership {
+            SessionOwnership::Primary { pane, owner } => {
+                let terminal = self.core.get(&self.address)?;
+                anyhow::ensure!(
+                    terminal.address == self.address
+                        && super::hc_lifecycle::owns(&terminal, *pane, owner),
+                    "hc terminal ownership changed"
+                );
+                Ok(terminal)
+            }
+            SessionOwnership::Worker { owner, .. } => {
+                let all = self.core.list_all(true)?;
+                let terminal = all
+                    .iter()
+                    .find(|t| t.address == self.address)
+                    .cloned()
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("hc worker terminal {} not found", self.address)
+                    })?;
+                anyhow::ensure!(
+                    is_owned_terminal(&terminal, &all, owner),
+                    "hc worker terminal ownership changed"
+                );
+                Ok(terminal)
+            }
+        }
     }
 
     /// Resolve the live process again before publishing to its real output.
@@ -1557,6 +1649,43 @@ impl Session {
         size: WinSize,
         history: u32,
     ) -> anyhow::Result<(Arc<Self>, HcReader)> {
+        let ownership = terminal
+            .labels
+            .get(LABEL_PANE)
+            .and_then(|label| label.strip_prefix('%'))
+            .and_then(|pane| pane.parse::<u64>().ok())
+            .filter(|pane| super::hc_lifecycle::owns(terminal, *pane, &owner_key()))
+            .map(|pane| SessionOwnership::Primary {
+                pane,
+                owner: owner_key(),
+            });
+        Self::attach_with_ownership(core, terminal, size, history, ownership)
+    }
+
+    pub(crate) fn attach_worker(
+        core: Arc<Core>,
+        pane: u64,
+        owner: String,
+        terminal: &Terminal,
+        size: WinSize,
+        history: u32,
+    ) -> anyhow::Result<(Arc<Self>, HcReader)> {
+        Self::attach_with_ownership(
+            core,
+            terminal,
+            size,
+            history,
+            Some(SessionOwnership::Worker { pane, owner }),
+        )
+    }
+
+    fn attach_with_ownership(
+        core: Arc<Core>,
+        terminal: &Terminal,
+        size: WinSize,
+        history: u32,
+        ownership: Option<SessionOwnership>,
+    ) -> anyhow::Result<(Arc<Self>, HcReader)> {
         let epoch = core.epoch.load(Ordering::SeqCst);
         let (channel, _, rx) = core.attach_display(
             &terminal.address,
@@ -1569,13 +1698,7 @@ impl Session {
         let session = Arc::new(Self {
             core,
             address: terminal.address.clone(),
-            identity: terminal
-                .labels
-                .get(LABEL_PANE)
-                .and_then(|label| label.strip_prefix('%'))
-                .and_then(|pane| pane.parse::<u64>().ok())
-                .filter(|pane| super::hc_lifecycle::owns(terminal, *pane, &owner_key()))
-                .map(|pane| (pane, owner_key())),
+            ownership,
             bound: Mutex::new(Some((epoch, channel))),
             available: Condvar::new(),
             size: Mutex::new(size),
@@ -1656,10 +1779,17 @@ impl Session {
         self.available.notify_all();
     }
     pub(crate) fn close(&self) -> io::Result<()> {
+        if self.is_worker_view() {
+            // Closing a temporary/shown worker view detaches the stream and
+            // parks the background worker instead of killing it.
+            self.preserve();
+            self.exit.set(0);
+            return Ok(());
+        }
         if self.detached.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        let result = if let Some((pane, owner)) = &self.identity {
+        let result = if let Some(SessionOwnership::Primary { pane, owner }) = &self.ownership {
             if let Err(e) = super::spawn_reservations::close(*pane) {
                 log::warn!("could not remember close of reserved pane {pane}: {e:#}");
             }
@@ -1706,6 +1836,107 @@ impl Session {
             .filter(|p| !p.cwd.is_empty())
             .map(|p| p.cwd.into())
     }
+}
+
+/// Returns true when `terminal` is local and either carries `hitty.owner` or
+/// descends via `parent` from a local terminal carrying `hitty.owner`.
+pub(crate) fn is_owned_terminal(terminal: &Terminal, all: &[Terminal], owner: &str) -> bool {
+    let by_addr: HashMap<&str, &Terminal> = all.iter().map(|t| (t.address.as_str(), t)).collect();
+    let mut seen = HashSet::new();
+    let mut current = Some(terminal);
+    while let Some(t) = current {
+        if t.address.contains('/') || !seen.insert(t.address.as_str()) {
+            return false;
+        }
+        if t.labels.get(LABEL_OWNER).map(String::as_str) == Some(owner) {
+            return true;
+        }
+        current = t
+            .parent
+            .as_deref()
+            .and_then(|parent| by_addr.get(parent).copied());
+    }
+    false
+}
+
+/// Live descendant terminals whose lifetime is tied to `address` (`die_with_parent`).
+pub(crate) fn live_dependent_children(address: &str, all: &[Terminal]) -> Vec<String> {
+    let mut queue = VecDeque::from([address]);
+    let mut visited = HashSet::from([address]);
+    let mut children = Vec::new();
+    while let Some(cur) = queue.pop_front() {
+        for candidate in all {
+            if candidate.state == "live"
+                && candidate.die_with_parent
+                && candidate.parent.as_deref() == Some(cur)
+                && visited.insert(candidate.address.as_str())
+            {
+                children.push(candidate.address.clone());
+                queue.push_back(candidate.address.as_str());
+            }
+        }
+    }
+    children.sort();
+    children
+}
+
+pub(crate) fn collect_owned_workers(
+    all: &[Terminal],
+    owner: &str,
+    pane_by_terminal: &HashMap<String, u64>,
+    include_finished: bool,
+) -> Vec<crate::daemon::collaboration::HcWorkerInfo> {
+    let by_addr: HashMap<&str, &Terminal> = all.iter().map(|t| (t.address.as_str(), t)).collect();
+    let mut workers: Vec<_> = all
+        .iter()
+        .filter(|t| {
+            t.labels.get(LABEL_PANE).is_none()
+                && (include_finished || t.state == "live")
+                && is_owned_terminal(t, all, owner)
+        })
+        .map(|t| {
+            let pane = pane_by_terminal.get(&t.address).copied();
+            let parent_pane = t.parent.as_deref().and_then(|parent| {
+                pane_by_terminal.get(parent).copied().or_else(|| {
+                    by_addr
+                        .get(parent)
+                        .and_then(|pt| pt.labels.get(LABEL_PANE))
+                        .and_then(|label| label.strip_prefix('%'))
+                        .and_then(|id| id.parse::<u64>().ok())
+                })
+            });
+            let cwd = t
+                .foreground
+                .as_ref()
+                .filter(|fg| !fg.cwd.is_empty())
+                .map(|fg| fg.cwd.clone())
+                .unwrap_or_else(|| t.cwd.clone());
+            crate::daemon::collaboration::HcWorkerInfo {
+                terminal: t.address.clone(),
+                name: t.name.clone(),
+                parent: t.parent.clone(),
+                parent_pane,
+                pane,
+                visible: pane.is_some(),
+                state: t.state.clone(),
+                status: t.status.as_ref().map(|s| s.state().to_string()),
+                app: t.status.as_ref().and_then(|s| s.app().map(str::to_owned)),
+                cwd,
+                pid: t.pid,
+                argv: t.argv.clone(),
+                template: t.template.clone(),
+                die_with_parent: t.die_with_parent,
+                turn: t.turn,
+                live_dependent_children: live_dependent_children(&t.address, all),
+            }
+        })
+        .collect();
+    workers.sort_by(|a, b| {
+        (a.state != "live")
+            .cmp(&(b.state != "live"))
+            .then_with(|| a.terminal.cmp(&b.terminal))
+    });
+    workers
 }
 
 fn display(size: WinSize) -> Value {
@@ -1783,7 +2014,7 @@ impl HcReader {
             session: Arc::new(Session {
                 core,
                 address,
-                identity: None,
+                ownership: None,
                 bound: Mutex::new(Some((epoch, channel))),
                 available: Condvar::new(),
                 size: Mutex::new(WinSize {
@@ -1809,7 +2040,9 @@ impl HcReader {
         }
         while !session.detached.load(Ordering::SeqCst) {
             if session.core.ensure_connected().is_ok() {
-                let terminal = if session.core.watching.load(Ordering::SeqCst) {
+                let terminal = if session.is_worker_view() {
+                    session.owned_terminal()
+                } else if session.core.watching.load(Ordering::SeqCst) {
                     session
                         .core
                         .terminal_fact(&session.address)
@@ -1823,9 +2056,9 @@ impl HcReader {
                         return false;
                     }
                     Ok(t) if t.state == "live" => {
-                        if session.identity.as_ref().is_some_and(|(pane, owner)| {
-                            !super::hc_lifecycle::owns(&t, *pane, owner)
-                        }) {
+                        if let Some(SessionOwnership::Primary { pane, owner }) = &session.ownership
+                            && !super::hc_lifecycle::owns(&t, *pane, owner)
+                        {
                             log::warn!(
                                 "hc terminal {} changed ownership; refusing reattach",
                                 session.address
@@ -1848,11 +2081,23 @@ impl HcReader {
                                 session.available.notify_all();
                                 return true;
                             }
-                            Err(e) if gone(&e) => return false,
+                            Err(e)
+                                if gone(&e)
+                                    || e.to_string().contains("ownership changed")
+                                    || e.to_string().contains("not found") =>
+                            {
+                                return false;
+                            }
                             Err(e) => log::debug!("hc reattach pending: {e}"),
                         }
                     }
-                    Err(e) if gone(&e) => return false,
+                    Err(e)
+                        if gone(&e)
+                            || e.to_string().contains("ownership changed")
+                            || e.to_string().contains("not found") =>
+                    {
+                        return false;
+                    }
                     _ => {}
                 }
             }
@@ -3018,5 +3263,144 @@ pub(crate) mod tests {
         let text = String::from_utf8_lossy(&output);
         assert!(text.contains("HITTYTEST t"), "output: {text:?}");
         assert_eq!(code, Some(3), "exit code; output: {text:?}");
+    }
+
+    #[test]
+    fn owned_workers_traces_parent_chain_excludes_foreign_and_computes_dependent_children() {
+        let owner = owner_key();
+        let make = |addr: &str,
+                    name: Option<&str>,
+                    parent: Option<&str>,
+                    die_with_parent: bool,
+                    state: &str| {
+            Terminal {
+                address: addr.into(),
+                pid: (state == "live").then_some(100),
+                cwd: "/repo".into(),
+                argv: vec!["qodercli".into()],
+                foreground: None,
+                state: state.into(),
+                cols: Some(80),
+                rows: Some(24),
+                exit_code: None,
+                status: Some(TerminalStatus::Object {
+                    state: "working".into(),
+                    app: Some("qodercli".into()),
+                }),
+                turn: Some(1),
+                name: name.map(str::to_owned),
+                parent: parent.map(str::to_owned),
+                die_with_parent,
+                template: None,
+                labels: HashMap::new(),
+            }
+        };
+
+        let mut primary = make("t1", None, None, false, "live");
+        primary.labels.insert(LABEL_OWNER.into(), owner.clone());
+        primary.labels.insert(LABEL_PANE.into(), "%1".into());
+
+        let worker = make("t2", Some("worker-a"), Some("t1"), true, "live");
+        let outlive = make("t3", Some("outlive"), Some("t2"), false, "live");
+        let dependent = make("t4", Some("dep"), Some("t2"), true, "live");
+        let foreign = make("t5", Some("foreign"), None, false, "live");
+        let mut cyc_a = make("t6", Some("cyc-a"), Some("t7"), true, "live");
+        cyc_a.parent = Some("t7".into());
+        let cyc_b = make("t7", Some("cyc-b"), Some("t6"), true, "live");
+
+        let all = vec![primary, worker, outlive, dependent, foreign, cyc_a, cyc_b];
+        let panes = HashMap::from([("t1".to_string(), 1)]);
+        let workers = collect_owned_workers(&all, &owner, &panes, false);
+        let addrs: Vec<&str> = workers.iter().map(|w| w.terminal.as_str()).collect();
+        assert_eq!(addrs, vec!["t2", "t3", "t4"]);
+        assert_eq!(workers[0].parent_pane, Some(1));
+        assert_eq!(workers[0].app.as_deref(), Some("qodercli"));
+        assert_eq!(workers[0].live_dependent_children, vec!["t4"]);
+        assert!(workers[1].live_dependent_children.is_empty());
+    }
+
+    #[test]
+    fn worker_session_close_detaches_without_killing_terminal() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let owner = owner_key();
+        let mut parent = terminal_doc("t1", "live");
+        parent["labels"] = pane_labels(1, &owner, None);
+        let mut worker = terminal_doc("t2", "live");
+        worker["name"] = json!("worker-a");
+        worker["parent"] = json!("t1");
+        worker["die_with_parent"] = json!(true);
+        let worker_copy = worker.clone();
+
+        let saw_kill_or_rm = Arc::new(AtomicBool::new(false));
+        let saw_kill_clone = saw_kill_or_rm.clone();
+        let saw_detach = Arc::new(AtomicBool::new(false));
+        let saw_detach_clone = saw_detach.clone();
+
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(attach["method"], "terminal.attach");
+            assert_eq!(attach["params"]["terminal"], "t2");
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel": 9, "terminal": worker_copy}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (9, CREDIT));
+
+            loop {
+                let Ok((_, kind, payload)) =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        read_frame(&mut fake_read)
+                    }))
+                else {
+                    break;
+                };
+                if channel == 9 && kind == CLOSE {
+                    saw_detach_clone.store(true, Ordering::SeqCst);
+                    break;
+                }
+                if kind == DATA
+                    && let Ok(msg) = serde_json::from_slice::<Value>(&payload)
+                    && matches!(
+                        msg["method"].as_str(),
+                        Some("terminal.kill" | "terminal.rm")
+                    )
+                {
+                    saw_kill_clone.store(true, Ordering::SeqCst);
+                }
+            }
+        });
+
+        let core = Core::from_transport(read, write, None).unwrap();
+        let worker_term = parse_terminal(&worker).unwrap();
+        let (session, _reader) = Session::attach_worker(
+            core,
+            99,
+            owner,
+            &worker_term,
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        assert!(session.is_worker_view());
+        session.close().unwrap();
+        assert!(session.is_preserved());
+        assert_eq!(session.exit.get().map(|s| s.exit_code()), Some(0));
+        fake.join().unwrap();
+        assert!(saw_detach.load(Ordering::SeqCst));
+        assert!(!saw_kill_or_rm.load(Ordering::SeqCst));
     }
 }

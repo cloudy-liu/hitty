@@ -3,7 +3,12 @@ use hitty_core::core::agent_hooks::{HookAgent, HooksState};
 use hitty_core::core::machine::{Axis, Machine, PaneSeed, Workspace};
 use hitty_core::core::session::WorkspaceId;
 use hitty_core::core::tab_view::tab_views_of;
-use hitty_core::daemon::control::{CONTROL_VERSION, ControlEvent, ControlRequest, ReplyOk};
+use hitty_core::daemon::collaboration::{
+    HcWorkerEndResult, HcWorkerInfo, HcWorkerParkResult, HcWorkerShowResult,
+};
+use hitty_core::daemon::control::{
+    CONTROL_VERSION, ControlEvent, ControlRequest, ReplyOk, feature,
+};
 use hitty_core::daemon::protocol::PROTOCOL_VERSION;
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -12,7 +17,7 @@ use crate::address::{self, Context, WorkspaceAddress};
 use crate::backend::{Backend, RunSpec};
 use crate::cli::{
     CaptureArgs, Cli, Command, MachineCmd, PaneCmd, RunArgs, SendArgs, ServerCmd, SplitArgs,
-    TabCmd, WaitArgs, WaitState, WsCmd,
+    TabCmd, WaitArgs, WaitState, WorkerCmd, WorkerShowArgs, WsCmd,
 };
 use crate::output;
 use crate::resolve;
@@ -106,6 +111,14 @@ pub fn execute(cli: Cli, ctx: &Context, backend: &mut dyn Backend) -> Result<Out
             "managing machine links from the CLI is not implemented yet — \
              use the GUI's connection manager for now"
         ),
+        Some(Command::Worker(WorkerCmd::Ls { all })) => worker_ls(all, backend),
+        Some(Command::Worker(WorkerCmd::Show(args))) => worker_show(args, ctx, backend),
+        Some(Command::Worker(WorkerCmd::Park { target })) => {
+            worker_park(target.as_deref(), ctx, backend)
+        }
+        Some(Command::Worker(WorkerCmd::End { target, force })) => {
+            worker_end(&target, force, backend)
+        }
         Some(Command::Server(ServerCmd::Start)) => {
             local_server(machine.as_deref(), "start", crate::server::start)
         }
@@ -1450,6 +1463,172 @@ fn machine_ls(backend: &mut dyn Backend) -> Result<Outcome> {
         ),
         other => bail!("the server answered Routes with {other:?}"),
     }
+}
+
+fn require_hc_workers(backend: &mut dyn Backend) -> Result<()> {
+    let hello = backend.hello()?;
+    if !hello.has_feature(feature::HC_WORKERS) {
+        bail!(
+            "this server does not support owned background workers (missing capability {}); update the target server",
+            feature::HC_WORKERS
+        );
+    }
+    Ok(())
+}
+
+fn control_output(backend: &mut dyn Backend, req: ControlRequest, verb: &str) -> Result<Vec<u8>> {
+    match backend.control(req)? {
+        ReplyOk::Output(output) => Ok(output.stdout),
+        other => bail!("the server answered {verb} with {other:?}"),
+    }
+}
+
+fn worker_ls(all: bool, backend: &mut dyn Backend) -> Result<Outcome> {
+    require_hc_workers(backend)?;
+    let bytes = control_output(
+        backend,
+        ControlRequest::HcWorkers {
+            include_finished: all,
+        },
+        "HcWorkers",
+    )?;
+    let payload: Value = serde_json::from_slice(&bytes)?;
+    let workers: Vec<HcWorkerInfo> = serde_json::from_value(
+        payload
+            .get("workers")
+            .cloned()
+            .context("HcWorkers response missing `workers` array")?,
+    )?;
+    let human = if workers.is_empty() {
+        "no owned background workers\n".to_string()
+    } else {
+        let rows: Vec<Vec<String>> = workers
+            .iter()
+            .map(|w| {
+                let parent = match (w.parent.as_deref(), w.parent_pane) {
+                    (Some(t), Some(p)) => format!("{t} (%{p})"),
+                    (Some(t), None) => t.to_string(),
+                    (None, _) => "-".to_string(),
+                };
+                let pane = w
+                    .pane
+                    .map(|p| format!("%{p}"))
+                    .unwrap_or_else(|| "-".to_string());
+                let cwd = if w.cwd.is_empty() {
+                    "-".to_string()
+                } else {
+                    w.cwd.clone()
+                };
+                vec![
+                    w.terminal.clone(),
+                    w.name.clone().unwrap_or_else(|| "-".to_string()),
+                    parent,
+                    pane,
+                    w.state.clone(),
+                    w.status.clone().unwrap_or_else(|| "-".to_string()),
+                    cwd,
+                ]
+            })
+            .collect();
+        output::table(
+            &[
+                "TERMINAL", "NAME", "PARENT", "PANE", "STATE", "STATUS", "CWD",
+            ],
+            &rows,
+        )
+    };
+    report(human, json!({ "workers": workers }))
+}
+
+fn worker_show(args: WorkerShowArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
+    require_hc_workers(backend)?;
+    let axis = if args.split.is_some() {
+        match (args.horizontal, args.vertical) {
+            (true, false) => Some(Axis::Horizontal),
+            (false, true) => Some(Axis::Vertical),
+            (false, false) => bail!("`hitty worker show --split` requires either --h or --v"),
+            (true, true) => bail!("--horizontal and --vertical cannot be used together"),
+        }
+    } else {
+        if args.horizontal || args.vertical {
+            bail!("--horizontal/--vertical can only be used together with --split");
+        }
+        None
+    };
+
+    let machine = fetch_machine(backend)?;
+    let split_pane = args.split.as_deref().map(address::parse_pane).transpose()?;
+    let workspace = if let Some(split_id) = split_pane {
+        let split_ws = resolve::workspace_of_pane(&machine, split_id)?.id;
+        if let Some(explicit_ws) = args.ws.as_deref() {
+            let chosen = resolve::workspace(&machine, &address::parse_workspace(explicit_ws))?.id;
+            if chosen != split_ws {
+                bail!(
+                    "pane %{split_id} belongs to workspace {split_ws}, not requested workspace {chosen}"
+                );
+            }
+        }
+        split_ws
+    } else {
+        resolve_ws(args.ws.as_deref(), ctx, &machine)?
+    };
+
+    let bytes = control_output(
+        backend,
+        ControlRequest::HcWorkerShow {
+            target: args.target,
+            workspace,
+            split_pane,
+            axis,
+            ratio: split_pane.map(|_| args.ratio),
+            activate: args.activate,
+        },
+        "HcWorkerShow",
+    )?;
+    let res: HcWorkerShowResult = serde_json::from_slice(&bytes)?;
+    report(format!("%{}", res.pane), serde_json::to_value(&res)?)
+}
+
+fn worker_park(target: Option<&str>, ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
+    require_hc_workers(backend)?;
+    let target = match target {
+        Some(t) => t.to_string(),
+        None => format!("%{}", address::pane_or_context(None, ctx)?),
+    };
+    let bytes = control_output(
+        backend,
+        ControlRequest::HcWorkerPark { target },
+        "HcWorkerPark",
+    )?;
+    let res: HcWorkerParkResult = serde_json::from_slice(&bytes)?;
+    let human = format!(
+        "parked {} (detached %{}; background terminal stays live)",
+        res.worker.terminal, res.pane
+    );
+    report(human, serde_json::to_value(&res)?)
+}
+
+fn worker_end(target: &str, force: bool, backend: &mut dyn Backend) -> Result<Outcome> {
+    require_hc_workers(backend)?;
+    let bytes = control_output(
+        backend,
+        ControlRequest::HcWorkerEnd {
+            target: target.to_string(),
+            force,
+        },
+        "HcWorkerEnd",
+    )?;
+    let res: HcWorkerEndResult = serde_json::from_slice(&bytes)?;
+    let human = if res.affected_children.is_empty() {
+        format!("ended {}", res.terminal)
+    } else {
+        format!(
+            "ended {} (+ {} dependent child(ren))",
+            res.terminal,
+            res.affected_children.len()
+        )
+    };
+    report(human, serde_json::to_value(&res)?)
 }
 
 fn doctor(ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
@@ -3757,6 +3936,354 @@ mod tests {
     /// An unreachable server is *the* finding doctor exists for, so the verb
     /// exits non-zero over it — `hitty doctor || alert` has to fire — while
     /// still printing the full report (#592).
+    fn worker_mock() -> MockBackend {
+        let mut backend = mock();
+        backend.features.push(feature::HC_WORKERS.into());
+        backend
+    }
+
+    fn json_reply(value: Value) -> ReplyOk {
+        ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&value).unwrap(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn sample_worker(pane: Option<u64>, visible: bool) -> HcWorkerInfo {
+        HcWorkerInfo {
+            terminal: "t2".into(),
+            name: Some("worker-a".into()),
+            parent: Some("t1".into()),
+            parent_pane: Some(1),
+            pane,
+            visible,
+            state: "live".into(),
+            status: Some("idle".into()),
+            app: Some("codex".into()),
+            cwd: "D:\\repo".into(),
+            pid: Some(4242),
+            argv: vec!["codex".into()],
+            template: None,
+            die_with_parent: true,
+            turn: Some(1),
+            live_dependent_children: vec!["t3".into()],
+        }
+    }
+
+    #[test]
+    fn worker_commands_require_hc_workers_capability() {
+        let ctx = Context::default();
+        let ws = two_workspace_machine().workspaces[0].id.to_string();
+        for args in [
+            vec!["hitty", "worker", "ls"],
+            vec!["hitty", "worker", "show", "t2", "--ws", &ws],
+            vec!["hitty", "worker", "park", "t2"],
+            vec!["hitty", "worker", "end", "t2"],
+        ] {
+            let mut backend = mock();
+            let err = execute(cli(&args), &ctx, &mut backend)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(feature::HC_WORKERS),
+                "missing capability error for {args:?}: {err}"
+            );
+            assert!(
+                backend.control_calls.is_empty(),
+                "must fail before sending control requests: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn worker_ls_formats_empty_and_populated_workers() {
+        let mut backend = worker_mock();
+        backend
+            .replies
+            .push_back(json_reply(json!({ "workers": [] })));
+        let empty = run_cli(
+            &["hitty", "worker", "ls"],
+            &Context::default(),
+            &mut backend,
+        );
+        assert_eq!(human(empty), "no owned background workers\n");
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::HcWorkers {
+                include_finished: false
+            }]
+        );
+
+        let mut backend = worker_mock();
+        let worker = sample_worker(Some(9), true);
+        backend
+            .replies
+            .push_back(json_reply(json!({ "workers": [worker] })));
+        let out = run_cli(
+            &["hitty", "worker", "ls", "--all", "--json"],
+            &Context::default(),
+            &mut backend,
+        );
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::HcWorkers {
+                include_finished: true
+            }]
+        );
+        let text = human(out);
+        assert!(
+            text.contains("TERMINAL") && text.contains("PARENT"),
+            "{text}"
+        );
+        assert!(text.contains("t2"), "{text}");
+        assert!(text.contains("worker-a"), "{text}");
+        assert!(text.contains("t1 (%1)"), "{text}");
+        assert!(text.contains("%9"), "{text}");
+    }
+
+    fn worker_mock_with(machine: &Machine) -> MockBackend {
+        let mut backend = MockBackend::with_machine(machine.clone());
+        backend.features.push(feature::HC_WORKERS.into());
+        backend
+    }
+
+    #[test]
+    fn worker_show_resolves_tab_and_split_targets() {
+        let machine = two_workspace_machine();
+        let api_ws = machine.workspaces[0].id;
+        let web_ws = machine.workspaces[1].id;
+        let show_result = HcWorkerShowResult {
+            pane: 9,
+            workspace: api_ws.to_string(),
+            tab: hitty_core::core::machine::TabId::new().to_string(),
+            already_visible: false,
+            worker: sample_worker(Some(9), true),
+        };
+
+        // Tab show defaults to activate = false and resolves workspace from $HITTY_WS.
+        let mut backend = worker_mock_with(&machine);
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&show_result).unwrap()));
+        let ctx = Context {
+            ws: Some(api_ws.to_string()),
+            ..Context::default()
+        };
+        let out = json_of(run_cli(
+            &["hitty", "worker", "show", "worker-a", "--json"],
+            &ctx,
+            &mut backend,
+        ));
+        assert_eq!(out["pane"], 9);
+        assert_eq!(
+            backend.control_calls,
+            vec![
+                ControlRequest::MachineGet,
+                ControlRequest::HcWorkerShow {
+                    target: "worker-a".into(),
+                    workspace: api_ws,
+                    split_pane: None,
+                    axis: None,
+                    ratio: None,
+                    activate: false,
+                }
+            ]
+        );
+
+        // Explicit --ws and --activate.
+        let mut backend = worker_mock_with(&machine);
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&show_result).unwrap()));
+        let web_str = web_ws.to_string();
+        run_cli(
+            &[
+                "hitty",
+                "worker",
+                "show",
+                "t2",
+                "--ws",
+                &web_str,
+                "--activate",
+            ],
+            &Context::default(),
+            &mut backend,
+        );
+        assert_eq!(
+            backend.control_calls[1],
+            ControlRequest::HcWorkerShow {
+                target: "t2".into(),
+                workspace: web_ws,
+                split_pane: None,
+                axis: None,
+                ratio: None,
+                activate: true,
+            }
+        );
+
+        // Split show infers workspace from split pane %1 when --ws is omitted.
+        let mut backend = worker_mock_with(&machine);
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&show_result).unwrap()));
+        let text = human(run_cli(
+            &[
+                "hitty", "worker", "show", "t2", "--split", "%1", "--h", "--ratio", "0.4",
+            ],
+            &Context::default(),
+            &mut backend,
+        ));
+        assert_eq!(text, "%9");
+        assert_eq!(
+            backend.control_calls[1],
+            ControlRequest::HcWorkerShow {
+                target: "t2".into(),
+                workspace: api_ws,
+                split_pane: Some(1),
+                axis: Some(Axis::Horizontal),
+                ratio: Some(0.4),
+                activate: false,
+            }
+        );
+
+        // Conflicting --ws with --split pane workspace is rejected.
+        let mut backend = worker_mock_with(&machine);
+        let err = execute(
+            cli(&[
+                "hitty", "worker", "show", "t2", "--split", "%1", "--v", "--ws", &web_str,
+            ]),
+            &Context::default(),
+            &mut backend,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("belongs to workspace"), "{err}");
+
+        // Direct WorkerShowArgs axis validation even if constructed without clap.
+        let mut backend = worker_mock_with(&machine);
+        let bad_cmd = Cli {
+            machine: None,
+            json: false,
+            quiet: false,
+            skill: false,
+            path: None,
+            command: Some(Command::Worker(WorkerCmd::Show(WorkerShowArgs {
+                target: "t2".into(),
+                ws: None,
+                split: Some("%1".into()),
+                horizontal: false,
+                vertical: false,
+                ratio: 0.5,
+                activate: false,
+            }))),
+        };
+        let err = execute(bad_cmd, &Context::default(), &mut backend)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--h or --v"), "{err}");
+    }
+
+    #[test]
+    fn worker_park_uses_explicit_target_or_hitty_pane_context() {
+        let parked = HcWorkerParkResult {
+            pane: 9,
+            parked: true,
+            worker: sample_worker(None, false),
+        };
+
+        let mut backend = worker_mock();
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&parked).unwrap()));
+        let text = human(run_cli(
+            &["hitty", "worker", "park", "worker-a"],
+            &Context::default(),
+            &mut backend,
+        ));
+        assert!(text.contains("parked t2") && text.contains("%9"), "{text}");
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::HcWorkerPark {
+                target: "worker-a".into()
+            }]
+        );
+
+        let mut backend = worker_mock();
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&parked).unwrap()));
+        let ctx = Context {
+            pane: Some("%9".into()),
+            ..Context::default()
+        };
+        let json = json_of(run_cli(
+            &["hitty", "worker", "park", "--json"],
+            &ctx,
+            &mut backend,
+        ));
+        assert_eq!(json["parked"], true);
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::HcWorkerPark {
+                target: "%9".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn worker_end_sends_force_flag_and_formats_children() {
+        let clean = HcWorkerEndResult {
+            terminal: "t2".into(),
+            name: Some("worker-a".into()),
+            ended: true,
+            detached_pane: Some(9),
+            affected_children: Vec::new(),
+        };
+        let mut backend = worker_mock();
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&clean).unwrap()));
+        let text = human(run_cli(
+            &["hitty", "worker", "end", "worker-a"],
+            &Context::default(),
+            &mut backend,
+        ));
+        assert_eq!(text, "ended t2");
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::HcWorkerEnd {
+                target: "worker-a".into(),
+                force: false
+            }]
+        );
+
+        let forced = HcWorkerEndResult {
+            terminal: "t2".into(),
+            name: Some("worker-a".into()),
+            ended: true,
+            detached_pane: Some(9),
+            affected_children: vec!["t3".into()],
+        };
+        let mut backend = worker_mock();
+        backend
+            .replies
+            .push_back(json_reply(serde_json::to_value(&forced).unwrap()));
+        let text = human(run_cli(
+            &["hitty", "worker", "end", "t2", "--force"],
+            &Context::default(),
+            &mut backend,
+        ));
+        assert_eq!(text, "ended t2 (+ 1 dependent child(ren))");
+        assert_eq!(
+            backend.control_calls,
+            vec![ControlRequest::HcWorkerEnd {
+                target: "t2".into(),
+                force: true
+            }]
+        );
+    }
+
     #[test]
     fn doctor_exits_nonzero_when_the_server_is_unreachable() {
         let mut backend = mock();

@@ -75,7 +75,10 @@ checks or neighbor prompts.
    worktree isolation.
 
 5. **Background `hc run --bg` worker swarms or remote `hc machine` commands**:
-   Only when the user explicitly needs `hc`-specific background child swarms,
+   Use `"${HITTY_CLI:-hitty}" worker ls|show|park|end` to inspect, temporarily
+   attach into a tab or split, park without killing, or end owned `hc`
+   background descendants of this profile's panes (foreign terminals are
+   refused). When the user explicitly needs `hc`-specific child spawning,
    parent/child `<hc>` notifications, or remote `hc machine` execution on a
    connected `herdr-core` pane, read `"$HITTY_HC_CLI" --skill` once (PowerShell:
    `& $env:HITTY_HC_CLI --skill`) and preserve `HC_SESSION`, `HC_SOCKET`, and

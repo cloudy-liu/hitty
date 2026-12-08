@@ -124,6 +124,7 @@ pub mod feature {
     pub const AGENT_COLLABORATION: &str = "agent-collaboration-v1";
     pub const AGENT_SCREEN_BLOCK: &str = "agent-screen-block-v1";
     pub const AGENT_PROMPT: &str = "agent-prompt-v1";
+    pub const HC_WORKERS: &str = "hc-workers-v1";
     pub const STDIO_BRIDGE: &str = "stdio-bridge";
 }
 
@@ -348,6 +349,30 @@ pub enum ControlRequest {
         caller: String,
         timeout_ms: u64,
     },
+    HcWorkers {
+        #[serde(default)]
+        include_finished: bool,
+    },
+    HcWorkerShow {
+        target: String,
+        workspace: WorkspaceId,
+        #[serde(default)]
+        split_pane: Option<u64>,
+        #[serde(default)]
+        axis: Option<Axis>,
+        #[serde(default)]
+        ratio: Option<f32>,
+        #[serde(default)]
+        activate: bool,
+    },
+    HcWorkerPark {
+        target: String,
+    },
+    HcWorkerEnd {
+        target: String,
+        #[serde(default)]
+        force: bool,
+    },
     Routes,
     Status,
 }
@@ -443,6 +468,9 @@ impl ControlRequest {
             }
             AgentPrompt { .. } => Duration::from_secs(90),
             AgentPromptWait { .. } => Duration::from_secs(10),
+            HcWorkers { .. } | HcWorkerShow { .. } | HcWorkerPark { .. } | HcWorkerEnd { .. } => {
+                Duration::from_secs(15)
+            }
             RecordPaneActivity { .. } | AgentStates | Routes | Status => Duration::from_secs(5),
         }
     }
@@ -1576,6 +1604,24 @@ mod tests {
                 caller: "hitty-prompt-1".into(),
                 timeout_ms: 1000,
             },
+            ControlRequest::HcWorkers {
+                include_finished: false,
+            },
+            ControlRequest::HcWorkerShow {
+                target: "worker-a".into(),
+                workspace: WorkspaceId::new(),
+                split_pane: None,
+                axis: None,
+                ratio: None,
+                activate: false,
+            },
+            ControlRequest::HcWorkerPark {
+                target: "worker-a".into(),
+            },
+            ControlRequest::HcWorkerEnd {
+                target: "worker-a".into(),
+                force: false,
+            },
             ControlRequest::Routes,
             ControlRequest::Status,
         ]
@@ -2330,6 +2376,36 @@ mod tests {
                     timeout_ms: 1000,
                 },
                 s(10),
+            ),
+            (
+                R::HcWorkers {
+                    include_finished: false,
+                },
+                s(15),
+            ),
+            (
+                R::HcWorkerShow {
+                    target: "worker-a".into(),
+                    workspace: WorkspaceId::new(),
+                    split_pane: None,
+                    axis: None,
+                    ratio: None,
+                    activate: false,
+                },
+                s(15),
+            ),
+            (
+                R::HcWorkerPark {
+                    target: "worker-a".into(),
+                },
+                s(15),
+            ),
+            (
+                R::HcWorkerEnd {
+                    target: "worker-a".into(),
+                    force: false,
+                },
+                s(15),
             ),
             (R::Routes, s(5)),
             (R::Status, s(5)),

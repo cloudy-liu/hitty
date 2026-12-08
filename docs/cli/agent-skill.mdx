@@ -29,9 +29,14 @@ draft protection without requiring conversation hooks or a core message wrapper.
 Omit `--wait` when only delivering an instruction. A reported `started: false`
 is still an unsuccessful start, including when no wait was requested.
 
-Explicit background-child or remote-core workflows load the manual from
-`HITTY_HC_CLI --skill` on demand. New hc panes receive this bound CLI's absolute
-path; core supplies their terminal identity. Preserve inherited core environment
+Explicit background-child or remote-core workflows can inspect, attach, park,
+or end owned `hc` background workers with `hitty worker ls|show|park|end`, or
+load the manual from `HITTY_HC_CLI --skill` on demand. Ownership is restricted
+to descendants of this profile's `hc` panes; foreign terminals are refused, and
+`worker park` closes only the temporary view pane while preserving the live
+background process (`--force` is required on `worker end` when live dependent
+children exist). New hc panes receive this bound CLI's absolute path; core
+supplies their terminal identity. Preserve inherited core environment
 variables and distinguish core addresses from Hitty pane IDs. A missing binding
 or a remote-machine context requires diagnosis instead of guessing a local core.
 

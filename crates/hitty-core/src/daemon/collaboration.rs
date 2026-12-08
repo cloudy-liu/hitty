@@ -78,6 +78,51 @@ pub struct PromptWaitResult {
     pub turn: Option<u64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HcWorkerInfo {
+    pub terminal: String,
+    pub name: Option<String>,
+    pub parent: Option<String>,
+    pub parent_pane: Option<u64>,
+    pub pane: Option<u64>,
+    pub visible: bool,
+    pub state: String,
+    pub status: Option<String>,
+    pub app: Option<String>,
+    pub cwd: String,
+    pub pid: Option<u32>,
+    pub argv: Vec<String>,
+    pub template: Option<String>,
+    pub die_with_parent: bool,
+    pub turn: Option<u64>,
+    pub live_dependent_children: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HcWorkerShowResult {
+    pub pane: u64,
+    pub workspace: String,
+    pub tab: String,
+    pub already_visible: bool,
+    pub worker: HcWorkerInfo,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HcWorkerParkResult {
+    pub pane: u64,
+    pub parked: bool,
+    pub worker: HcWorkerInfo,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HcWorkerEndResult {
+    pub terminal: String,
+    pub name: Option<String>,
+    pub ended: bool,
+    pub detached_pane: Option<u64>,
+    pub affected_children: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Requests {
     records: VecDeque<RequestResult>,

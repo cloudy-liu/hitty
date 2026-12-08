@@ -1626,20 +1626,30 @@ fn herdr_pty_parts(
     } else {
         spawn.integration_dir.clone()
     };
-    Ok(PtyParts {
+    Ok(hc_pty_parts(session, reader, terminal.pid, integration_dir))
+}
+
+fn hc_pty_parts(
+    session: Arc<crate::daemon::hc::Session>,
+    reader: crate::daemon::hc::HcReader,
+    pid: Option<u32>,
+    integration_dir: Option<PathBuf>,
+) -> PtyParts {
+    use crate::daemon::hc;
+    PtyParts {
         master: Box::new(hc::HcMaster(session.clone())),
         child: Arc::new(Mutex::new(Box::new(hc::HcChild {
             session: session.clone(),
-            pid: terminal.pid,
+            pid,
         }))),
-        shell_pid: terminal.pid,
+        shell_pid: pid,
         integration_dir,
         hc: Some(session.clone()),
         fallback_reason: None,
         reader_handle: Box::new(reader),
         writer: Arc::new(Mutex::new(Box::new(hc::HcWriter(session)))),
         fresh_conpty: false,
-    })
+    }
 }
 
 fn start_herdr_terminal(
@@ -1770,6 +1780,81 @@ impl DaemonPane {
             &crate::core::config::Config::load(),
             on_dead,
         )
+    }
+
+    pub(crate) fn attach_hc_worker(
+        id: u64,
+        core: Arc<crate::daemon::hc::Core>,
+        owner: String,
+        terminal: crate::daemon::hc::Terminal,
+        on_dead: impl FnOnce() + Send + 'static,
+    ) -> anyhow::Result<Arc<Self>> {
+        anyhow::ensure!(
+            terminal.state == "live",
+            "hc worker {} is not live",
+            terminal.address
+        );
+        let size = WinSize {
+            cols: terminal.cols.unwrap_or(80),
+            rows: terminal.rows.unwrap_or(24),
+            cell_w: 0,
+            cell_h: 0,
+        };
+        let cwd = terminal
+            .foreground
+            .as_ref()
+            .filter(|fg| !fg.cwd.is_empty())
+            .map(|fg| PathBuf::from(&fg.cwd))
+            .or_else(|| (!terminal.cwd.is_empty()).then(|| PathBuf::from(&terminal.cwd)));
+        let title = terminal
+            .name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let shell_spec = terminal.argv.first().map(|program| ShellSpec {
+            program: program.clone(),
+            args: terminal.argv[1..].to_vec(),
+            args_are_hitty_defaults: false,
+        });
+        let pid = terminal.pid;
+        let (session, reader) =
+            crate::daemon::hc::Session::attach_worker(core, id, owner, &terminal, size, 2000)?;
+        let parts = hc_pty_parts(session, reader, pid, None);
+        Ok(Self::over_pty(
+            parts,
+            PaneState {
+                id,
+                ring: ReplayRing::new(size),
+                subscriber: None,
+                subscriber_epoch: 0,
+                observers: Vec::new(),
+                observer_seq: 0,
+                cwd,
+                osc_title: title,
+                shell: ShellState::default(),
+                ssh_phase: None,
+                managed_ssh: None,
+                pending_ssh_resume: None,
+                shell_spec,
+                remote: None,
+                agent: None,
+                foreground_app: None,
+                agent_input_suspended: false,
+                agent_session: None,
+                last_agent_activity: None,
+                last_terminal_activity_ms: None,
+                agent_reply: None,
+                agent_turns: 0,
+                requests: Default::default(),
+                agent_argv: None,
+                ended_agent: None,
+                command_input: CommandInput::default(),
+                alive: true,
+                exit_code: None,
+            },
+            None,
+            on_dead,
+        ))
     }
 
     pub(super) fn spawn_with_terminal(
@@ -3266,6 +3351,16 @@ impl DaemonPane {
     /// The existing hc terminal, for adapters that must share its identity.
     pub(crate) fn hc_session(&self) -> Option<Arc<crate::daemon::hc::Session>> {
         self.pty()?.hc.clone()
+    }
+
+    pub(crate) fn is_hc_worker_view(&self) -> bool {
+        self.hc_session()
+            .is_some_and(|session| session.is_worker_view())
+    }
+
+    pub(crate) fn hc_terminal_address(&self) -> Option<String> {
+        self.hc_session()
+            .map(|session| session.address().to_string())
     }
 
     pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
