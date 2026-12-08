@@ -26,6 +26,17 @@ OPTIONS:
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
+    if args.first().map(String::as_str) == Some("agent-state-output") {
+        return if args
+            .get(1)
+            .is_some_and(|pid| hitty_core::core::agent_hooks::run_state_output(pid))
+        {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+
     if args.first().map(String::as_str) == Some("agent-hook") {
         if let (Some(agent), Some(event)) = (args.get(1), args.get(2)) {
             hitty_core::core::agent_hooks::run_agent_hook(agent, event);

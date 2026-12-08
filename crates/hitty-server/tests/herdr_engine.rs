@@ -97,23 +97,23 @@ fn hide_console(command: &mut Command) {
 }
 
 fn installed_core() -> Option<PathBuf> {
-    let mut candidates = vec![
-        std::env::var_os("HITTY_HC_BIN")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| "hc".into()),
-    ];
-    #[cfg(windows)]
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        candidates.push(PathBuf::from(local).join("Programs/herdr-core/hc.exe"));
-    }
-    candidates.into_iter().find(|path| {
-        let mut command = Command::new(path);
-        command.arg("--version").stdin(Stdio::null());
-        hide_console(&mut command);
-        command
-            .output()
-            .is_ok_and(|out| out.status.success() && out.stdout.starts_with(b"hc "))
-    })
+    let Some(path) = std::env::var_os("HITTY_TEST_ISOLATED_HC_BIN").map(PathBuf::from) else {
+        eprintln!(
+            "real hc acceptance not run: set HITTY_TEST_ISOLATED_HC_BIN to a wrapper that enforces a dedicated core session"
+        );
+        return None;
+    };
+    let mut command = Command::new(&path);
+    command.arg("--version").stdin(Stdio::null());
+    hide_console(&mut command);
+    let output = command
+        .output()
+        .expect("run the explicitly supplied isolated hc wrapper");
+    assert!(
+        output.status.success() && output.stdout.starts_with(b"hc "),
+        "isolated hc wrapper failed version validation"
+    );
+    Some(path)
 }
 
 struct Instance {
@@ -153,12 +153,15 @@ impl Instance {
     }
 
     fn start(&mut self) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_hitty-server"));
+        let binary = std::env::var_os("HITTY_TEST_SERVER_BIN")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_hitty-server").into());
+        let mut command = Command::new(binary);
         command
             .args(["--daemon", "--config-dir"])
             .arg(self.dir.path())
             .env("HITTY_DATA_DIR", self.dir.path())
             .env("HITTY_CONTROL_SOCK", self.dir.path().join("control.sock"))
+            .env("HITTY_LOG", "debug")
             .env("HITTY_HC_BIN", &self.hc)
             .env("HC_SESSION", "hitty-test-inherited-do-not-use")
             .env("HC_TERMINAL_ID", "hitty-test-parent")
@@ -372,6 +375,20 @@ fn missing_hc_falls_back_to_an_interactive_native_pane() {
     );
     instance.start();
     let mut pane = instance.spawn();
+    let info = instance
+        .panes()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.pane_id == pane.pane_id())
+        .unwrap();
+    let info = serde_json::to_value(info).unwrap();
+    assert_eq!(info["runtime"]["engine"], "native");
+    assert!(
+        info["runtime"]["fallback_reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("herdr-core"))
+    );
     pane.input(b"echo HITTY_NATIVE_FALLBACK\r").unwrap();
     output_until(&mut pane, "HITTY_NATIVE_FALLBACK");
     pane.kill().unwrap();
@@ -403,6 +420,17 @@ fn fake_hc_process_hosts_a_pane_without_an_installed_core() {
     instance.start();
     let mut pane = instance.spawn();
     output_until(&mut pane, "FAKE_HC_READY");
+    let info = instance
+        .panes()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.pane_id == pane.pane_id())
+        .unwrap();
+    let info = serde_json::to_value(info).unwrap();
+    assert_eq!(info["runtime"]["engine"], "herdr-core");
+    assert_eq!(info["runtime"]["terminal"], "t1");
+    assert_eq!(info["runtime"]["connection"], "connected");
     pane.input(b"FAKE_HC_INPUT\r").unwrap();
     output_until(&mut pane, "FAKE_HC_INPUT");
     let mut resized = size();
@@ -417,6 +445,719 @@ fn fake_hc_process_hosts_a_pane_without_an_installed_core() {
             break;
         }
     }
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_pane_recovers_its_identity_after_native_is_selected() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    let id = pane.pane_id();
+    let history = instance.dir.path().join("history");
+    std::fs::create_dir_all(&history).unwrap();
+    std::fs::write(history.join(format!("pane-{id}")), "pane command history\n").unwrap();
+    instance.stop();
+    assert_eq!(
+        std::fs::read_to_string(history.join(format!("pane-{id}"))).unwrap(),
+        "pane command history\n"
+    );
+    drop(pane);
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"native"}"#,
+    )
+    .unwrap();
+    instance.start();
+    let pane = instance
+        .panes()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.pane_id == id)
+        .expect("the original hc pane must be recovered despite the new selection");
+    assert_eq!(pane.runtime.engine, "herdr-core");
+    assert_eq!(pane.runtime.terminal.as_deref(), Some("t1"));
+    let mut restored = instance.panes().attach(id, size()).unwrap();
+    restored.input(b"SAME_HC_TERMINAL\r").unwrap();
+    output_until(&mut restored, "SAME_HC_TERMINAL");
+    restored.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_offline_recovery_preserves_history_until_the_shell_returns() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    let id = pane.pane_id();
+    let history = instance
+        .dir
+        .path()
+        .join("history")
+        .join(format!("pane-{id}"));
+    std::fs::create_dir_all(history.parent().unwrap()).unwrap();
+    std::fs::write(&history, "offline shell history\n").unwrap();
+    instance.stop();
+    drop(pane);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "offline").unwrap();
+    instance.start();
+    assert!(instance.panes().list().unwrap().is_empty());
+    // The daemon's regular history sweep must keep the disconnected shell's
+    // files even when no GUI layout has ever named this public-API pane.
+    std::thread::sleep(hitty_core::daemon::scrollback::SNAPSHOT_INTERVAL + Duration::from_secs(2));
+    assert_eq!(
+        std::fs::read_to_string(&history).expect("offline hc history was swept"),
+        "offline shell history\n"
+    );
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while instance.panes().list().unwrap().is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "original terminal never recovered"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let restored = instance.panes().list().unwrap().remove(0);
+    assert_eq!(restored.pane_id, id);
+    assert_eq!(restored.runtime.terminal.as_deref(), Some("t1"));
+    instance.panes().attach(id, size()).unwrap().kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_close_while_disconnected_never_resurrects_the_pane() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    let id = pane.pane_id();
+    pane.input(b"FAKE_DISCONNECT\r").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::fs::read_to_string(instance.dir.path().join("fake-hc-mode")).unwrap_or_default()
+        != "offline"
+    {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    pane.kill().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    instance.stop();
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    instance.start();
+    assert!(
+        instance
+            .panes()
+            .list()
+            .unwrap()
+            .iter()
+            .all(|pane| pane.pane_id != id),
+        "explicitly closed pane reappeared"
+    );
+    assert!(
+        !instance.dir.path().join("terminal-t1").exists(),
+        "owned terminal close was not completed"
+    );
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_reconnect_reports_lost_input_and_keeps_the_original_terminal() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    let id = pane.pane_id();
+    pane.input(b"FAKE_DISCONNECT\r").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let info = instance.panes().list().unwrap().remove(0);
+        if info.runtime.connection.as_deref() == Some("reconnecting") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "disconnect state was never exposed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let error = instance
+        .panes()
+        .send_input(id, b"LOST_ONESHOT_INPUT\r")
+        .expect_err("a failed terminal write must not return InputAck");
+    assert!(
+        error.to_string().contains("input delivery failed"),
+        "{error}"
+    );
+    pane.input(b"LOST_STREAM_INPUT\r").unwrap();
+    output_until(&mut pane, "input delivery failed");
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    output_until(&mut pane, "FAKE_HC_READY");
+    pane.input(b"RECONNECTED_INPUT\r").unwrap();
+    let output = output_until(&mut pane, "RECONNECTED_INPUT");
+    assert!(!output.contains("LOST_ONESHOT_INPUT"));
+    assert!(!output.contains("LOST_STREAM_INPUT"));
+    let info = instance.panes().list().unwrap().remove(0);
+    assert_eq!(info.pane_id, id);
+    assert_eq!(info.runtime.terminal.as_deref(), Some("t1"));
+    assert_eq!(info.runtime.connection.as_deref(), Some("connected"));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    pane.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_terminal_replies_and_theme_changes_reach_the_core() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    pane.input(b"\x1b[1;1R").unwrap();
+    output_until(&mut pane, "FAKE_AUTOMATIC_INPUT");
+    std::fs::write(
+        instance.dir.path().join("appearance.json"),
+        r#"{"dark":true,"terminal_colors":[16711680,255,65280]}"#,
+    )
+    .unwrap();
+    output_until(&mut pane, "#ff0000");
+    pane.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_graphics_query_reply_is_automatic_input() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    pane.input(b"FAKE_GRAPHICS_QUERY\r").unwrap();
+    output_until(&mut pane, "FAKE_AUTOMATIC_INPUT");
+    pane.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_passive_input_requires_both_automatic_input_negotiations() {
+    for mode in ["", "no-automatic-feature", "no-automatic-attach"] {
+        let mut instance = Instance::new(fake_core(), false);
+        std::fs::write(instance.dir.path().join("fake-hc-mode"), mode).unwrap();
+        instance.start();
+        let pane = instance.spawn();
+        let id = pane.pane_id();
+        pane.detach().unwrap();
+        let mut stream = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        ClientMsg::Attach {
+            pane_id: id,
+            size: size(),
+        }
+        .encode(&mut stream)
+        .unwrap();
+        let read_until = |stream: &mut transport::Stream, marker: &str| {
+            let mut text = String::new();
+            while !text.contains(marker) {
+                match DaemonMsg::read(stream)
+                    .unwrap_or_else(|e| panic!("waiting for {marker:?}: {e}; output {text:?}"))
+                {
+                    DaemonMsg::Output(bytes) | DaemonMsg::Snapshot(bytes) => {
+                        text.push_str(&String::from_utf8_lossy(&bytes))
+                    }
+                    DaemonMsg::Exited { .. } => panic!("pane exited: {text}"),
+                    _ => {}
+                }
+            }
+            text
+        };
+        read_until(&mut stream, "FAKE_HC_READY");
+        let passive = b"\x1b[A";
+        ClientMsg::PassiveInput(passive.to_vec())
+            .encode(&mut stream)
+            .unwrap();
+        read_until(
+            &mut stream,
+            if mode.is_empty() {
+                "FAKE_AUTOMATIC_INPUT"
+            } else {
+                "\x1b[A"
+            },
+        );
+        ClientMsg::Input(b"HUMAN_INPUT\r".to_vec())
+            .encode(&mut stream)
+            .unwrap();
+        let output = read_until(&mut stream, "HUMAN_INPUT");
+        assert!(
+            !output.contains("FAKE_AUTOMATIC_INPUT"),
+            "human input was marked automatic"
+        );
+        ClientMsg::Kill { pane_id: id }.encode(&mut stream).unwrap();
+        drop(stream);
+        instance.stop();
+    }
+}
+
+#[test]
+fn fake_hc_reserved_close_reconciles_a_create_completed_after_daemon_loss() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-before-run").unwrap();
+    instance.start();
+    let id = reserve_pane(&instance);
+    let first = send_reserved(&instance, id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !instance.dir.path().join("run-pending").exists() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut child = instance.child.take().unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    drop(first);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    instance.start();
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: id }.encode(&mut close).unwrap();
+    assert!(DaemonMsg::read(&mut close).is_err());
+    // Let a cleanup pass see no terminal yet. Absence cannot settle the
+    // original terminal.run, which is still running beyond the lost daemon.
+    std::thread::sleep(Duration::from_millis(2500));
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if instance.dir.path().join("run-completed").exists()
+            && !instance.dir.path().join("terminal-t1").exists()
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "late terminal must obey the saved close intention"
+        );
+        assert!(instance.panes().list().unwrap().is_empty());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_reserved_close_prevents_late_creation_after_restart() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let id = reserve_pane(&instance);
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: id }.encode(&mut close).unwrap();
+    assert!(DaemonMsg::read(&mut close).is_err());
+    instance.stop();
+    instance.start();
+    let mut late = send_reserved(&instance, id);
+    assert!(
+        matches!(DaemonMsg::read(&mut late).unwrap(), DaemonMsg::SpawnFailed(failure)
+        if failure.retained_pane == Some(id))
+    );
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+    assert!(
+        reserve_pane(&instance) > id,
+        "restart cannot reuse a closed identity"
+    );
+    instance.stop();
+}
+
+fn reserve_pane(instance: &Instance) -> u64 {
+    let mut stream = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: None,
+        shell: None,
+    }
+    .encode(&mut stream)
+    .unwrap();
+    match DaemonMsg::read(&mut stream).unwrap() {
+        DaemonMsg::SpawnReservation { pane_id: Some(id) } => id,
+        other => panic!("reserve pane: {other:?}"),
+    }
+}
+
+#[test]
+fn fake_hc_selection_change_after_native_preflight_cannot_create_unreserved() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"native"}"#,
+    )
+    .unwrap();
+    instance.start();
+    let mut preflight = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: None,
+        shell: None,
+    }
+    .encode(&mut preflight)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut preflight).unwrap(),
+        DaemonMsg::SpawnReservation { pane_id: None }
+    );
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"herdr-core"}"#,
+    )
+    .unwrap();
+    // Simulate settings changing after the GUI has decided no reservation was
+    // needed. The create frame must check its actual engine before any run.
+    let mut create = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    let request = serde_json::to_vec(&json!([null, {
+        "cwd": instance.dir.path(), "size": size(), "recoverable_errors": true
+    }]))
+    .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut create, 67, &request).unwrap();
+    assert!(
+        matches!(DaemonMsg::read(&mut create).unwrap(), DaemonMsg::SpawnFailed(failure)
+        if failure.retained_pane.is_none() && failure.message.contains("reserve"))
+    );
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+    let id = reserve_pane(&instance);
+    let mut create = send_reserved(&instance, id);
+    assert_eq!(
+        DaemonMsg::read(&mut create).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    instance.panes().kill(id).unwrap();
+    instance.stop();
+}
+
+fn send_reserved(instance: &Instance, pane_id: u64) -> transport::Stream {
+    let mut stream = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(pane_id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: None,
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut stream)
+    .unwrap();
+    stream
+}
+
+#[test]
+fn fake_hc_reserved_late_close_waits_for_the_original_create() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-run-reply").unwrap();
+    instance.start();
+    let id = reserve_pane(&instance);
+    let mut first = send_reserved(&instance, id);
+    first
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    assert!(DaemonMsg::read(&mut first).is_err());
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: id }.encode(&mut close).unwrap();
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    assert!(DaemonMsg::read(&mut close).is_err());
+    instance.stop();
+    instance.start();
+    assert!(instance.panes().list().unwrap().is_empty());
+    let mut retry = send_reserved(&instance, id);
+    assert!(
+        matches!(DaemonMsg::read(&mut retry).unwrap(), DaemonMsg::SpawnFailed(failure)
+        if failure.retained_pane == Some(id))
+    );
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_lost_spawn_reply_retries_the_reserved_terminal_after_restart() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-run-reply").unwrap();
+    instance.start();
+    // The creation identity must be available before terminal.run can happen.
+    let mut reservation = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reservation
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: None,
+        shell: None,
+    }
+    .encode(&mut reservation)
+    .unwrap();
+    let (kind, payload) = hitty_core::daemon::protocol::read_frame(&mut reservation)
+        .expect("reserve a client-visible pane identity before creation");
+    assert_eq!(kind, 68);
+    let id: u64 = serde_json::from_slice::<Option<u64>>(&payload)
+        .unwrap()
+        .unwrap();
+    assert!(instance.panes().list().unwrap().is_empty());
+
+    let request = serde_json::to_vec(&json!([id, {
+        "cwd": instance.dir.path(), "size": size(), "recoverable_errors": true
+    }]))
+    .unwrap();
+    let mut first = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    first
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut first, 67, &request).unwrap();
+    assert!(
+        DaemonMsg::read(&mut first).is_err(),
+        "delayed reply must reach the client deadline"
+    );
+    drop(first); // GUI timeout / EOF: the original create may still complete.
+
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut retry, 67, &request).unwrap();
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    drop(retry);
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1, "lost reply must not create a second task");
+    assert_eq!(panes[0].pane_id, id);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    instance.stop();
+    instance.start();
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    hitty_core::daemon::protocol::write_frame(&mut retry, 67, &request).unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    instance.panes().attach(id, size()).unwrap().kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_uncertain_creation_reconciles_without_a_second_shell() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "uncertain-run").unwrap();
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    let info = instance.panes().list().unwrap().remove(0);
+    assert_eq!(info.runtime.engine, "herdr-core");
+    assert_eq!(info.runtime.terminal.as_deref(), Some("t1"));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    pane.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_failed_attach_recovers_existing_terminal_when_service_returns() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "attach-fail").unwrap();
+    instance.start();
+    let result = instance.panes().spawn(None, size(), None, None, None);
+    let error = match result {
+        Ok(_) => panic!("attach failure must be reported"),
+        Err(e) => e,
+    };
+    assert!(
+        error.to_string().contains("existing terminal retained"),
+        "{error}"
+    );
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("a failed attach must return the identity the client can retry or close");
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let info = loop {
+        if let Some(info) = instance.panes().list().unwrap().into_iter().next() {
+            break info;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "existing terminal never reattached"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(info.runtime.terminal.as_deref(), Some("t1"));
+    assert_eq!(
+        info.pane_id, retained,
+        "retry must attach the original pane"
+    );
+    assert_eq!(info.runtime.engine, "herdr-core");
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    instance
+        .panes()
+        .attach(info.pane_id, size())
+        .unwrap()
+        .kill()
+        .unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_failed_attach_can_be_closed_before_recovery() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "attach-fail").unwrap();
+    instance.start();
+    let error = instance
+        .panes()
+        .spawn(None, size(), None, None, None)
+        .unwrap_err();
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("the client must be able to close the retained terminal");
+    let mut close = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    close
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::Kill { pane_id: retained }
+        .encode(&mut close)
+        .unwrap();
+    assert!(matches!(
+        DaemonMsg::read(&mut close),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof
+    ));
+    // The server closes the connection after recording the close intention.
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while instance.dir.path().join("terminal-t1").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "closed retained terminal was not removed"
+        );
+        assert!(instance.panes().list().unwrap().is_empty());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    instance.stop();
+    instance.start();
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_missing_or_finished_identity_never_restores_a_replacement_shell() {
+    for state in ["missing", "finished"] {
+        let mut instance = Instance::new(fake_core(), false);
+        instance.start();
+        let pane = instance.spawn();
+        let id = pane.pane_id();
+        instance.stop();
+        drop(pane);
+        let path = instance.dir.path().join("terminal-t1");
+        if state == "missing" {
+            std::fs::remove_file(path).unwrap();
+        } else {
+            let mut terminal: Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            terminal["state"] = "finished".into();
+            terminal["exit_code"] = 7.into();
+            std::fs::write(path, terminal.to_string()).unwrap();
+        }
+        std::fs::write(
+            instance.dir.path().join("config.json"),
+            r#"{"pane_engine":"native"}"#,
+        )
+        .unwrap();
+        instance.start();
+        assert!(instance.panes().list().unwrap().is_empty());
+        let mut stream = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        ClientMsg::Spawn {
+            recoverable_errors: false,
+            cwd: None,
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: Some(hitty_core::daemon::protocol::RestoreFrom {
+                pane_id: id,
+                banner: None,
+            }),
+        }
+        .encode(&mut stream)
+        .unwrap();
+        assert!(
+            matches!(DaemonMsg::read(&mut stream).unwrap(), DaemonMsg::Error(message) if message.contains("retains its original terminal"))
+        );
+        assert!(instance.panes().list().unwrap().is_empty());
+        assert!(!instance.dir.path().join("terminal-t2").exists());
+        let mut fresh = instance.spawn();
+        assert_ne!(fresh.pane_id(), id);
+        assert_eq!(
+            instance.panes().list().unwrap().remove(0).runtime.engine,
+            "native"
+        );
+        fresh.input(b"echo NEW_NATIVE_PANE\r").unwrap();
+        output_until(&mut fresh, "NEW_NATIVE_PANE");
+        fresh.kill().unwrap();
+        instance.stop();
+    }
+}
+
+#[test]
+fn fake_hc_close_never_deletes_an_address_with_changed_ownership() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    output_until(&mut pane, "FAKE_HC_READY");
+    pane.input(b"FAKE_DISCONNECT\r").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::fs::read_to_string(instance.dir.path().join("fake-hc-mode")).unwrap_or_default()
+        != "offline"
+    {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    pane.kill().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    instance.stop();
+    let path = instance.dir.path().join("terminal-t1");
+    let mut unrelated: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    unrelated["labels"]["hitty.owner"] = "another-profile".into();
+    std::fs::write(&path, unrelated.to_string()).unwrap();
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    instance.start();
+    assert!(instance.panes().list().unwrap().is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap(),
+        unrelated
+    );
     instance.stop();
 }
 
@@ -481,6 +1222,11 @@ fn real_hc_panes_survive_daemon_restart_and_close_only_their_own_terminals() {
         .unwrap();
     assert_eq!(t["state"], "live", "shutdown must detach");
     assert_eq!(t["pid"], pid);
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"native"}"#,
+    )
+    .unwrap();
     instance.start();
     assert!(
         instance
@@ -506,10 +1252,16 @@ fn real_hc_panes_survive_daemon_restart_and_close_only_their_own_terminals() {
     restored.kill().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        if !instance.terminals().iter().any(|t| t["address"] == address) {
+        let terminals = instance.terminals();
+        if !terminals.iter().any(|t| t["address"] == address) {
             break;
         }
-        assert!(Instant::now() < deadline, "pane close left an hc terminal");
+        assert!(
+            Instant::now() < deadline,
+            "pane close left an hc terminal: {terminals:?}; journal: {:?}; daemon: {:?}",
+            std::fs::read_to_string(instance.dir.path().join("hc-panes.json")),
+            std::fs::read_to_string(instance.dir.path().join("hitty.log")),
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(
@@ -533,6 +1285,11 @@ fn real_hc_panes_survive_daemon_restart_and_close_only_their_own_terminals() {
     }
     instance.stop();
     assert!(instance.terminals().is_empty());
+    std::fs::write(
+        instance.dir.path().join("config.json"),
+        r#"{"pane_engine":"herdr-core"}"#,
+    )
+    .unwrap();
     instance.start();
     let mut natural = instance.spawn();
     natural
@@ -731,6 +1488,9 @@ fn real_hc_preserves_win32_keys_and_chinese_text() {
     assert_eq!(instance.terminals().len(), 1);
     let script = instance.dir.path().join("input.ps1");
     std::fs::write(&script, r#"
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::InputEncoding = $utf8
+[Console]::OutputEncoding = $utf8
 [Console]::WriteLine('KEY_READY')
 $key = [Console]::ReadKey($true)
 [Console]::WriteLine(('KEY={0};MOD={1};CHAR={2}' -f [int]$key.Key, [int]$key.Modifiers, [int]$key.KeyChar))
@@ -828,6 +1588,309 @@ fn real_hc_starts_cmder_with_isolated_history() {
             break;
         }
     }
+}
+
+#[test]
+fn fake_hc_reopen_after_explicit_close_reserves_a_new_pane_identity() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let pane = instance.spawn();
+    let first_id = pane.pane_id();
+    pane.kill().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !instance.panes().list().unwrap().is_empty()
+        || instance.dir.path().join("terminal-t1").exists()
+    {
+        assert!(Instant::now() < deadline, "explicit close did not clean up");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut reserve = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reserve
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(first_id),
+        shell: None,
+    }
+    .encode(&mut reserve)
+    .unwrap();
+    let second_id = match DaemonMsg::read(&mut reserve).unwrap() {
+        DaemonMsg::SpawnReservation {
+            pane_id: Some(second_id),
+        } => second_id,
+        other => panic!("reopen after explicit close must reserve a new pane: {other:?}"),
+    };
+    assert!(second_id > first_id);
+
+    let mut reopen = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reopen
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(second_id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: Some(hitty_core::daemon::protocol::RestoreFrom {
+                pane_id: first_id,
+                banner: None,
+            }),
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut reopen)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut reopen).unwrap(),
+        DaemonMsg::Spawned { pane_id: second_id }
+    );
+    drop(reopen);
+    instance.panes().kill(second_id).unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_reserve_spawn_recovers_retained_terminal_immediately_on_retry() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "attach-fail").unwrap();
+    instance.start();
+    let error = instance
+        .panes()
+        .spawn(None, size(), None, None, None)
+        .unwrap_err();
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("attach failure must report the retained pane identity");
+
+    let mut reserve = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reserve
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(retained),
+        shell: None,
+    }
+    .encode(&mut reserve)
+    .unwrap();
+    assert!(matches!(
+        DaemonMsg::read(&mut reserve).unwrap(),
+        DaemonMsg::SpawnFailed(failure) if failure.retained_pane == Some(retained)
+    ));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "").unwrap();
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(retained),
+        shell: None,
+    }
+    .encode(&mut retry)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::SpawnReservation { pane_id: None },
+        "retry must recover the retained terminal synchronously without waiting for the ticker"
+    );
+
+    let pane = instance.panes().attach(retained, size()).unwrap();
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].pane_id, retained);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    pane.kill().unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_cli_client_spawn_reserves_identity_and_reports_it_on_lost_reply() {
+    let mut instance = Instance::new(fake_core(), false);
+    std::fs::write(instance.dir.path().join("fake-hc-mode"), "hold-run-reply").unwrap();
+    instance.start();
+    let error = instance
+        .panes()
+        .spawn_with_wait(None, size(), None, None, None, Duration::from_millis(100))
+        .unwrap_err();
+    let retained = error
+        .get_ref()
+        .and_then(|error| error.downcast_ref::<hitty_core::daemon::protocol::SpawnFailure>())
+        .and_then(|failure| failure.retained_pane)
+        .expect("timed out CLI spawn must retain its reserved pane identity");
+
+    std::fs::write(instance.dir.path().join("release-run"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let info = loop {
+        if let Some(info) = instance.panes().list().unwrap().into_iter().next() {
+            break info;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "retained terminal did not appear"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(info.pane_id, retained);
+    assert_eq!(info.runtime.terminal.as_deref(), Some("t1"));
+    assert!(!instance.dir.path().join("terminal-t2").exists());
+    instance
+        .panes()
+        .attach(retained, size())
+        .unwrap()
+        .kill()
+        .unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_natural_exit_retires_reservation_for_subsequent_reopen() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let mut pane = instance.spawn();
+    let first_id = pane.pane_id();
+    output_until(&mut pane, "FAKE_HC_READY");
+    pane.input(b"exit\r").unwrap();
+    loop {
+        if let DaemonMsg::Exited { code } = pane.recv().unwrap() {
+            assert_eq!(code, Some(7));
+            break;
+        }
+    }
+    drop(pane);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !instance.panes().list().unwrap().is_empty()
+        || instance.dir.path().join("terminal-t1").exists()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "natural exit did not retire the hc pane"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut reserve = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reserve
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(first_id),
+        shell: None,
+    }
+    .encode(&mut reserve)
+    .unwrap();
+    let second_id = match DaemonMsg::read(&mut reserve).unwrap() {
+        DaemonMsg::SpawnReservation {
+            pane_id: Some(second_id),
+        } => second_id,
+        other => panic!("reopen after natural exit must reserve a new pane: {other:?}"),
+    };
+    assert!(second_id > first_id);
+
+    let mut reopen = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    reopen
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(second_id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: None,
+            owner: None,
+            workspace: None,
+            restore: Some(hitty_core::daemon::protocol::RestoreFrom {
+                pane_id: first_id,
+                banner: None,
+            }),
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut reopen)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut reopen).unwrap(),
+        DaemonMsg::Spawned { pane_id: second_id }
+    );
+    drop(reopen);
+    instance.panes().kill(second_id).unwrap();
+    instance.stop();
+}
+
+#[test]
+fn fake_hc_pre_lifecycle_spawn_failure_reverts_reservation_for_retry() {
+    let mut instance = Instance::new(fake_core(), false);
+    instance.start();
+    let id = reserve_pane(&instance);
+
+    let mut failed = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    failed
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    ClientMsg::SpawnReserved {
+        pane_id: Some(id),
+        request: hitty_core::daemon::protocol::SpawnRequest {
+            cwd: Some(instance.dir.path().into()),
+            size: size(),
+            shell: Some(ShellSpec {
+                program: instance
+                    .dir
+                    .path()
+                    .join("no-such-shell")
+                    .to_string_lossy()
+                    .into_owned(),
+                args: Vec::new(),
+                args_are_hitty_defaults: false,
+            }),
+            owner: None,
+            workspace: None,
+            restore: None,
+            recoverable_errors: true,
+        },
+    }
+    .encode(&mut failed)
+    .unwrap();
+    assert!(matches!(
+        DaemonMsg::read(&mut failed).unwrap(),
+        DaemonMsg::SpawnFailed(failure) if failure.retained_pane == Some(id)
+    ));
+    assert!(!instance.dir.path().join("terminal-t1").exists());
+
+    let mut retry = transport::connect_endpoint_at(&instance.endpoint()).unwrap();
+    retry
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    ClientMsg::ReserveSpawn {
+        previous: Some(id),
+        shell: None,
+    }
+    .encode(&mut retry)
+    .unwrap();
+    assert_eq!(
+        DaemonMsg::read(&mut retry).unwrap(),
+        DaemonMsg::SpawnReservation { pane_id: Some(id) },
+        "pre-hc_lifecycle failure must revert the reservation so Retry can spawn the pane"
+    );
+
+    let mut created = send_reserved(&instance, id);
+    assert_eq!(
+        DaemonMsg::read(&mut created).unwrap(),
+        DaemonMsg::Spawned { pane_id: id }
+    );
+    drop(created);
+    let panes = instance.panes().list().unwrap();
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].pane_id, id);
+    assert_eq!(panes[0].runtime.terminal.as_deref(), Some("t1"));
+    instance.panes().kill(id).unwrap();
+    instance.stop();
 }
 
 /// Engine transport timing, deliberately separate from correctness assertions.

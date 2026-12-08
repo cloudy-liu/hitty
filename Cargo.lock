@@ -11142,7 +11142,7 @@ dependencies = [
 
 [[package]]
 name = "hitty"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -11194,7 +11194,6 @@ dependencies = [
  "smol",
  "svgtypes 0.16.1",
  "tempfile",
- "toml 0.8.23",
  "tray-icon",
  "tree-sitter",
  "hitty-core",
@@ -11211,7 +11210,7 @@ dependencies = [
 
 [[package]]
 name = "hitty-cli"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -11226,7 +11225,7 @@ dependencies = [
 
 [[package]]
 name = "hitty-core"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -11243,6 +11242,7 @@ dependencies = [
  "objc2 0.6.4",
  "objc2-foundation 0.3.2",
  "portable-pty",
+ "regex",
  "russh",
  "russh-sftp",
  "serde",
@@ -11254,6 +11254,7 @@ dependencies = [
  "system-configuration-sys",
  "tempfile",
  "tokio",
+ "toml 0.8.23",
  "toml_edit 0.25.13+spec-1.1.0",
  "ureq",
  "uuid",
@@ -11264,7 +11265,7 @@ dependencies = [
 
 [[package]]
 name = "hitty-server"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "libc",
  "serde_json",

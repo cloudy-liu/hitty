@@ -605,6 +605,20 @@ fn pane_environment(
     env
 }
 
+fn use_bundled_cli(cmd: &mut CommandBuilder, cli: &Path) {
+    if !cli.is_file() {
+        return; // A standalone hitty-server can ship without the CLI.
+    }
+    cmd.env("HITTY_CLI", cli);
+    if let (Some(dir), Some(path)) = (cli.parent(), cmd.get_env("PATH")) {
+        let paths = std::iter::once(dir.to_path_buf())
+            .chain(std::env::split_paths(path).filter(|p| p != dir));
+        if let Ok(joined) = std::env::join_paths(paths) {
+            cmd.env("PATH", joined);
+        }
+    }
+}
+
 fn apply_common_command_setup(
     cmd: &mut CommandBuilder,
     initial_cwd: &Option<PathBuf>,
@@ -650,6 +664,14 @@ fn apply_common_command_setup(
     let dark = crate::core::machine::appearance().dark;
     for (k, v) in pane_environment(extra_env, dark, pane, workspace, shell) {
         cmd.env(k, v);
+    }
+    // The registry PATH on Windows can put another installation first.
+    // Tools in this pane should speak the same CLI dialect as its daemon.
+    if let Ok(exe) = std::env::current_exe() {
+        use_bundled_cli(
+            cmd,
+            &exe.with_file_name(format!("hitty{}", std::env::consts::EXE_SUFFIX)),
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -773,6 +795,12 @@ struct PaneState {
     agent_session: Option<crate::core::cli_agent::AgentSessionState>,
     last_agent_activity: Option<AgentActivity>,
     last_terminal_activity_ms: Option<u64>,
+    /// The final answer of the turn `agent_session` last finished. Cleared
+    /// wherever the session is, and when the next turn begins.
+    agent_reply: Option<String>,
+    /// Turns finished in this pane; see `PaneAgentState::turns`.
+    agent_turns: u64,
+    requests: crate::daemon::collaboration::Requests,
     command_input: CommandInput,
     /// Process probes may still see an invocation after its shutdown hook.
     /// Keep it suppressed until a new command/hook or a different process.
@@ -924,6 +952,7 @@ struct PtyBackend {
     shell_pid: Option<u32>,
     integration_dir: Option<PathBuf>,
     hc: Option<Arc<crate::daemon::hc::Session>>,
+    fallback_reason: Option<String>,
 }
 
 /// The pty half of a pane, before it is wired up: opened and spawned into by
@@ -934,6 +963,7 @@ struct PtyParts {
     shell_pid: Option<u32>,
     integration_dir: Option<PathBuf>,
     hc: Option<Arc<crate::daemon::hc::Session>>,
+    fallback_reason: Option<String>,
     reader_handle: Box<dyn Read + Send>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     /// The pseudoconsole was opened for this pane just now, so its startup
@@ -957,11 +987,13 @@ pub struct DaemonPane {
     /// kitty-graphics query replies (`\x1b_G…;OK\x1b\\`) back to the PTY inline
     /// with the sniff, without routing through `write_input`.
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    input_failed: AtomicBool,
     /// Set during teardown so the reader doesn't emit a spurious exit.
     shutting_down: Arc<AtomicBool>,
     gate: Arc<OutputGate>,
     state: Arc<Mutex<PaneState>>,
     reader: Mutex<Option<JoinHandle<()>>>,
+    agent_reports: Mutex<()>,
     broker: Option<Arc<crate::daemon::ssh::PromptBroker>>,
 }
 
@@ -1134,6 +1166,10 @@ pub struct Carried {
     pub foreground_app: Option<crate::core::foreground_app::ForegroundApp>,
     pub agent_argv: Option<Vec<String>>,
     pub agent_session: Option<crate::core::cli_agent::AgentSessionState>,
+    /// A caller may be waiting on this pane's next answer across the exec; a
+    /// turn count that restarted would read to it as a turn that finished.
+    pub agent_reply: Option<String>,
+    pub agent_turns: u64,
     pub ended_agent: Option<(crate::core::cli_agent::CLIAgent, Option<Vec<String>>)>,
 }
 
@@ -1454,6 +1490,22 @@ pub(crate) fn herdr_selected() -> bool {
     pane_engine(&crate::core::config::Config::load()) == PaneEngine::Herdr
 }
 
+/// Whether a new local shell needs creation identity before it can be started.
+/// Managed WSL keeps its native path even when hc is selected.
+pub fn needs_spawn_reservation(
+    config: &crate::core::config::Config,
+    shell: Option<ShellSpec>,
+) -> bool {
+    let chosen = choose_shell(
+        shell,
+        config
+            .shell
+            .as_ref()
+            .map(|s| (s.program.clone(), s.args.clone())),
+    );
+    pane_engine(config) == PaneEngine::Herdr && wsl_remote_context(chosen.as_ref()).is_none()
+}
+
 fn pane_engine(config: &crate::core::config::Config) -> PaneEngine {
     if let Some(value) = std::env::var_os("HITTY_PANE_ENGINE") {
         return match value.to_str() {
@@ -1482,6 +1534,7 @@ fn native_pty_parts(spawn: &SpawnConfig, pty_size: PtySize) -> anyhow::Result<Pt
         shell_pid,
         integration_dir: spawn.integration_dir.clone(),
         hc: None,
+        fallback_reason: None,
         reader_handle,
         writer,
         fresh_conpty: cfg!(windows),
@@ -1501,8 +1554,9 @@ fn herdr_pty_parts(
     spawn: &SpawnConfig,
     size: WinSize,
     workspace: Option<&str>,
+    recovered: Option<crate::daemon::hc::Terminal>,
 ) -> anyhow::Result<PtyParts> {
-    use crate::daemon::hc;
+    use crate::daemon::{hc, hc_lifecycle};
 
     let core = hc::core()?;
     let argv = pane_argv(&spawn.cmd);
@@ -1511,33 +1565,48 @@ fn herdr_pty_parts(
     if let Some(dir) = &spawn.integration_dir {
         labels["hitty.integration"] = dir.to_string_lossy().into_owned().into();
     }
-    let mut adopted = false;
-
-    let terminal = match core.find_by_pane_labels(id, &owner)? {
-        Some(existing) if existing.state == "live" => {
-            adopted = true;
-            existing
-        }
-        Some(finished) => {
-            let _ = core.remove(&finished.address);
-            start_herdr_terminal(&core, &argv, spawn, labels)?
-        }
-        None => start_herdr_terminal(&core, &argv, spawn, labels)?,
-    };
-
-    let attached = hc::Session::attach(core.clone(), &terminal, size, 2000);
-    let (session, reader) = match attached {
-        Ok(pair) => pair,
-        Err(e) => {
-            // A created terminal must not become an orphan if attachment fails.
-            // Only the record tagged for this pane/profile is ever cleaned up.
-            if !adopted {
-                let _ = core.kill(&terminal.address);
-                let _ = core.remove(&terminal.address);
+    let mut adopted = recovered.is_some();
+    let terminal = if let Some(terminal) = recovered {
+        anyhow::ensure!(
+            terminal.state == "live",
+            "hc terminal {} has finished; no replacement was created",
+            terminal.address
+        );
+        terminal
+    } else {
+        match core.find_by_pane_labels(id, &owner)? {
+            Some(existing) => {
+                adopted = true;
+                anyhow::ensure!(
+                    existing.state == "live",
+                    "hc pane %{id} has finished; no replacement was created"
+                );
+                existing
             }
-            return Err(e);
+            None => {
+                hc_lifecycle::begin(id)?;
+                match start_herdr_terminal(&core, &argv, spawn, labels) {
+                    Ok(terminal) => terminal,
+                    Err(error) => {
+                        // The request may have succeeded before its reply was lost.
+                        // Reconcile labels, never issue a second terminal.run.
+                        let reconciled = core
+                            .ensure_connected()
+                            .and_then(|_| core.find_by_pane_labels(id, &owner));
+                        match reconciled {
+                            Ok(Some(terminal)) if terminal.state == "live" => terminal,
+                            _ => anyhow::bail!(
+                                "hc pane %{id} creation is uncertain: {error:#}; identity retained for recovery; no replacement was created"
+                            ),
+                        }
+                    }
+                }
+            }
         }
     };
+    hc_lifecycle::remember(id, &terminal)?;
+    let (session, reader) = hc::Session::attach(core.clone(), &terminal, size, 2000)
+        .map_err(|e| anyhow::anyhow!("hc pane %{id} terminal {} could not attach: {e:#}; existing terminal retained for recovery", terminal.address))?;
     let integration_dir = if adopted {
         // Recovery keeps the old shell's redirectors. Discard only the freshly
         // prepared directory that the adopted shell will never use.
@@ -1557,19 +1626,30 @@ fn herdr_pty_parts(
     } else {
         spawn.integration_dir.clone()
     };
-    Ok(PtyParts {
+    Ok(hc_pty_parts(session, reader, terminal.pid, integration_dir))
+}
+
+fn hc_pty_parts(
+    session: Arc<crate::daemon::hc::Session>,
+    reader: crate::daemon::hc::HcReader,
+    pid: Option<u32>,
+    integration_dir: Option<PathBuf>,
+) -> PtyParts {
+    use crate::daemon::hc;
+    PtyParts {
         master: Box::new(hc::HcMaster(session.clone())),
         child: Arc::new(Mutex::new(Box::new(hc::HcChild {
             session: session.clone(),
-            pid: terminal.pid,
+            pid,
         }))),
-        shell_pid: terminal.pid,
+        shell_pid: pid,
         integration_dir,
         hc: Some(session.clone()),
+        fallback_reason: None,
         reader_handle: Box::new(reader),
         writer: Arc::new(Mutex::new(Box::new(hc::HcWriter(session)))),
         fresh_conpty: false,
-    })
+    }
 }
 
 fn start_herdr_terminal(
@@ -1590,19 +1670,30 @@ fn start_herdr_terminal(
         });
     // Use the very same prepared command as the native engine. This includes
     // registry refresh, locale fallback and shell-integration list merges.
-    let env: std::collections::BTreeMap<_, _> = spawn
+    let mut env: std::collections::BTreeMap<String, String> = spawn
         .cmd
         .iter_full_env_as_str()
         .filter(|(key, _)| {
-            !["HC_SESSION", "HC_TERMINAL_ID"].iter().any(|reserved| {
-                if cfg!(windows) {
-                    key.eq_ignore_ascii_case(reserved)
-                } else {
-                    key == reserved
-                }
-            })
+            !["HC_SESSION", "HC_TERMINAL_ID", "HITTY_HC_CLI"]
+                .iter()
+                .any(|reserved| {
+                    if cfg!(windows) {
+                        key.eq_ignore_ascii_case(reserved)
+                    } else {
+                        key == reserved
+                    }
+                })
         })
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect();
+    // Agents use this core's CLI rather than an unrelated hc earlier on PATH.
+    // Core supplies HC_TERMINAL_ID and HC_SESSION for the created terminal.
+    if let Some(binary) = core.cli_path() {
+        env.insert(
+            "HITTY_HC_CLI".into(),
+            std::path::absolute(binary)?.to_string_lossy().into_owned(),
+        );
+    }
     let params = serde_json::json!({
         "argv": argv,
         "cwd": cwd,
@@ -1649,6 +1740,135 @@ impl DaemonPane {
         restore: Option<Restore>,
         on_dead: impl FnOnce() + Send + 'static,
     ) -> anyhow::Result<Arc<Self>> {
+        Self::spawn_with_terminal(
+            id,
+            cwd,
+            size,
+            shell,
+            owner,
+            workspace,
+            restore,
+            None,
+            &crate::core::config::Config::load(),
+            on_dead,
+        )
+    }
+
+    pub(crate) fn recover_hc(
+        id: u64,
+        terminal: crate::daemon::hc::Terminal,
+        shell: Option<ShellSpec>,
+        on_dead: impl FnOnce() + Send + 'static,
+    ) -> anyhow::Result<Arc<Self>> {
+        let size = WinSize {
+            cols: terminal.cols.unwrap_or(80),
+            rows: terminal.rows.unwrap_or(24),
+            cell_w: 0,
+            cell_h: 0,
+        };
+        let cwd = Some(PathBuf::from(&terminal.cwd));
+        let workspace = terminal.labels.get("hitty.ws").cloned();
+        Self::spawn_with_terminal(
+            id,
+            cwd,
+            size,
+            shell,
+            None,
+            workspace,
+            None,
+            Some(terminal),
+            &crate::core::config::Config::load(),
+            on_dead,
+        )
+    }
+
+    pub(crate) fn attach_hc_worker(
+        id: u64,
+        core: Arc<crate::daemon::hc::Core>,
+        owner: String,
+        terminal: crate::daemon::hc::Terminal,
+        on_dead: impl FnOnce() + Send + 'static,
+    ) -> anyhow::Result<Arc<Self>> {
+        anyhow::ensure!(
+            terminal.state == "live",
+            "hc worker {} is not live",
+            terminal.address
+        );
+        let size = WinSize {
+            cols: terminal.cols.unwrap_or(80),
+            rows: terminal.rows.unwrap_or(24),
+            cell_w: 0,
+            cell_h: 0,
+        };
+        let cwd = terminal
+            .foreground
+            .as_ref()
+            .filter(|fg| !fg.cwd.is_empty())
+            .map(|fg| PathBuf::from(&fg.cwd))
+            .or_else(|| (!terminal.cwd.is_empty()).then(|| PathBuf::from(&terminal.cwd)));
+        let title = terminal
+            .name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let shell_spec = terminal.argv.first().map(|program| ShellSpec {
+            program: program.clone(),
+            args: terminal.argv[1..].to_vec(),
+            args_are_hitty_defaults: false,
+        });
+        let pid = terminal.pid;
+        let (session, reader) =
+            crate::daemon::hc::Session::attach_worker(core, id, owner, &terminal, size, 2000)?;
+        let parts = hc_pty_parts(session, reader, pid, None);
+        Ok(Self::over_pty(
+            parts,
+            PaneState {
+                id,
+                ring: ReplayRing::new(size),
+                subscriber: None,
+                subscriber_epoch: 0,
+                observers: Vec::new(),
+                observer_seq: 0,
+                cwd,
+                osc_title: title,
+                shell: ShellState::default(),
+                ssh_phase: None,
+                managed_ssh: None,
+                pending_ssh_resume: None,
+                shell_spec,
+                remote: None,
+                agent: None,
+                foreground_app: None,
+                agent_input_suspended: false,
+                agent_session: None,
+                last_agent_activity: None,
+                last_terminal_activity_ms: None,
+                agent_reply: None,
+                agent_turns: 0,
+                requests: Default::default(),
+                agent_argv: None,
+                ended_agent: None,
+                command_input: CommandInput::default(),
+                alive: true,
+                exit_code: None,
+            },
+            None,
+            on_dead,
+        ))
+    }
+
+    pub(super) fn spawn_with_terminal(
+        id: u64,
+        cwd: Option<PathBuf>,
+        size: WinSize,
+        shell: Option<ShellSpec>,
+        owner: Option<String>,
+        workspace: Option<String>,
+        restore: Option<Restore>,
+        recovered: Option<crate::daemon::hc::Terminal>,
+        config: &crate::core::config::Config,
+        on_dead: impl FnOnce() + Send + 'static,
+    ) -> anyhow::Result<Arc<Self>> {
         let pty_size = pty_size(size);
 
         // Before the shell exists, not after: a ConPTY child inherits the
@@ -1660,25 +1880,28 @@ impl DaemonPane {
 
         // One fresh snapshot per spawn keeps live settings changes working
         // without opening and parsing config.json for every preparation step.
-        let config = crate::core::config::Config::load();
-        let spawn = build_spawn_config(id, cwd, shell, workspace.as_deref(), &config)?;
+        let spawn = build_spawn_config(id, cwd, shell, workspace.as_deref(), config)?;
 
         // The engine decides where the PTY lives: opened here, or hosted by a
         // herdr-core terminal (`hc`). Everything downstream of `parts` is
         // engine-blind, which is the point of the spike (#23).
-        let parts = if spawn.remote.is_none() && pane_engine(&config) == PaneEngine::Herdr {
+        let parts = if let Some(terminal) = recovered {
+            herdr_pty_parts(id, &spawn, size, workspace.as_deref(), Some(terminal))?
+        } else if spawn.remote.is_none() && pane_engine(config) == PaneEngine::Herdr {
             match crate::daemon::hc::core() {
-                Ok(_) => herdr_pty_parts(id, &spawn, size, workspace.as_deref())?,
+                Ok(_) => herdr_pty_parts(id, &spawn, size, workspace.as_deref(), None)?,
                 Err(err) => {
                     log::warn!("herdr-core unavailable ({err:#}); using the native pane engine");
-                    native_pty_parts(&spawn, pty_size)?
+                    let mut parts = native_pty_parts(&spawn, pty_size)?;
+                    parts.fallback_reason = Some(format!("herdr-core unavailable: {err:#}"));
+                    parts
                 }
             }
         } else {
             native_pty_parts(&spawn, pty_size)?
         };
 
-        let (ring, restored_title) = match restore {
+        let (mut ring, restored_title) = match restore {
             Some(restore) => {
                 let mut ring = ReplayRing::seeded(restore.segments, size);
                 if let Some(title) = restore.title.as_deref() {
@@ -1689,6 +1912,13 @@ impl DaemonPane {
             }
             None => (ReplayRing::new(size), None),
         };
+        if let Some(reason) = &parts.fallback_reason {
+            let reason: String = reason
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            ring.append(format!("[Hitty: using native terminal; {reason}]\r\n").as_bytes());
+        }
 
         Ok(Self::over_pty(
             parts,
@@ -1713,6 +1943,9 @@ impl DaemonPane {
                 agent_session: None,
                 last_agent_activity: None,
                 last_terminal_activity_ms: None,
+                agent_reply: None,
+                agent_turns: 0,
+                requests: Default::default(),
                 agent_argv: None,
                 ended_agent: None,
                 command_input: CommandInput::default(),
@@ -1745,6 +1978,7 @@ impl DaemonPane {
             reader_handle,
             writer,
             hc,
+            fallback_reason,
             fresh_conpty,
         } = parts;
 
@@ -1763,11 +1997,14 @@ impl DaemonPane {
                 shell_pid,
                 integration_dir,
                 hc: hc.clone(),
+                fallback_reason,
             }),
             writer: writer.clone(),
+            input_failed: AtomicBool::new(false),
             shutting_down: shutting_down.clone(),
             gate: gate.clone(),
             state: state.clone(),
+            agent_reports: Mutex::new(()),
             reader: Mutex::new(None),
             broker: None,
         });
@@ -1888,6 +2125,8 @@ impl DaemonPane {
             foreground_app: st.foreground_app,
             agent_argv: st.agent_argv.clone(),
             agent_session: st.agent_session.clone(),
+            agent_reply: st.agent_reply.clone(),
+            agent_turns: st.agent_turns,
             ended_agent: st.ended_agent.clone(),
         })
     }
@@ -1933,6 +2172,7 @@ impl DaemonPane {
                 child: Arc::new(Mutex::new(Box::new(AdoptedChild::new(shell_pid)))),
                 shell_pid: Some(shell_pid),
                 hc: None,
+                fallback_reason: None,
                 integration_dir: carried.integration_dir,
                 reader_handle,
                 writer,
@@ -1965,6 +2205,9 @@ impl DaemonPane {
                 agent_session: carried.agent_session,
                 last_agent_activity: None,
                 last_terminal_activity_ms: None,
+                agent_reply: carried.agent_reply,
+                agent_turns: carried.agent_turns,
+                requests: Default::default(),
                 agent_argv: carried.agent_argv,
                 ended_agent: carried.ended_agent,
                 command_input: CommandInput::default(),
@@ -2024,6 +2267,9 @@ impl DaemonPane {
             agent_session: None,
             last_agent_activity: None,
             last_terminal_activity_ms: None,
+            agent_reply: None,
+            agent_turns: 0,
+            requests: Default::default(),
             agent_argv: None,
             ended_agent: None,
             command_input: CommandInput::default(),
@@ -2055,9 +2301,11 @@ impl DaemonPane {
                 connection: connection.clone(),
             }),
             writer: writer.clone(),
+            input_failed: AtomicBool::new(false),
             shutting_down: shutting_down.clone(),
             gate: gate.clone(),
             state: state.clone(),
+            agent_reports: Mutex::new(()),
             reader: Mutex::new(None),
             broker: Some(broker.clone()),
         });
@@ -2461,6 +2709,366 @@ impl DaemonPane {
         agent_state_snapshot(&self.state.lock().unwrap())
     }
 
+    pub(crate) fn collaboration_send(
+        self: &Arc<Self>,
+        request_id: String,
+        session_id: String,
+        text: String,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        use crate::core::cli_agent::AgentStatus;
+        use crate::daemon::collaboration::{RequestResult, request_in_prompt};
+        let _ordered = self.agent_reports.lock().unwrap();
+        if text.len() > 256 * 1024 || request_in_prompt(&text) != Some(request_id.as_str()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid collaboration envelope or message too large",
+            ));
+        }
+        let hc = self.hc_session();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let result = {
+            let mut st = self.state.lock().unwrap();
+            let session = st
+                .agent_session
+                .as_ref()
+                .filter(|s| s.session_id.as_deref() == Some(&session_id))
+                .ok_or_else(|| {
+                    std::io::Error::other("agent conversation changed or has no reported identity")
+                })?;
+            if !st.alive || !matches!(session.status, AgentStatus::Idle | AgentStatus::Done) {
+                return Err(std::io::Error::other(
+                    "agent is busy, blocked, or unavailable; nothing was sent",
+                ));
+            }
+            let result = RequestResult {
+                pane: self.id,
+                request_id: request_id.clone(),
+                session_id,
+                agent: st
+                    .agent
+                    .ok_or_else(|| std::io::Error::other("no agent"))?
+                    .slug()
+                    .into(),
+                terminal: hc.as_ref().map(|s| s.address().into()),
+                status: "sending".into(),
+                delivery: "pending".into(),
+                prompt_accepted: false,
+                turn_id: None,
+                reply: None,
+                reason: None,
+                message: None,
+            };
+            st.requests.begin(result.clone())?;
+            st.requests.sending(request_id.clone(), cancelled.clone());
+            result
+        };
+        let pane = self.clone();
+        // hc's send deadline does not cover waiting for a human draft. Keep
+        // the one delivery worker alive independently of the CLI wait budget.
+        std::thread::Builder::new()
+            .name("hitty-agent-send".into())
+            .spawn(move || {
+                let delivered = if let Some(hc) = hc {
+                    hc.send_guarded(text, format!("hitty-request-{request_id}"), &cancelled)
+                } else {
+                    pane.collaboration_send_native(&request_id, &text, &cancelled)
+                };
+                pane.state
+                    .lock()
+                    .unwrap()
+                    .requests
+                    .delivery(&request_id, delivered);
+            })
+            .map_err(|error| {
+                self.state.lock().unwrap().requests.delivery(
+                    &result.request_id,
+                    crate::daemon::collaboration::Delivery::Rejected(error.to_string()),
+                );
+                std::io::Error::other(error)
+            })?;
+        Ok(result)
+    }
+
+    fn collaboration_send_native(
+        &self,
+        request_id: &str,
+        text: &str,
+        cancelled: &AtomicBool,
+    ) -> crate::daemon::collaboration::Delivery {
+        use crate::daemon::collaboration::Delivery;
+        let send = |bytes: &[u8], pasted: bool| {
+            // Hold the state through this write so an accepted permission or
+            // replacement hook cannot slip between the guard and Enter.
+            let mut state = self.state.lock().unwrap();
+            let request = state
+                .requests
+                .get(request_id)
+                .map_err(|e| Delivery::Rejected(e.to_string()))?;
+            if cancelled.load(Ordering::SeqCst)
+                || !state.alive
+                || state.agent_session.as_ref().is_none_or(|s| {
+                    s.session_id.as_deref() != Some(&request.session_id)
+                        || !matches!(
+                            s.status,
+                            crate::core::cli_agent::AgentStatus::Idle
+                                | crate::core::cli_agent::AgentStatus::Done
+                        )
+                })
+            {
+                return Err(if pasted {
+                    Delivery::Uncertain("agent changed after paste; Enter was not sent; inspect the draft before retrying".into())
+                } else {
+                    Delivery::Cancelled
+                });
+            }
+            let mut writer = self
+                .writer
+                .lock()
+                .map_err(|_| Delivery::Uncertain("terminal writer unavailable".into()))?;
+            writer
+                .write_all(bytes)
+                .and_then(|_| writer.flush())
+                .map_err(|e| Delivery::Uncertain(e.to_string()))?;
+            drop(writer);
+            note_agent_input(&mut state, bytes);
+            let activity = note_terminal_activity(&mut state);
+            drop(state);
+            publish_terminal_activity(self.id, activity);
+            Ok(())
+        };
+        let text = text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\x1b', "");
+        if let Err(result) = send(format!("\x1b[200~{text}\x1b[201~").as_bytes(), false) {
+            return result;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        match send(b"\r", true) {
+            Ok(()) => Delivery::Delivered,
+            Err(result) => result,
+        }
+    }
+
+    pub(crate) fn collaboration_screen_blocked(
+        &self,
+        request_id: &str,
+        session_id: &str,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        let mut state = self.state.lock().unwrap();
+        state.requests.screen_blocked(request_id, session_id)
+    }
+
+    pub(crate) fn collaboration_wait(
+        &self,
+        request_id: &str,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        let snapshot = || {
+            let mut st = self.state.lock().unwrap();
+            if !st.alive {
+                st.requests.ended("exited");
+            }
+            st.requests.get(request_id)
+        };
+        let mut result = snapshot()?;
+        let timeout = Duration::from_millis(timeout_ms.min(1000));
+        if !result.finished() && result.status != "sending" && !timeout.is_zero() {
+            if let Some(hc) = self.hc_session() {
+                let waited = hc.call_terminal("terminal.wait", serde_json::json!({
+                    "caller": format!("hitty-request-{request_id}"), "timeout": timeout.as_secs_f64()
+                }), Duration::from_secs(3));
+                result = snapshot()?;
+                if !result.finished() {
+                    match waited {
+                        Ok(wait) if wait["reason"] == "exit" => result.status = "exited".into(),
+                        Ok(wait) if wait["status"] == "blocked" => result.status = "waiting".into(),
+                        Ok(wait) if wait["status"] == "error" => {
+                            result.status = "core_error".into();
+                        }
+                        Ok(wait)
+                            if wait["ended"] == true
+                                && wait["reason"] == "status"
+                                && wait["status"].is_null() =>
+                        {
+                            result.status = "core_cleared".into();
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            result.reason = Some("core_unavailable".into());
+                            result.message = Some(error.to_string());
+                        }
+                    }
+                }
+            } else {
+                std::thread::sleep(timeout);
+                result = snapshot()?;
+            }
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn agent_prompt(
+        &self,
+        text: String,
+        caller: String,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptSendResult> {
+        use crate::core::cli_agent::AgentStatus;
+        use crate::daemon::collaboration::PromptSendResult;
+        if text.len() > 256 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "prompt too large",
+            ));
+        }
+        let hc = self.hc_session();
+        let engine = if hc.is_some() {
+            "herdr-core"
+        } else if matches!(self.backend, PaneBackend::NativeSsh(_)) {
+            "native-ssh"
+        } else {
+            "native"
+        };
+        {
+            let st = self.state.lock().unwrap();
+            if !st.alive {
+                return Err(std::io::Error::other("pane has exited; nothing was sent"));
+            }
+        }
+        if let Some(hc) = hc {
+            let mut result = hc.prompt(text, caller).map_err(std::io::Error::other)?;
+            result.pane = self.id;
+            return Ok(result);
+        }
+
+        let send = |bytes: &[u8], pasted: bool| -> std::io::Result<(Option<String>, u64)> {
+            let mut state = self.state.lock().unwrap();
+            if !state.alive {
+                return Err(std::io::Error::other(if pasted {
+                    "pane exited after paste; Enter was not sent"
+                } else {
+                    "pane has exited; nothing was sent"
+                }));
+            }
+            if let Some(session) = state.agent_session.as_ref() {
+                match session.status {
+                    AgentStatus::Waiting => {
+                        return Err(std::io::Error::other(
+                            "agent is blocked waiting on its user; nothing was sent",
+                        ));
+                    }
+                    AgentStatus::Working => {
+                        return Err(std::io::Error::other(if pasted {
+                            "agent started working after paste; Enter was not sent"
+                        } else {
+                            "agent is working on a turn; wait before prompting"
+                        }));
+                    }
+                    AgentStatus::Idle | AgentStatus::Done => {}
+                }
+            }
+            let mut writer = self
+                .writer
+                .lock()
+                .map_err(|_| std::io::Error::other("terminal writer unavailable"))?;
+            writer.write_all(bytes)?;
+            writer.flush()?;
+            drop(writer);
+            note_agent_input(&mut state, bytes);
+            let activity = note_terminal_activity(&mut state);
+            let status = state
+                .agent_session
+                .as_ref()
+                .map(|s| s.status.name().to_string());
+            let turns = state.agent_turns;
+            drop(state);
+            publish_terminal_activity(self.id, activity);
+            Ok((status, turns))
+        };
+
+        let sanitized = text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\x1b', "");
+        send(format!("\x1b[200~{sanitized}\x1b[201~").as_bytes(), false)?;
+        std::thread::sleep(Duration::from_millis(200));
+        let (status, turns) = send(b"\r", true)?;
+        Ok(PromptSendResult {
+            pane: self.id,
+            engine: engine.into(),
+            terminal: None,
+            status,
+            turn: Some(turns),
+            started: None,
+        })
+    }
+
+    pub(crate) fn agent_prompt_wait(
+        &self,
+        caller: String,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        use crate::daemon::collaboration::PromptWaitResult;
+        let hc = self.hc_session();
+        let (alive, engine, status, turns) = {
+            let st = self.state.lock().unwrap();
+            let engine = if hc.is_some() {
+                "herdr-core"
+            } else if matches!(self.backend, PaneBackend::NativeSsh(_)) {
+                "native-ssh"
+            } else {
+                "native"
+            };
+            (
+                st.alive,
+                engine,
+                st.agent_session
+                    .as_ref()
+                    .map(|s| s.status.name().to_string()),
+                st.agent_turns,
+            )
+        };
+        if !alive {
+            return Ok(PromptWaitResult {
+                pane: self.id,
+                engine: engine.into(),
+                terminal: hc.as_ref().map(|s| s.address().to_string()),
+                ended: true,
+                reason: Some("exit".into()),
+                status: Some("exited".into()),
+                turn: Some(turns),
+            });
+        }
+        if let Some(hc) = hc {
+            let mut waited = hc
+                .prompt_wait(caller, timeout_ms)
+                .map_err(std::io::Error::other)?;
+            waited.pane = self.id;
+            return Ok(waited);
+        }
+        let timeout = Duration::from_millis(timeout_ms.min(1000));
+        if !timeout.is_zero() {
+            std::thread::sleep(timeout);
+        }
+        let st = self.state.lock().unwrap();
+        Ok(PromptWaitResult {
+            pane: self.id,
+            engine: engine.into(),
+            terminal: None,
+            ended: !st.alive,
+            reason: (!st.alive).then(|| "exit".into()),
+            status: if st.alive {
+                st.agent_session
+                    .as_ref()
+                    .map(|s| s.status.name().to_string())
+                    .or(status)
+            } else {
+                Some("exited".into())
+            },
+            turn: Some(st.agent_turns),
+        })
+    }
+
     pub(super) fn managed_ssh(&self) -> Option<crate::daemon::protocol::ManagedSshPane> {
         self.state.lock().unwrap().managed_ssh.clone()
     }
@@ -2538,6 +3146,7 @@ impl DaemonPane {
         if config_dir.is_some() && detected_argv.is_none() {
             return;
         }
+        state.requests.session(id.as_deref());
         let session = state.agent_session.get_or_insert_with(Default::default);
         if session.session_id == id
             && detected_argv
@@ -2577,11 +3186,30 @@ impl DaemonPane {
 
     /// Apply a socket report and preserve the fork's conversation markers.
     pub fn apply_reported_agent_event(&self, body: &str) -> Result<(), String> {
+        let _ordered = self.agent_reports.lock().unwrap();
         let mut st = self.state.lock().unwrap();
+        let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
+            .ok_or_else(|| "not an agent event".to_string())?;
+        if !accepts_agent_event(&st, &event) {
+            return Ok(());
+        }
         let before = observed_facts(&st);
         apply_socket_agent_event(&mut st, body, &self.gate)?;
         let after = observed_facts(&st);
+        let publication = self.hc_session().and_then(|hc| {
+            crate::core::agent_hooks::hc_status_sequence(
+                st.agent,
+                st.agent_session.as_ref().map(|s| s.status),
+                event.kind,
+            )
+            .map(|bytes| (hc, bytes))
+        });
         drop(st);
+        if let Some((hc, bytes)) = publication {
+            let shell = hc.publication_pid().map_err(|e| e.to_string())?;
+            crate::core::agent_hooks::publish_to_process_terminal(shell, &bytes)
+                .map_err(|e| format!("accepted hook could not publish hc status: {e}"))?;
+        }
         if !self.shutting_down.load(Ordering::SeqCst) && facts_changed(&before, &after) {
             publish_facts(self.id, true, after, true, false);
         }
@@ -2609,8 +3237,14 @@ impl DaemonPane {
     }
 
     pub fn write_input(&self, bytes: &[u8]) {
+        if let Err(error) = self.try_write_input(bytes) {
+            self.report_input_failure(&error);
+        }
+    }
+
+    pub(crate) fn try_write_input(&self, bytes: &[u8]) -> io::Result<()> {
         if bytes.is_empty() {
-            return;
+            return Ok(());
         }
         dismiss_pending_restore_on_submit(self.id, bytes);
         let activity = {
@@ -2628,22 +3262,57 @@ impl DaemonPane {
         if let Some(activity) = activity {
             publish_terminal_activity(self.id, Some(activity));
         }
-        self.write_to_terminal(bytes);
+        self.write_to_terminal(bytes)
     }
 
     pub(super) fn write_passive_input(&self, bytes: &[u8]) {
         if let PaneBackend::NativeSsh(backend) = &self.backend {
             backend.handle.passive_input(bytes);
-        } else {
-            self.write_to_terminal(bytes);
+        } else if let Some(hc) = self.hc_session() {
+            if let Err(error) = hc.automatic_input(bytes) {
+                self.report_input_failure(&io::Error::other(format!(
+                    "pane {} input delivery failed: {error}; input was not retried",
+                    self.id
+                )));
+            }
+        } else if let Err(error) = self.write_to_terminal(bytes) {
+            self.report_input_failure(&error);
         }
     }
 
-    fn write_to_terminal(&self, bytes: &[u8]) {
-        if let Ok(mut writer) = self.writer.lock() {
-            let _ = writer.write_all(bytes);
-            let _ = writer.flush();
+    fn write_to_terminal(&self, bytes: &[u8]) -> io::Result<()> {
+        let result = self
+            .writer
+            .lock()
+            .map_err(|_| io::Error::other("terminal writer is unavailable"))
+            .and_then(|mut writer| writer.write_all(bytes).and_then(|_| writer.flush()));
+        match result {
+            Ok(()) => {
+                self.input_failed.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+            Err(error) => Err(io::Error::other(format!(
+                "pane {} input delivery failed: {error}; delivery may be partial; input was not retried",
+                self.id
+            ))),
         }
+    }
+
+    fn report_input_failure(&self, error: &io::Error) {
+        log::warn!("{error}");
+        if self.input_failed.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let message: String = error
+            .to_string()
+            .chars()
+            .take(500)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let bytes = format!("\r\n[Hitty: {message}]\r\n");
+        let mut state = self.state.lock().unwrap();
+        state.ring.append(bytes.as_bytes());
+        fan_out_output(&mut state, bytes.as_bytes(), Vec::new(), &self.gate);
     }
 
     pub fn resume_agent(&self, resume: &crate::daemon::protocol::AgentResume) -> io::Result<()> {
@@ -2659,8 +3328,7 @@ impl DaemonPane {
             return Ok(());
         }
         drop(state);
-        self.write_input(format!("{}\r", resume.command).as_bytes());
-        Ok(())
+        self.try_write_input(format!("{}\r", resume.command).as_bytes())
     }
 
     pub fn procs(&self) -> crate::daemon::protocol::PaneProcs {
@@ -2677,6 +3345,38 @@ impl DaemonPane {
         match &self.backend {
             PaneBackend::Pty(p) => Some(p),
             PaneBackend::NativeSsh(_) => None,
+        }
+    }
+
+    /// The existing hc terminal, for adapters that must share its identity.
+    pub(crate) fn hc_session(&self) -> Option<Arc<crate::daemon::hc::Session>> {
+        self.pty()?.hc.clone()
+    }
+
+    pub(crate) fn is_hc_worker_view(&self) -> bool {
+        self.hc_session()
+            .is_some_and(|session| session.is_worker_view())
+    }
+
+    pub(crate) fn hc_terminal_address(&self) -> Option<String> {
+        self.hc_session()
+            .map(|session| session.address().to_string())
+    }
+
+    pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
+        if let Some(session) = self.hc_session() {
+            session.runtime()
+        } else {
+            crate::daemon::protocol::PaneRuntime {
+                engine: if matches!(self.backend, PaneBackend::NativeSsh(_)) {
+                    "native-ssh"
+                } else {
+                    "native"
+                }
+                .into(),
+                fallback_reason: self.pty().and_then(|p| p.fallback_reason.clone()),
+                ..Default::default()
+            }
         }
     }
 
@@ -2715,6 +3415,7 @@ impl DaemonPane {
             osc_title,
             alive,
             owner: self.owner.clone(),
+            runtime: self.runtime(),
         }
     }
 
@@ -2988,7 +3689,9 @@ impl Drop for DaemonPane {
         // was seeded from. A handoff does not come through here: nothing is
         // dropped across an `exec`, which is exactly right, because the pane on
         // the other side is the same pane and still owns its file.
-        crate::daemon::history::retire(self.id);
+        if !preserved {
+            crate::daemon::history::retire(self.id);
+        }
     }
 }
 
@@ -3248,6 +3951,8 @@ fn agent_state_snapshot(st: &PaneState) -> Option<crate::daemon::control::PaneAg
             pane_id: st.id,
             agent: st.agent,
             state,
+            reply: st.agent_reply.clone(),
+            turns: st.agent_turns,
         })
 }
 
@@ -3429,6 +4134,7 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
 }
 
 fn end_agent(st: &mut PaneState) {
+    st.requests.ended("exited");
     apply_agent_input_suspended(st, false);
     if let Some(agent) = st.agent {
         let argv = st.agent_argv.take().or_else(|| {
@@ -3439,6 +4145,7 @@ fn end_agent(st: &mut PaneState) {
         st.ended_agent = Some((agent, argv));
     }
     st.agent_session = None;
+    st.agent_reply = None;
     st.agent_argv = None;
     st.agent = None;
     // Even if process detection stayed at None, a client may have seeded a
@@ -3476,6 +4183,9 @@ fn apply_agent_signals(
     let mut activity = None;
 
     for event in &events {
+        if !accepts_agent_event(st, event) {
+            continue;
+        }
         let same_session = match (
             event.session_id.as_deref(),
             st.agent_session
@@ -3518,6 +4228,10 @@ fn apply_agent_signals(
         {
             continue;
         }
+        if !st.requests.accepts(event) {
+            continue;
+        }
+        st.requests.event(event);
         st.ended_agent = None;
 
         if let Some(agent) = event.agent
@@ -3527,10 +4241,16 @@ fn apply_agent_signals(
             // old session before applying this event so the two agents cannot
             // share an id/status/launch argv.
             st.agent_session = None;
+            st.agent_reply = None;
             st.agent_argv = None;
             st.agent = Some(agent);
             notify(st, DaemonMsg::Agent(Some(agent)));
         }
+        let duplicate_stop = event.kind == AgentEventKind::Stop
+            && st
+                .agent_session
+                .as_ref()
+                .is_some_and(|session| session.status == crate::core::cli_agent::AgentStatus::Done);
         let session = st
             .agent_session
             .get_or_insert_with(AgentSessionState::default);
@@ -3549,6 +4269,23 @@ fn apply_agent_signals(
         session.apply_event(event);
         if event.kind == AgentEventKind::ToolComplete {
             note_terminal_activity(st);
+        }
+        // A new prompt/session retires the previous answer. The next completed
+        // turn replaces it, even when that turn reports no text.
+        match event.kind {
+            AgentEventKind::Stop => {
+                // Socket/OSC reports and some hook adapters can repeat the
+                // same completion. Count its edge once, but allow a later
+                // full-text report to fill an answer the first lacked.
+                if !duplicate_stop {
+                    st.agent_reply = event.reply.clone();
+                    st.agent_turns += 1;
+                } else if st.agent_reply.is_none() {
+                    st.agent_reply = event.reply.clone();
+                }
+            }
+            AgentEventKind::PromptSubmit | AgentEventKind::SessionStart => st.agent_reply = None,
+            _ => {}
         }
     }
 
@@ -3658,14 +4395,46 @@ fn apply_socket_agent_event(
     }
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
+    if !accepts_agent_event(st, &event) {
+        return Ok(());
+    }
     apply_agent_signals(st, vec![event], None);
     // The GUI's conversation outline scans these markers. Record and deliver
     // the complete sequence under the same lock as PTY output, never by
-    // writing into the agent's console from another process.
-    let marker = crate::core::agent_hooks::hook_sequence(body);
+    // writing into the agent's console from another process. The reply stays
+    // out of it: it is not part of the outline, and a marker past the OSC
+    // tokenizer's limit is dropped whole, taking the turn boundary with it.
+    let marker =
+        crate::core::agent_hooks::hook_sequence(&crate::core::agent_hooks::without_reply(body));
     st.ring.append(&marker);
     fan_out_output(st, &marker, Vec::new(), gate);
     Ok(())
+}
+
+fn accepts_agent_event(st: &PaneState, event: &crate::core::cli_agent::AgentEvent) -> bool {
+    use crate::core::cli_agent::AgentEventKind;
+    let same_session = event
+        .session_id
+        .as_deref()
+        .zip(
+            st.agent_session
+                .as_ref()
+                .and_then(|s| s.session_id.as_deref()),
+        )
+        .is_none_or(|(a, b)| a == b);
+    let same_agent = event.agent.is_none() || event.agent == st.agent;
+    if event.kind == AgentEventKind::SessionEnd {
+        return st.agent.is_some() && same_agent && same_session;
+    }
+    let starts = event.kind == AgentEventKind::SessionStart && event.session_id.is_some();
+    (event.kind == AgentEventKind::SessionStart || same_session)
+        && (st.agent.is_none() || same_agent || starts)
+        && (event.kind == AgentEventKind::SessionStart
+            || !st
+                .ended_agent
+                .as_ref()
+                .is_some_and(|(agent, _)| event.agent.is_none_or(|a| a == *agent)))
+        && st.requests.accepts(event)
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
@@ -3725,9 +4494,11 @@ fn apply_agent(
     // Identity changed — including A → B, not just A → none. A leftover
     // Claude session must not sit under a process-detected Cursor icon.
     if st.agent_session.is_some() {
+        st.requests.session(None);
         st.agent_session = None;
         notify(st, DaemonMsg::AgentStatus(None));
     }
+    st.agent_reply = None;
     st.agent_argv = None;
     notify(st, DaemonMsg::Agent(agent));
     st.agent = agent;
@@ -3795,6 +4566,7 @@ fn remember_agent_resume(
         ));
     }
     st.ended_agent = None;
+    st.requests.session(Some(&resume.session_id));
     st.agent = Some(resume.agent);
     st.agent_argv = Some(resume.launch_argv.clone());
     st.agent_session = Some(AgentSessionState {
@@ -3842,6 +4614,11 @@ fn stamp_launch_argv(st: &mut PaneState, argv: Option<Vec<String>>) {
         sess.launch_argv = Some(argv);
     }
     if st.agent_session != before {
+        st.requests.session(
+            st.agent_session
+                .as_ref()
+                .and_then(|s| s.session_id.as_deref()),
+        );
         notify(st, DaemonMsg::AgentStatus(st.agent_session.clone()));
     }
 }
@@ -3889,7 +4666,7 @@ fn note_agent_input(st: &mut PaneState, bytes: &[u8]) {
 
 /// Startup capability/color answers and focus reports do not start a chat.
 /// Unknown input is conservative: it may have selected history or sent text.
-fn only_terminal_replies(mut bytes: &[u8]) -> bool {
+pub(crate) fn only_terminal_replies(mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
         if let Some(csi) = bytes.strip_prefix(b"\x1b[") {
             let Some(end) = csi.iter().position(|b| (0x40..=0x7e).contains(b)) else {
@@ -3929,6 +4706,23 @@ fn only_terminal_replies(mut bytes: &[u8]) -> bool {
                 [7, rest @ ..] | [0x1b, b'\\', rest @ ..] => rest,
                 _ => return false,
             };
+        } else if let Some(graphics) = bytes.strip_prefix(b"\x1b_G") {
+            let Some(end) = graphics.windows(2).position(|w| w == b"\x1b\\") else {
+                return false;
+            };
+            let Some(separator) = graphics[..end].iter().position(|b| *b == b';') else {
+                return false;
+            };
+            let id = &graphics[..separator];
+            let status = &graphics[separator + 1..end];
+            if id.len() < 3
+                || !matches!(&id[..2], b"i=" | b"I=")
+                || !id[2..].iter().all(u8::is_ascii_digit)
+                || !matches!(status, b"OK" | b"ENOTSUPPORTED")
+            {
+                return false;
+            }
+            bytes = &graphics[end + 2..];
         } else {
             return false;
         }
@@ -4469,6 +5263,23 @@ mod tests {
     use crate::core::kitty_graphics::ImageDelete;
     use std::path::Path;
 
+    #[test]
+    fn pane_prefers_its_bundled_cli_over_the_installed_version() {
+        let package = tempfile::tempdir().unwrap();
+        let cli = package.path().join("hitty");
+        std::fs::write(&cli, "").unwrap();
+        let older = package.path().join("other install");
+        let mut cmd = CommandBuilder::new("shell");
+        cmd.env(
+            "PATH",
+            std::env::join_paths([&older, package.path()]).unwrap(),
+        );
+        use_bundled_cli(&mut cmd, &cli);
+        assert_eq!(cmd.get_env("HITTY_CLI"), Some(cli.as_os_str()));
+        let paths: Vec<_> = std::env::split_paths(cmd.get_env("PATH").unwrap()).collect();
+        assert_eq!(paths, [package.path(), &older]);
+    }
+
     /// The herdr-core pane engine end to end, against a scripted fake core
     /// (cloudy-liu/hitty#23): spawn through `DaemonPane::spawn` with the
     /// engine switched, watch the terminal's identity reach `terminal.run`,
@@ -4513,6 +5324,8 @@ mod tests {
             return;
         }
 
+        let profile = tempfile::tempdir().expect("isolated hc test profile");
+        crate::core::config::set_config_dir(profile.path().to_path_buf());
         let (read, write, mut fake_read, mut fake_write) = transport();
         let fake = std::thread::spawn(move || {
             let hello = read_json_line(&mut fake_read);
@@ -4550,6 +5363,7 @@ mod tests {
             }
             let run = run.unwrap();
             let params = &run["params"];
+            doc["labels"] = params["labels"].clone();
             assert_eq!(params["labels"]["hitty.pane"], "%7");
             assert_eq!(params["env"]["HITTY_PANE"], "7");
             assert_eq!(params["env"]["TERM_PROGRAM"], "hitty");
@@ -6095,9 +6909,11 @@ mod tests {
                     connection: Arc::new(Mutex::new(Weak::new())),
                 }),
                 writer: writer.clone(),
+                input_failed: AtomicBool::new(false),
                 shutting_down: Arc::new(AtomicBool::new(false)),
                 gate: Arc::new(OutputGate::new()),
                 state: state.clone(),
+                agent_reports: Mutex::new(()),
                 reader: Mutex::new(None),
                 broker: None,
             };
@@ -6927,6 +7743,9 @@ mod tests {
             agent_session: None,
             last_agent_activity: None,
             last_terminal_activity_ms: None,
+            agent_reply: None,
+            agent_turns: 0,
+            requests: Default::default(),
             agent_argv: None,
             ended_agent: None,
             command_input: CommandInput::default(),
@@ -7011,6 +7830,9 @@ mod tests {
                     message: None,
                     prompt: None,
                     source: None,
+                    reply: None,
+                    turn_id: None,
+                    reply_error: None,
                 }],
                 None,
             );
@@ -7031,6 +7853,9 @@ mod tests {
                     message: None,
                     prompt: Some("hello".into()),
                     source: None,
+                    reply: None,
+                    turn_id: None,
+                    reply_error: None,
                 }],
                 None,
             );
@@ -7907,6 +8732,9 @@ mod tests {
                 cwd: None,
                 prompt: None,
                 source: None,
+                reply: None,
+                turn_id: None,
+                reply_error: None,
             }],
             None,
         );
@@ -7950,6 +8778,9 @@ mod tests {
             cwd: None,
             prompt: None,
             source: None,
+            reply: None,
+            turn_id: None,
+            reply_error: None,
         };
         let detect = |id| {
             Some((
@@ -10256,5 +11087,107 @@ mod tests {
         );
         assert!(st.ring.flatten().is_empty());
         assert!(st.agent_session.is_none());
+    }
+
+    #[test]
+    fn a_reported_answer_is_kept_for_its_turn_and_stays_out_of_the_terminal() {
+        use crate::core::cli_agent::AgentStatus;
+
+        let mut st = test_state(true);
+        let gate = OutputGate::new();
+        let report = |st: &mut PaneState, event: serde_json::Value| {
+            apply_socket_agent_event(st, &event.to_string(), &gate).unwrap();
+        };
+        let answer = "y".repeat(10_000);
+
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"session-start","session_id":"s-1"}),
+        );
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"prompt-submit","session_id":"s-1"}),
+        );
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1","reply":answer}),
+        );
+        let state = agent_state_snapshot(&st).expect("the agent reported");
+        assert_eq!(state.state.status, AgentStatus::Done);
+        assert_eq!(state.reply.as_deref(), Some(answer.as_str()));
+        assert_eq!(state.turns, 1);
+        assert_eq!(
+            state.state.message, None,
+            "the status label every window receives is not the answer"
+        );
+
+        // The outline marker is written for the stop, and nothing in the
+        // stream is long enough for the OSC tokenizer to abandon.
+        let ring = st.ring.flatten();
+        assert!(
+            ring.windows(br#""event":"stop""#.len())
+                .any(|w| w == br#""event":"stop""#)
+        );
+        assert!(
+            ring.len() < 1_000,
+            "the answer must not be replayed into the pane ({} bytes)",
+            ring.len()
+        );
+
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1"}),
+        );
+        let duplicate = agent_state_snapshot(&st).unwrap();
+        assert_eq!(duplicate.turns, 1, "a repeated Stop is not another turn");
+        assert_eq!(duplicate.reply.as_deref(), Some(answer.as_str()));
+
+        // The next turn has no answer until it ends, and one that ends without
+        // reporting any does not inherit the last.
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"prompt-submit","session_id":"s-1"}),
+        );
+        assert_eq!(agent_state_snapshot(&st).unwrap().reply, None);
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1","reply":"done"}),
+        );
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1"}),
+        );
+        let state = agent_state_snapshot(&st).unwrap();
+        assert_eq!(state.reply.as_deref(), Some("done"));
+        assert_eq!(
+            state.turns, 2,
+            "the duplicate Stop must not finish the pending ask"
+        );
+
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"prompt-submit","session_id":"s-1"}),
+        );
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1"}),
+        );
+        let state = agent_state_snapshot(&st).unwrap();
+        assert_eq!(state.turns, 3, "a new unanswered turn still counts");
+        assert_eq!(state.reply, None);
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1","reply":"late full reply"}),
+        );
+        let state = agent_state_snapshot(&st).unwrap();
+        assert_eq!(state.turns, 3, "late answer text does not add a turn");
+        assert_eq!(state.reply.as_deref(), Some("late full reply"));
+
+        report(
+            &mut st,
+            serde_json::json!({"agent":"claude","event":"stop","session_id":"s-1","reply":"done"}),
+        );
+        end_agent(&mut st);
+        assert_eq!(st.agent_reply, None, "an answer does not outlive its agent");
     }
 }

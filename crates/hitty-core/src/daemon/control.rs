@@ -121,6 +121,10 @@ pub mod feature {
     pub const HOST_TRASH: &str = "host-trash";
     pub const MACHINE_TREE: &str = "machine-tree";
     pub const PANE_ACTIVITY: &str = "pane-activity";
+    pub const AGENT_COLLABORATION: &str = "agent-collaboration-v1";
+    pub const AGENT_SCREEN_BLOCK: &str = "agent-screen-block-v1";
+    pub const AGENT_PROMPT: &str = "agent-prompt-v1";
+    pub const HC_WORKERS: &str = "hc-workers-v1";
     pub const STDIO_BRIDGE: &str = "stdio-bridge";
 }
 
@@ -317,6 +321,58 @@ pub enum ControlRequest {
         activity: crate::core::machine::AgentActivity,
     },
     AgentStates,
+    AgentSend {
+        pane: u64,
+        request_id: String,
+        session_id: String,
+        text: String,
+    },
+    AgentWait {
+        pane: u64,
+        request_id: String,
+        timeout_ms: u64,
+    },
+    AgentScreenBlocked {
+        pane: u64,
+        request_id: String,
+        session_id: String,
+    },
+    AgentPrompt {
+        pane: u64,
+        text: String,
+        #[serde(default)]
+        caller: String,
+    },
+    AgentPromptWait {
+        pane: u64,
+        #[serde(default)]
+        caller: String,
+        timeout_ms: u64,
+    },
+    HcWorkers {
+        #[serde(default)]
+        include_finished: bool,
+    },
+    HcWorkerShow {
+        target: String,
+        workspace: WorkspaceId,
+        #[serde(default)]
+        split_pane: Option<u64>,
+        #[serde(default)]
+        axis: Option<Axis>,
+        #[serde(default)]
+        ratio: Option<f32>,
+        #[serde(default)]
+        activate: bool,
+    },
+    HcWorkerPark {
+        target: String,
+    },
+    HcWorkerEnd {
+        target: String,
+        #[serde(default)]
+        force: bool,
+    },
     Routes,
     Status,
 }
@@ -327,6 +383,23 @@ pub struct PaneAgentState {
     #[serde(default)]
     pub agent: Option<crate::core::cli_agent::CLIAgent>,
     pub state: crate::core::cli_agent::AgentSessionState,
+    /// The agent's final answer for the turn it last finished, when its hook
+    /// reported one. Kept beside the session state rather than inside it: the
+    /// state is pushed to every attached window on each status change, and an
+    /// answer is read by the one caller that asked for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply: Option<String>,
+    /// How many turns this pane's agents have finished since the pane opened.
+    /// The status is a level — `done` stands until the next turn begins — so a
+    /// turn short enough to start and end between two polls leaves it where it
+    /// was. The count moves anyway, which is how a caller that asked a question
+    /// knows the `done` it is looking at is the answer to it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turns: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,6 +463,14 @@ impl ControlRequest {
             | PaneSetRatio { .. }
             | PaneMove { .. }
             | PaneReplace { .. } => Duration::from_secs(10),
+            AgentSend { .. } | AgentWait { .. } | AgentScreenBlocked { .. } => {
+                Duration::from_secs(10)
+            }
+            AgentPrompt { .. } => Duration::from_secs(90),
+            AgentPromptWait { .. } => Duration::from_secs(10),
+            HcWorkers { .. } | HcWorkerShow { .. } | HcWorkerPark { .. } | HcWorkerEnd { .. } => {
+                Duration::from_secs(15)
+            }
             RecordPaneActivity { .. } | AgentStates | Routes | Status => Duration::from_secs(5),
         }
     }
@@ -1513,6 +1594,34 @@ mod tests {
                 workspace: None,
             },
             ControlRequest::AgentStates,
+            ControlRequest::AgentPrompt {
+                pane: 52,
+                text: "check status".into(),
+                caller: "hitty-prompt-1".into(),
+            },
+            ControlRequest::AgentPromptWait {
+                pane: 52,
+                caller: "hitty-prompt-1".into(),
+                timeout_ms: 1000,
+            },
+            ControlRequest::HcWorkers {
+                include_finished: false,
+            },
+            ControlRequest::HcWorkerShow {
+                target: "worker-a".into(),
+                workspace: WorkspaceId::new(),
+                split_pane: None,
+                axis: None,
+                ratio: None,
+                activate: false,
+            },
+            ControlRequest::HcWorkerPark {
+                target: "worker-a".into(),
+            },
+            ControlRequest::HcWorkerEnd {
+                target: "worker-a".into(),
+                force: false,
+            },
             ControlRequest::Routes,
             ControlRequest::Status,
         ]
@@ -1574,6 +1683,8 @@ mod tests {
                     activity: 3,
                     unstarted: false,
                 },
+                reply: Some("Two issues:\n1. off by one".into()),
+                turns: 4,
             }])),
             ControlReply::Ok(ReplyOk::AgentStates(Vec::new())),
             ControlReply::Ok(ReplyOk::Routes(vec![RouteInfo {
@@ -2250,6 +2361,52 @@ mod tests {
                 s(5),
             ),
             (R::AgentStates, s(5)),
+            (
+                R::AgentPrompt {
+                    pane: 52,
+                    text: "check status".into(),
+                    caller: "hitty-prompt-1".into(),
+                },
+                s(90),
+            ),
+            (
+                R::AgentPromptWait {
+                    pane: 52,
+                    caller: "hitty-prompt-1".into(),
+                    timeout_ms: 1000,
+                },
+                s(10),
+            ),
+            (
+                R::HcWorkers {
+                    include_finished: false,
+                },
+                s(15),
+            ),
+            (
+                R::HcWorkerShow {
+                    target: "worker-a".into(),
+                    workspace: WorkspaceId::new(),
+                    split_pane: None,
+                    axis: None,
+                    ratio: None,
+                    activate: false,
+                },
+                s(15),
+            ),
+            (
+                R::HcWorkerPark {
+                    target: "worker-a".into(),
+                },
+                s(15),
+            ),
+            (
+                R::HcWorkerEnd {
+                    target: "worker-a".into(),
+                    force: false,
+                },
+                s(15),
+            ),
             (R::Routes, s(5)),
             (R::Status, s(5)),
         ];

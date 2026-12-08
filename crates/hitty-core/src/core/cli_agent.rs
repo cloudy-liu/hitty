@@ -1209,6 +1209,18 @@ pub enum AgentStatus {
     Done,
 }
 
+impl AgentStatus {
+    /// The wire spelling, as serde writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            AgentStatus::Idle => "idle",
+            AgentStatus::Working => "working",
+            AgentStatus::Waiting => "waiting",
+            AgentStatus::Done => "done",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSessionState {
     #[serde(default = "AgentSessionState::default_status")]
@@ -1316,6 +1328,13 @@ pub struct AgentEvent {
     /// Separate from `message`, which carries what the *agent* said and is
     /// deliberately cleared when a turn starts.
     pub prompt: Option<String>,
+    /// The agent's final answer, on a `Stop` from an agent whose hook payload
+    /// carries one. Separate from `message`, which labels a status and is read
+    /// as one line: this is the whole answer, and is what a peer that asked a
+    /// question gets back.
+    pub reply: Option<String>,
+    pub turn_id: Option<String>,
+    pub reply_error: Option<String>,
 }
 
 pub fn parse_agent_event(payload: &[u8]) -> Option<AgentEvent> {
@@ -1344,11 +1363,21 @@ pub fn parse_agent_event_body(json: &[u8]) -> Option<AgentEvent> {
         source: Option<String>,
         #[serde(default)]
         prompt: Option<String>,
+        #[serde(default)]
+        reply: Option<String>,
+        #[serde(default)]
+        turn_id: Option<String>,
+        #[serde(default)]
+        reply_error: Option<String>,
     }
 
     let w: Wire = serde_json::from_slice(json).ok()?;
     let kind = serde_json::from_value::<AgentEventKind>(serde_json::Value::String(w.event)).ok()?;
     let nonempty = |s: Option<String>| s.filter(|s| !s.trim().is_empty());
+    let oversized = w
+        .reply
+        .as_ref()
+        .is_some_and(|s| s.len() > crate::daemon::collaboration::MAX_REPLY_BYTES);
     Some(AgentEvent {
         agent: w.agent.as_deref().and_then(CLIAgent::from_slug),
         kind,
@@ -1357,6 +1386,13 @@ pub fn parse_agent_event_body(json: &[u8]) -> Option<AgentEvent> {
         cwd: nonempty(w.cwd).map(std::path::PathBuf::from),
         source: nonempty(w.source),
         prompt: nonempty(w.prompt),
+        reply: if oversized { None } else { nonempty(w.reply) },
+        turn_id: nonempty(w.turn_id),
+        reply_error: if oversized {
+            Some("oversized_reply".into())
+        } else {
+            nonempty(w.reply_error)
+        },
     })
 }
 
@@ -1937,6 +1973,9 @@ mod tests {
             message: msg.map(String::from),
             cwd: None,
             prompt: None,
+            reply: None,
+            turn_id: None,
+            reply_error: None,
             source: None,
         };
 
@@ -1994,6 +2033,9 @@ mod tests {
             message: None,
             cwd: None,
             prompt: None,
+            reply: None,
+            turn_id: None,
+            reply_error: None,
             source: None,
         };
 
@@ -2031,6 +2073,9 @@ mod tests {
             message: None,
             cwd: cwd.map(PathBuf::from),
             prompt: None,
+            reply: None,
+            turn_id: None,
+            reply_error: None,
             source: None,
         };
 

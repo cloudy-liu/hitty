@@ -1,0 +1,84 @@
+{
+  "build": {
+    "source": "d08ed46734d53e3f347eee0fbcad6100c59d4bdb",
+    "source_dirty": false,
+    "build": "cargo build --locked -j 4 --features markdown-visual-tests --bin hitty-app --bin hitty --bin hitty-server",
+    "files": [
+      {
+        "name": "hitty-app.exe",
+        "size": 174067712,
+        "sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+      },
+      {
+        "name": "hitty.exe",
+        "size": 15637504,
+        "sha256": "d8b02df299bb28677f7fb44b3d2b46156ff9bac1bf7b098a7cf5fcd898842a59"
+      },
+      {
+        "name": "hitty-server.exe",
+        "size": 29479424,
+        "sha256": "4b2203b99da3d8609d6a3866c84d99802e86caf46e34db88c5aaaf0c662cc5e5"
+      },
+      {
+        "name": "conpty.dll",
+        "size": 109920,
+        "sha256": "39fba2713e2495117b1591ae8c32a3b904bea7aa66069cf7815e2844c76d75d8"
+      },
+      {
+        "name": "OpenConsole.exe",
+        "size": 1066296,
+        "sha256": "b7fd936c2668b87b9ecf7b3366dc6568afc1c6f981874cba3e955a1c35cf8160"
+      }
+    ],
+    "app": "D:\\gh-prj\\hitty-gui-binaries-20261129-d08ed46\\hitty-app.exe",
+    "app_sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+  },
+  "isolation": {
+    "pipe": "\\\\.\\pipe\\hitty-gui-cc7a0b33b52543718d063a901bd65ca8.sock",
+    "config": "D:\\gh-prj\\hitty-gui-online-20261129-final\\core-config",
+    "state": "D:\\gh-prj\\hitty-gui-online-20261129-final\\core-state",
+    "profile": "D:\\gh-prj\\hitty-gui-online-20261129-final\\profile",
+    "source_tag": "v0.1.21",
+    "source_commit": "1b0393f80c35b1dae34f37934d33d0144a8fc8d7"
+  },
+  "captures": [
+    {
+      "scene": "01-online-missing",
+      "capture": "hwnd=1313176 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=1200,30 size=156782"
+    },
+    {
+      "scene": "02-online-installing",
+      "capture": "hwnd=1313176 client=2400x1640 frame=2404x1642 printwindow=True pointer=click=1920,284 size=155332"
+    },
+    {
+      "scene": "03-online-enabled",
+      "capture": "hwnd=1313176 client=2400x1640 frame=2404x1642 printwindow=True pointer=move=1200,30 size=164546"
+    }
+  ],
+  "distribution": {
+    "herdr-core.exe": "5304b33036e6f83d752751e8e4ca78ea484acf6b9247e72f2d3aecc02f696a6d",
+    "conpty/conpty.dll": "39fba2713e2495117b1591ae8c32a3b904bea7aa66069cf7815e2844c76d75d8",
+    "conpty/x64/OpenConsole.exe": "b7fd936c2668b87b9ecf7b3366dc6568afc1c6f981874cba3e955a1c35cf8160",
+    "LICENSE": "1eb85fc97224598dad1852b5d6483bbcf0aa8608790dcc657a5a2a761ae9c8c6",
+    "THIRD-PARTY-NOTICES/herdr-core.txt": "0574542ad0acc8de676ec9b50083b2a527634314172f541e9454bf4b1157163b",
+    "THIRD-PARTY-NOTICES/Microsoft.Windows.Console.ConPTY-LICENSE.txt": "5d177f23ecfeb0ea8e050b6a5a16355e1ae9a0b286436ca8f83ed08b3795be6b",
+    "THIRD-PARTY-NOTICES/Microsoft.Windows.Console.ConPTY-NOTICE.md": "e7fbaadee6ab20c28b87730a510ee5f5815d8fb4bd88d1d54d282dc2a74c0726"
+  },
+  "private_core": {
+    "core": {
+      "id": "e0166e01acb46d271a685bf0b9f22f3a",
+      "name": "laptop-3dn11hrk"
+    },
+    "finished": 0,
+    "holder": null,
+    "holders": [],
+    "installed_by": null,
+    "keeps_running_after_logout": null,
+    "live": 0,
+    "logout_linger_user": null,
+    "pid": 24096,
+    "uptime_ms": 2856,
+    "version": "0.1.21"
+  },
+  "status": "passed"
+}

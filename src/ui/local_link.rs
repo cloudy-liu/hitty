@@ -49,6 +49,13 @@ impl LocalLink {
         link.client.as_ref().filter(|c| c.is_connected()).cloned()
     }
 
+    #[cfg(test)]
+    pub(crate) fn install_for_test(cx: &mut App, client: Arc<ControlClient>) {
+        let link = cx.default_global::<LocalLink>();
+        link.client = Some(client);
+        link.pumping = true;
+    }
+
     /// Drops the cached client without waiting for its reader to notice.
     ///
     /// `ControlClient::is_connected` only flips once the reader sees EOF, so

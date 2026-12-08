@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Install and enable herdr-core from Settings for new local terminals, or
+  reuse a compatible installation without upgrading the shared core
+  (cloudy-liu/hitty#46).
+- Preserve hc terminal identity through reconnects and backend selection
+  changes, report the actual engine, and retain disconnected close requests
+  (cloudy-liu/hitty#46).
+- Add `hitty ask` and `hitty peers` to target neighboring Agents, return a
+  complete answer correlated to the request, and resume waiting without
+  sending the task again. Permission prompts stay with the user
+  (cloudy-liu/hitty#46).
+- Keep pinned folders visible when their last session closes
+  (cloudy-liu/hitty#72).
+
 ## v0.5.4 - 2026-11-27
 
 - Open the current working directory from Info and collapse long Agent

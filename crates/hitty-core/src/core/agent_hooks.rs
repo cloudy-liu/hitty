@@ -7,9 +7,111 @@ use crate::host::Host;
 
 pub const HITTY_ENV_MARKER: &str = "HITTY";
 
+/// Only the daemon calls this, after routing and accepting a hook. The helper
+/// receives an explicit target PID; inherited HITTY_PANE is never consulted.
+pub(crate) fn publish_to_process_terminal(pid: u32, bytes: &[u8]) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let output = std::process::Command::new("ps")
+            .args(["-o", "tty=", "-p", &pid.to_string()])
+            .output()?;
+        let tty = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if tty.is_empty() || tty == "?" || tty == "??" || tty.contains("..") {
+            return Err(io::Error::other("target process has no terminal"));
+        }
+        if write_dev(
+            &PathBuf::from("/dev").join(tty.trim_start_matches("/dev/")),
+            bytes,
+        ) {
+            return Ok(());
+        }
+        Err(io::Error::other("cannot write target terminal"))
+    }
+    #[cfg(windows)]
+    {
+        use std::io::Write as _;
+        use std::os::windows::process::CommandExt as _;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(std::env::current_exe()?)
+            .args(["agent-state-output", &pid.to_string()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other("no status helper input"))?
+            .write_all(bytes)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other("target console write failed"))
+                };
+            }
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "target console publication timed out",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
+pub fn run_state_output(pid: &str) -> bool {
+    let Ok(pid) = pid.parse::<u32>() else {
+        return false;
+    };
+    let mut bytes = Vec::new();
+    if std::io::stdin().take(1024).read_to_end(&mut bytes).is_err() {
+        return false;
+    }
+    if !bytes.starts_with(b"\x1b]7501;") || !bytes.ends_with(b"\x1b\\") {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        attach_and_write(pid, &bytes)
+    }
+    #[cfg(unix)]
+    {
+        publish_to_process_terminal(pid, &bytes).is_ok()
+    }
+}
+
+pub(crate) fn hc_status_sequence(
+    agent: Option<CLIAgent>,
+    status: Option<crate::core::cli_agent::AgentStatus>,
+    event: crate::core::cli_agent::AgentEventKind,
+) -> Option<Vec<u8>> {
+    use crate::core::cli_agent::{AgentEventKind, AgentStatus};
+    if event == AgentEventKind::SessionEnd {
+        return Some(b"\x1b]7501;state=clear\x1b\\".to_vec());
+    }
+    let state = match status? {
+        AgentStatus::Idle | AgentStatus::Done => "idle",
+        AgentStatus::Working => "working",
+        AgentStatus::Waiting => "blocked",
+    };
+    let kind = match event {
+        AgentEventKind::PermissionRequest => ":kind=permission",
+        AgentEventKind::QuestionAsked => ":kind=question",
+        _ => "",
+    };
+    Some(format!("\x1b]7501;state={state}:app={}{kind}\x1b\\", agent?.slug()).into_bytes())
+}
+
 const GROK_HOOK_ENV: &str = "GROK_HOOK_EVENT";
 
-const MAX_STDIN: u64 = 64 * 1024;
+const MAX_STDIN: u64 = 4 * 1024 * 1024;
 
 pub fn run_agent_hook(agent: &str, event: &str) {
     detach_console();
@@ -17,16 +119,50 @@ pub fn run_agent_hook(agent: &str, event: &str) {
         return;
     }
     let agent = effective_agent(agent, std::env::var_os(GROK_HOOK_ENV).is_some());
-    let mut input = String::new();
+    let mut input = Vec::new();
     if !std::io::stdin().is_terminal() {
-        let _ = std::io::stdin().take(MAX_STDIN).read_to_string(&mut input);
+        if std::io::stdin()
+            .take(MAX_STDIN + 1)
+            .read_to_end(&mut input)
+            .is_err()
+        {
+            eprintln!("hitty: could not read agent hook payload; complete reply unavailable");
+            return;
+        }
     }
+    // A partial JSON document has no trustworthy session/turn identity. Drop
+    // it explicitly instead of inventing an anonymous Stop for the wrong turn.
+    if input.len() as u64 > MAX_STDIN {
+        eprintln!("hitty: agent hook payload exceeds 4 MiB; complete reply unavailable");
+        return;
+    }
+    let Ok(input) = String::from_utf8(input) else {
+        eprintln!("hitty: agent hook payload is not UTF-8; complete reply unavailable");
+        return;
+    };
     let Some(event) = effective_event(agent, event, &input) else {
         return;
     };
     let body = build_hook_body(agent, event, &input);
-    if !report_to_daemon(&body) {
-        write_to_controlling_tty(&hook_sequence(&body));
+    if !report_to_daemon(&body) && agent != "codex" {
+        write_to_controlling_tty(&hook_sequence(&without_reply(&body)));
+    }
+}
+
+/// The report as it may be written into a terminal: everything but the reply.
+///
+/// The reply is the one field with no bound a terminal can live with. The OSC
+/// tokenizer abandons a payload past 8 KiB instead of truncating it, so an
+/// answer of ordinary length would cost the whole `stop` — the status change
+/// and the turn boundary the outline is built from. Only the socket carries
+/// it; a pane reached through its terminal alone reports the turn and no text.
+pub(crate) fn without_reply(body: &str) -> std::borrow::Cow<'_, str> {
+    let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_str(body) else {
+        return body.into();
+    };
+    match fields.remove("reply") {
+        Some(_) => serde_json::Value::Object(fields).to_string().into(),
+        None => body.into(),
     }
 }
 
@@ -76,6 +212,14 @@ fn effective_event<'a>(agent: &str, event: &'a str, stdin_json: &str) -> Option<
             || (agent == "droid" && stdin_json.contains("permission_prompt"));
         return blocks.then_some("permission-request");
     }
+    if agent == "claude" && event == "notification" {
+        let payload: serde_json::Value = serde_json::from_str(stdin_json).ok()?;
+        return match payload["notification_type"].as_str() {
+            Some("permission_prompt") => Some("permission-request"),
+            Some("elicitation_dialog") => Some("question-asked"),
+            _ => None,
+        };
+    }
     Some(event)
 }
 
@@ -119,6 +263,7 @@ fn build_hook_body(agent: &str, event: &str, stdin_json: &str) -> String {
         // Goose spells the working directory its own way.
         ("cwd", "working_dir"),
         ("source", "source"),
+        ("turn_id", "turnId"),
     ] {
         if let Some(v) = payload
             .get(key)
@@ -137,7 +282,81 @@ fn build_hook_body(agent: &str, event: &str, stdin_json: &str) -> String {
     {
         body["prompt"] = serde_json::Value::String(prompt);
     }
+    // Claude Code and Codex hand a `Stop` hook the turn's final answer. It is
+    // what a peer that asked this agent something is waiting for, and reading
+    // it here beats reading it off a screen that has already scrolled.
+    if event == "stop"
+        && let Some(reply) = payload
+            .get("last_assistant_message")
+            .and_then(|v| v.as_str())
+            .filter(|reply| !reply.trim().is_empty())
+    {
+        if reply.len() > crate::daemon::collaboration::MAX_REPLY_BYTES {
+            body["reply_error"] = "oversized_reply".into();
+        } else {
+            body["reply"] = serde_json::Value::String(reply.to_string());
+        }
+        if agent == "claude" && body.get("prompt").is_none() {
+            for attempt in 0..5 {
+                if let Some(prompt) =
+                    claude_reply_prompt(&payload, reply).and_then(|p| prompt_label(&p))
+                {
+                    body["prompt"] = prompt.into();
+                    break;
+                }
+                if payload.get("transcript_path").is_none() {
+                    break;
+                }
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+    }
     body.to_string()
+}
+
+/// Claude Stop has no turn id. Bind its exact final message to the preceding
+/// real user prompt in the agent's own transcript. Tool results are not turns.
+fn claude_reply_prompt(payload: &serde_json::Value, reply: &str) -> Option<String> {
+    let path = payload.get("transcript_path")?.as_str()?;
+    let file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > 64 * 1024 * 1024 {
+        return None;
+    }
+    use std::io::BufRead as _;
+    let mut prompt = None;
+    let mut matched = None;
+    for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+        let Ok(item) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        if item
+            .get("sessionId")
+            .and_then(|s| s.as_str())
+            .zip(payload.get("session_id").and_then(|s| s.as_str()))
+            .is_some_and(|(a, b)| a != b)
+        {
+            continue;
+        }
+        let message = &item["message"];
+        let content = &message["content"];
+        let text = content.as_str().map(str::to_owned).or_else(|| {
+            let blocks = content.as_array()?;
+            let texts: Vec<_> = blocks
+                .iter()
+                .filter(|b| b["type"] == "text")
+                .filter_map(|b| b["text"].as_str())
+                .collect();
+            (!texts.is_empty()).then(|| texts.join("\n"))
+        });
+        if item["type"] == "user" && text.is_some() {
+            prompt = text;
+        } else if item["type"] == "assistant" && text.as_deref() == Some(reply) {
+            matched = prompt.clone();
+        }
+    }
+    matched
 }
 
 /// How much of a prompt rides back to the terminal.
@@ -812,6 +1031,7 @@ const OWNED_FILE_STEM_JS: &str = "hitty.js";
 const CLAUDE_HOOK_EVENTS: &[(&str, &str)] = &[
     ("SessionStart", "session-start"),
     ("UserPromptSubmit", "prompt-submit"),
+    ("PermissionRequest", "permission-request"),
     ("Notification", "notification"),
     ("PostToolUse", "tool-complete"),
     ("Stop", "stop"),
@@ -1543,6 +1763,51 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_carries_the_final_answer_and_only_a_stop_does() {
+        use crate::core::cli_agent::parse_agent_event_body;
+
+        let payload =
+            r#"{"session_id":"s-1","last_assistant_message":"  Two issues:\n1. off by one  "}"#;
+        let body = build_hook_body("claude", "stop", payload);
+        let ev = parse_agent_event_body(body.as_bytes()).expect("the daemon parses a stop");
+        assert_eq!(ev.reply.as_deref(), Some("  Two issues:\n1. off by one  "));
+        assert_eq!(ev.message, None, "the answer is not a status label");
+
+        let body = build_hook_body("claude", "notification", payload);
+        let ev = parse_agent_event_body(body.as_bytes()).unwrap();
+        assert_eq!(ev.reply, None, "only the end of a turn has an answer");
+
+        let body = build_hook_body("codex", "stop", r#"{"last_assistant_message":null}"#);
+        assert_eq!(parse_agent_event_body(body.as_bytes()).unwrap().reply, None);
+    }
+
+    #[test]
+    fn the_terminal_fallback_reports_the_stop_without_its_answer() {
+        use crate::core::cli_agent::{AgentEventKind, parse_agent_event};
+
+        // Longer than the tokenizer's 8 KiB: written whole, the terminal
+        // would drop the event, not just the text.
+        let answer = "x".repeat(10_000);
+        let payload = format!(r#"{{"session_id":"s-1","last_assistant_message":"{answer}"}}"#);
+        let body = build_hook_body("claude", "stop", &payload);
+        assert!(body.len() > 10_000);
+
+        let seq = hook_sequence(&without_reply(&body));
+        assert!(seq.len() < 200, "nothing unbounded reaches the terminal");
+        let ev = parse_agent_event(&seq[2..seq.len() - 1]).expect("the stop still parses");
+        assert_eq!(ev.kind, AgentEventKind::Stop);
+        assert_eq!(ev.session_id.as_deref(), Some("s-1"));
+        assert_eq!(ev.reply, None);
+
+        let plain = build_hook_body("claude", "prompt-submit", r#"{"session_id":"s-1"}"#);
+        assert_eq!(
+            without_reply(&plain),
+            plain,
+            "nothing to strip, nothing rewritten"
+        );
+    }
+
+    #[test]
     fn hook_sequence_round_trips_through_the_daemon_parser() {
         use crate::core::cli_agent::{AgentEventKind, CLIAgent, parse_agent_event};
 
@@ -1987,10 +2252,7 @@ mod tests {
                 "grok {noisy} is not a block"
             );
         }
-        assert_eq!(
-            effective_event("claude", "notification", "{}"),
-            Some("notification")
-        );
+        assert_eq!(effective_event("claude", "notification", "{}"), None);
         assert_eq!(effective_event("grok", "stop", "{}"), Some("stop"));
     }
 
@@ -3011,6 +3273,63 @@ mod tests {
                 .iter()
                 .any(|(hook_event, _)| *hook_event == "Notification"),
             "Notification fires for background-task chatter and would strand the pane on waiting"
+        );
+    }
+
+    #[test]
+    fn claude_reply_is_bound_to_its_transcript_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("session.jsonl");
+        let prompt = "[hitty ask request=00000000-0000-4000-8000-000000000002] task";
+        let lines = [
+            serde_json::json!({"type":"user", "sessionId":"s-1", "message":{"content":prompt}}),
+            serde_json::json!({"type":"user", "sessionId":"s-1", "message":{"content":[{"type":"tool_result", "content":"tool output"}]}}),
+            serde_json::json!({"type":"assistant", "sessionId":"s-1", "message":{"content":[{"type":"text", "text":"complete answer"}]}}),
+            serde_json::json!({"type":"user", "sessionId":"s-1", "message":{"content":"later human question"}}),
+        ];
+        std::fs::write(
+            &transcript,
+            lines
+                .iter()
+                .map(serde_json::Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .unwrap();
+        let payload = serde_json::json!({"session_id":"s-1", "transcript_path":transcript, "last_assistant_message":"complete answer"});
+        let body = build_hook_body("claude", "stop", &payload.to_string());
+        let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes()).unwrap();
+        assert_eq!(event.prompt.as_deref(), Some(prompt));
+        assert_eq!(event.reply.as_deref(), Some("complete answer"));
+    }
+
+    #[test]
+    fn claude_background_notifications_do_not_publish_blocked_state() {
+        for kind in ["idle_prompt", "auth_success", "setup_complete"] {
+            assert_eq!(
+                effective_event(
+                    "claude",
+                    "notification",
+                    &serde_json::json!({"notification_type":kind}).to_string()
+                ),
+                None
+            );
+        }
+        assert_eq!(
+            effective_event(
+                "claude",
+                "notification",
+                r#"{"notification_type":"permission_prompt"}"#
+            ),
+            Some("permission-request")
+        );
+        assert_eq!(
+            effective_event(
+                "claude",
+                "notification",
+                r#"{"notification_type":"elicitation_dialog"}"#
+            ),
+            Some("question-asked")
         );
     }
 

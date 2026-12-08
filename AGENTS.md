@@ -9,6 +9,9 @@ For bootstrap and branding work, read `docs/hitty-bootstrap-plan.md` and
 `docs/adr/0001-independent-source-snapshot.md`. Use `GLOSSARY.md` for product
 terminology. Preserve source provenance and third-party licenses.
 
+For herdr-core integration, follow `docs/adr/0002-herdr-core-primary-backend.md`
+and `docs/specs/herdr-core-primary.md` for the Hitty app/core boundary.
+
 Keep dependency versions, pinned Git revisions, and CI action versions aligned
 with the reviewed source baseline. Upgrade them only for a separate maintainer
 request with validation; Dependabot version-update PRs are disabled.
@@ -17,6 +20,10 @@ request with validation; Dependabot version-update PRs are disabled.
 
 Use locked Cargo builds and the existing workspace and updater tests. Exercise
 the affected public application or CLI behavior with isolated user data.
+
+For maintainer-facing previews, preserve the normal HOME, USERPROFILE and Agent
+configuration so global skills remain discoverable. Give the preview a separate
+Hitty config/data profile and an isolated hc session.
 
 For visual changes, capture actual Before and After application images from the
 same reproducible state, viewport, display scale, and settings. Reuse existing

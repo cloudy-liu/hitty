@@ -7,14 +7,45 @@ Once an agent's status is a thing a program can ask about, one agent can run
 another. hitty gives that loop a primitive instead of leaving it to screen
 scraping.
 
-## The loop
+## Core messaging in hc panes
+
+After explicit `/hitty` activation, Hitty resolves the intended neighbor and
+core runs the interaction. `hitty peers --json` includes caller and target
+`runtime` objects with actual `engine`, `terminal` and connection state. In
+connected hc panes, read `HITTY_HC_CLI --skill` and use that bound CLI with the
+inherited core context. This keeps the core session, terminal identity, input
+queue, human-draft protection and wait semantics together.
+
+For example, after peers returns terminal `t7` for the intended neighbor:
+
+```bash
+"$HITTY_HC_CLI" get t7
+"$HITTY_HC_CLI" send t7 "Review src/example.rs; findings only." --wait --timeout 120
+"$HITTY_HC_CLI" read t7 --lines 100
+```
+
+The task submission requires the user's request. Keep force off and return
+permission dialogs to the user. Default core send accepts `done`; Hitty
+conversation hooks are not required for ordinary messaging. Inspect wait
+reasons such as blocked, timeout and not_started before collecting results.
+Read output, a worker report or a result file; a status transition alone is
+not a complete answer. A timeout or lost response never authorizes resending.
+Core's current API does not promise atomic conversation identity at final
+queued delivery. Enhanced `ask` keeps that stronger acceptance separate.
+
+The sections below describe native compatibility commands and the enhanced
+complete-answer adapter. Herdr TUI supplies interaction references; the
+[app/core decision](https://github.com/cloudy-liu/hitty/blob/main/docs/adr/0002-herdr-core-primary-backend.md)
+keeps the runtime in core.
+
+## The native loop
 
 ```bash
 # 1. give the worker a pane
 PANE=$(hitty split --v)
 
 # 2. hand it a task
-hitty send "$PANE" 'claude -p "add tests for the parser"' --enter
+hitty send "$PANE" 'claude "add tests for the parser"' --enter
 
 # 3. sleep until it needs you or finishes
 hitty wait "$PANE" --until waiting,done --changed --timeout 600
@@ -117,6 +148,57 @@ waiting on can be that quick, poll faster (`--interval 100`) or drop `--changed`
 and let a sentinel file carry the answer. The timeout says as much when it
 happens.
 
+## Asking an agent that is already there
+
+The loop above starts a worker. Often the other agent is already open — a
+Claude Code beside your Codex — and what you want is to tell one of them
+"have the Claude on the right check this". That is `hitty ask`:
+
+```bash
+hitty peers
+# PANE  WHERE  AGENT   STATUS  TITLE
+# %52   right  claude  done    Review notes
+
+hitty ask right "Review the uncommitted diff in this repo. Findings only."
+```
+
+`ask` finds the pane (`right` is relative to the calling pane; `claude` means
+the nearest pane running it), refuses if that agent is mid-turn or waiting on
+you, pastes the message with a line saying who is asking, waits for the turn,
+and prints the answer. For Claude Code and Codex the answer is the agent's own
+final text, reported by its `Stop` hook and matched to the delivered request
+and conversation. Hooks must report a conversation identity. Missing,
+oversized, or uncorrelated text is an explicit failure; a screen excerpt
+never counts as a complete answer.
+
+It exits `3` instead of answering when the other agent stops at a permission
+prompt: that decision stays with you. `124` means the request is still pending
+after `--timeout` (600 s by default). Keep the returned `request_id` and resume
+with `hitty wait right --request REQUEST_ID --json`. This continues the same
+request without resending, even when hc is still waiting for a human draft.
+
+The enhanced ask adapter adds an exact-idle condition that rejects core
+terminal `done`. Ordinary core send accepts that state.
+Codex 0.172.0 reports that state after answering, so consecutive unattended
+asks are currently unsupported. The second request is refused without
+typing. A manual return to the normal idle prompt can prepare another
+request, but does not establish unattended collaboration. A pasted request may
+also be delivered without being submitted; `prompt_accepted` must become
+true before a response can belong to the request. Never append Enter or
+resend automatically to recover a timeout.
+
+Whether the agent is free, busy or stopped at a prompt is judged the way the
+window judges it: its hooks merged with a [reading of its
+screen](/agents/status#reading-the-screen). A Codex approval prompt is handed
+back to you even when its configured hooks do not announce it. Screen status
+alone cannot establish the conversation identity required by `ask`.
+
+The answer's text travels over the server's socket, not through the terminal,
+so it needs a pane on this machine's server with the agent's status hooks
+installed (**Settings → Agents**). Without them — an agent with no hooks, or a
+pane reached only through its terminal (nested ssh) — `ask` cannot return a
+complete correlated answer and fails explicitly.
+
 ## Answering a prompt
 
 A worker that stops at `waiting` is usually showing something that keystrokes,
@@ -152,23 +234,13 @@ hitty agents --json   # the same, parseable
 
 If you are an agent yourself, you are in that list too.
 
-## Teaching an agent to do this
+## Asking in plain language
 
-hitty installs nothing into `~/.claude` for it — no switch in **Settings →
-Agents** writes a skill, and none ever will. What the agent needs to know ships
-in the repository instead, as a skill you install yourself:
-
-```bash
-npx skills add cloudy-liu/hitty
-```
-
-That covers the pane-driving half — where it is, how to open a pane, send into
-one, read one back, and the rules below — see [the agent
-skill](/cli/agent-skill). The `wait` step is documented on this page.
-
-A skill rather than a global instruction, on purpose: only its one-line
-description rides in context until something reaches for it, so an agent that
-never touches another pane pays nothing for it.
+Install the Hitty skill and explicitly activate it once in the Agent
+conversation. In Qoder, use `/hitty`. Then try “看下右边 Qoder 的进度？”
+or “What's the agent on my left working on?” The agent resolves the neighbor,
+checks its terminal and reports back. Its usual tool permissions apply.
+[Skill installation and activation](/cli/agent-skill)
 
 ## Rules of the road
 
@@ -178,6 +250,8 @@ never touches another pane pays nothing for it.
 </Warning>
 
 - **Never `send` into a pane you did not open.** Check `hitty agents` first.
+  On the user's request, use core messaging for hc panes or enhanced
+  `hitty ask` for supported complete-answer retrieval.
 - **Never close a pane, tab, or workspace you did not create.**
 - **Never `server stop` or `server restart`.** Every pane on the machine dies
   with it.

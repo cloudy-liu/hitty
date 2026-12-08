@@ -10,15 +10,17 @@ use crate::daemon::ssh::SshConnection;
 use crate::daemon::transport::{self, Stream};
 
 struct Registry {
-    panes: Mutex<HashMap<u64, Arc<DaemonPane>>>,
+    panes: Arc<Mutex<HashMap<u64, Arc<DaemonPane>>>>,
     next_id: AtomicU64,
+    lifecycle: Mutex<()>,
 }
 
 impl Registry {
     fn new() -> Self {
         Self {
-            panes: Mutex::new(HashMap::new()),
+            panes: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
+            lifecycle: Mutex::new(()),
         }
     }
 
@@ -90,9 +92,450 @@ impl Registry {
             .map(|p| p.info())
             .collect()
     }
+
+    fn pane_by_terminal_map(&self) -> HashMap<String, u64> {
+        self.panes
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|p| {
+                let addr = p.hc_terminal_address()?;
+                p.info().alive.then_some((addr, p.id))
+            })
+            .collect()
+    }
+
+    fn live_pane_by_terminal(&self, address: &str) -> Option<Arc<DaemonPane>> {
+        self.panes
+            .lock()
+            .unwrap()
+            .values()
+            .find(|p| {
+                p.hc_terminal_address().as_deref() == Some(address)
+                    && p.is_hc_worker_view()
+                    && p.info().alive
+            })
+            .cloned()
+    }
+}
+
+fn require_existing_hc_core() -> std::io::Result<Arc<crate::daemon::hc::Core>> {
+    crate::daemon::hc::existing_core()
+        .map_err(std::io::Error::other)?
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no herdr-core session is active on this server",
+            )
+        })
+}
+
+fn parse_worker_pane_target(
+    target: &str,
+    all: &[crate::daemon::hc::Terminal],
+    owner: &str,
+) -> Option<u64> {
+    if let Some(raw) = target.strip_prefix('%') {
+        return raw.parse::<u64>().ok();
+    }
+    if target.bytes().all(|b| b.is_ascii_digit())
+        && resolve_worker_terminal(all, owner, target, true).is_err()
+    {
+        return target.parse::<u64>().ok();
+    }
+    None
+}
+
+fn resolve_worker_terminal(
+    all: &[crate::daemon::hc::Terminal],
+    owner: &str,
+    target: &str,
+    prefer_live: bool,
+) -> std::io::Result<crate::daemon::hc::Terminal> {
+    use crate::daemon::hc::{LABEL_PANE, Terminal, is_owned_terminal};
+
+    if let Some(by_addr) = all.iter().find(|t| t.address == target) {
+        if by_addr.labels.get(LABEL_PANE).is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "terminal {} is a primary Hitty pane, not a background worker",
+                    by_addr.address
+                ),
+            ));
+        }
+        if !is_owned_terminal(by_addr, all, owner) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "terminal {} does not belong to this Hitty profile",
+                    by_addr.address
+                ),
+            ));
+        }
+        return Ok(by_addr.clone());
+    }
+
+    let matches: Vec<&Terminal> = all
+        .iter()
+        .filter(|t| t.name.as_deref() == Some(target))
+        .collect();
+    if matches.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("no owned background worker matches '{target}'"),
+        ));
+    }
+    let owned: Vec<&Terminal> = matches
+        .iter()
+        .copied()
+        .filter(|t| t.labels.get(LABEL_PANE).is_none() && is_owned_terminal(t, all, owner))
+        .collect();
+    if owned.is_empty() {
+        let is_primary = matches
+            .iter()
+            .any(|t| t.labels.get(LABEL_PANE).is_some() && is_owned_terminal(t, all, owner));
+        return Err(std::io::Error::new(
+            if is_primary {
+                std::io::ErrorKind::InvalidInput
+            } else {
+                std::io::ErrorKind::PermissionDenied
+            },
+            if is_primary {
+                format!("'{target}' names a primary Hitty pane, not a background worker")
+            } else {
+                format!("worker '{target}' does not belong to this Hitty profile")
+            },
+        ));
+    }
+    let live: Vec<&Terminal> = owned
+        .iter()
+        .copied()
+        .filter(|t| t.state == "live")
+        .collect();
+    let pool = if (prefer_live || owned.len() > 1) && !live.is_empty() {
+        &live
+    } else {
+        &owned
+    };
+    if pool.len() > 1 {
+        let candidates: Vec<&str> = pool.iter().map(|t| t.address.as_str()).collect();
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "worker name '{target}' is ambiguous across {}",
+                candidates.join(", ")
+            ),
+        ));
+    }
+    Ok(pool[0].clone())
+}
+
+fn worker_info_for(
+    all: &[crate::daemon::hc::Terminal],
+    owner: &str,
+    pane_by_terminal: &HashMap<String, u64>,
+    address: &str,
+) -> std::io::Result<crate::daemon::collaboration::HcWorkerInfo> {
+    crate::daemon::hc::collect_owned_workers(all, owner, pane_by_terminal, true)
+        .into_iter()
+        .find(|w| w.terminal == address)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("owned worker {address} is no longer listed"),
+            )
+        })
+}
+
+fn reaper_callback(registry: &Registry, id: u64) -> impl FnOnce() + Send + 'static {
+    let panes = registry.panes.clone();
+    move || {
+        std::thread::Builder::new()
+            .name("hitty-daemon-pane-reap".to_string())
+            .spawn(move || {
+                panes.lock().unwrap().remove(&id);
+            })
+            .ok();
+    }
 }
 
 impl crate::host::server::PaneDirectory for Registry {
+    fn supports_collaboration(&self) -> bool {
+        true
+    }
+
+    fn supports_screen_block(&self) -> bool {
+        true
+    }
+
+    fn supports_prompt(&self) -> bool {
+        true
+    }
+
+    fn supports_hc_workers(&self) -> bool {
+        true
+    }
+
+    fn hc_workers(
+        &self,
+        include_finished: bool,
+    ) -> std::io::Result<Vec<crate::daemon::collaboration::HcWorkerInfo>> {
+        let Some(core) = crate::daemon::hc::existing_core().map_err(std::io::Error::other)? else {
+            return Ok(Vec::new());
+        };
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+        let pane_by_terminal = self.pane_by_terminal_map();
+        Ok(crate::daemon::hc::collect_owned_workers(
+            &all,
+            &owner,
+            &pane_by_terminal,
+            include_finished,
+        ))
+    }
+
+    fn attach_hc_worker(
+        &self,
+        target: &str,
+    ) -> std::io::Result<(u64, crate::daemon::collaboration::HcWorkerInfo, bool)> {
+        let core = require_existing_hc_core()?;
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+        let terminal = resolve_worker_terminal(&all, &owner, target, true)?;
+        if terminal.state != "live" {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "hc worker {} has finished and cannot be shown",
+                    terminal.address
+                ),
+            ));
+        }
+
+        let _lifecycle = self.lifecycle.lock().unwrap();
+        if let Some(existing) = self.live_pane_by_terminal(&terminal.address) {
+            let pane_by_terminal = self.pane_by_terminal_map();
+            let info = worker_info_for(&all, &owner, &pane_by_terminal, &terminal.address)?;
+            return Ok((existing.id, info, true));
+        }
+
+        let id = self.alloc_id();
+        let pane = DaemonPane::attach_hc_worker(
+            id,
+            core,
+            owner.clone(),
+            terminal.clone(),
+            reaper_callback(self, id),
+        )
+        .map_err(std::io::Error::other)?;
+        self.insert(pane);
+        let pane_by_terminal = self.pane_by_terminal_map();
+        let info = worker_info_for(&all, &owner, &pane_by_terminal, &terminal.address)?;
+        Ok((id, info, false))
+    }
+
+    fn detach_hc_worker_pane(&self, pane: u64) {
+        if let Some(pane_ref) = self.remove(pane) {
+            pane_ref.shutdown();
+            crate::daemon::scrollback::forget(pane);
+        }
+    }
+
+    fn park_hc_worker(
+        &self,
+        target: &str,
+    ) -> std::io::Result<(u64, crate::daemon::collaboration::HcWorkerInfo)> {
+        let core = require_existing_hc_core()?;
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+
+        let _lifecycle = self.lifecycle.lock().unwrap();
+        let pane_ref = if let Some(pane_id) = parse_worker_pane_target(target, &all, &owner) {
+            let pane = self.get(pane_id).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("no visible pane %{pane_id}"),
+                )
+            })?;
+            if !pane.is_hc_worker_view() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("pane %{pane_id} is a primary pane, not a background worker view"),
+                ));
+            }
+            pane
+        } else {
+            let terminal = resolve_worker_terminal(&all, &owner, target, true)?;
+            self.live_pane_by_terminal(&terminal.address)
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!(
+                            "hc worker {} is not currently shown in a pane",
+                            terminal.address
+                        ),
+                    )
+                })?
+        };
+
+        let pane_id = pane_ref.id;
+        let address = pane_ref
+            .hc_terminal_address()
+            .ok_or_else(|| std::io::Error::other("worker view has no hc terminal address"))?;
+        drop(pane_ref);
+        self.detach_hc_worker_pane(pane_id);
+        drop(_lifecycle);
+
+        let all_after = core.list_all(true).map_err(std::io::Error::other)?;
+        let pane_by_terminal = self.pane_by_terminal_map();
+        let info = worker_info_for(&all_after, &owner, &pane_by_terminal, &address)?;
+        Ok((pane_id, info))
+    }
+
+    fn end_hc_worker(
+        &self,
+        target: &str,
+        force: bool,
+    ) -> std::io::Result<crate::daemon::collaboration::HcWorkerEndResult> {
+        let core = require_existing_hc_core()?;
+        let all = core.list_all(true).map_err(std::io::Error::other)?;
+        let owner = crate::daemon::hc::owner_key();
+
+        let terminal = if let Some(raw) = target.strip_prefix('%') {
+            let pane_id = raw.parse::<u64>().map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("invalid pane address '{target}'"),
+                )
+            })?;
+            let pane = self.get(pane_id).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("no visible pane %{pane_id}"),
+                )
+            })?;
+            if !pane.is_hc_worker_view() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "pane %{pane_id} is a primary pane; close it with `hitty pane close` instead"
+                    ),
+                ));
+            }
+            let addr = pane
+                .hc_terminal_address()
+                .ok_or_else(|| std::io::Error::other("worker view has no hc terminal address"))?;
+            resolve_worker_terminal(&all, &owner, &addr, false)?
+        } else {
+            resolve_worker_terminal(&all, &owner, target, false)?
+        };
+
+        let affected = crate::daemon::hc::live_dependent_children(&terminal.address, &all);
+        if !affected.is_empty() && !force {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "ending {} will also terminate {} live dependent child terminal(s): {}; re-run with --force to end them",
+                    terminal.address,
+                    affected.len(),
+                    affected.join(", ")
+                ),
+            ));
+        }
+
+        let _lifecycle = self.lifecycle.lock().unwrap();
+        let detached_pane = self.live_pane_by_terminal(&terminal.address).map(|pane| {
+            let id = pane.id;
+            drop(pane);
+            self.detach_hc_worker_pane(id);
+            id
+        });
+        for child_addr in &affected {
+            if let Some(child_pane) = self.live_pane_by_terminal(child_addr) {
+                let id = child_pane.id;
+                drop(child_pane);
+                self.detach_hc_worker_pane(id);
+            }
+        }
+
+        if terminal.state == "live"
+            && let Err(err) = core.kill(&terminal.address)
+            && !crate::daemon::hc::gone(&err)
+        {
+            return Err(std::io::Error::other(err));
+        }
+        if let Err(err) = core.remove(&terminal.address)
+            && !crate::daemon::hc::gone(&err)
+        {
+            return Err(std::io::Error::other(err));
+        }
+
+        Ok(crate::daemon::collaboration::HcWorkerEndResult {
+            terminal: terminal.address,
+            name: terminal.name,
+            ended: true,
+            detached_pane,
+            affected_children: affected,
+        })
+    }
+
+    fn agent_send(
+        &self,
+        pane: u64,
+        request: String,
+        session: String,
+        text: String,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .collaboration_send(request, session, text)
+    }
+
+    fn agent_wait(
+        &self,
+        pane: u64,
+        request: &str,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .collaboration_wait(request, timeout_ms)
+    }
+
+    fn agent_screen_blocked(
+        &self,
+        pane: u64,
+        request: &str,
+        session: &str,
+    ) -> std::io::Result<crate::daemon::collaboration::RequestResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .collaboration_screen_blocked(request, session)
+    }
+
+    fn agent_prompt(
+        &self,
+        pane: u64,
+        text: String,
+        caller: String,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptSendResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .agent_prompt(text, caller)
+    }
+
+    fn agent_prompt_wait(
+        &self,
+        pane: u64,
+        caller: String,
+        timeout_ms: u64,
+    ) -> std::io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        self.get(pane)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "pane not found"))?
+            .agent_prompt_wait(caller, timeout_ms)
+    }
+
     fn pane_count(&self) -> u64 {
         self.panes.lock().unwrap().len() as u64
     }
@@ -219,6 +662,16 @@ fn restorable_pane_ids(registry: &Registry) -> std::collections::HashSet<u64> {
         // terminal.
         ids.extend(machine.panes.iter().map(|p| p.id));
     }
+    // A detached shell can still write its history while its transport and
+    // registry entry are unavailable. Keep it until owned close cleanup ends.
+    if let Ok(identities) = crate::daemon::hc_lifecycle::identities() {
+        ids.extend(
+            identities
+                .into_iter()
+                .filter(|identity| !identity.cleaned)
+                .map(|identity| identity.pane),
+        );
+    }
     ids
 }
 
@@ -246,6 +699,9 @@ fn spawn_snapshot_keeper(registry: Arc<Registry>) {
                 let panes = registry.all();
                 for pane in &panes {
                     pane.refresh_agent_session();
+                    if let Some(session) = pane.hc_session() {
+                        session.refresh_display();
+                    }
                 }
                 if std::time::Instant::now() < next_snapshot {
                     continue;
@@ -322,8 +778,18 @@ fn restored_screen(
 /// the user closed is not that; keeping its output on disk afterwards would
 /// only be a way for it to turn up in some later restore.
 fn kill_pane(registry: &Registry, pane_id: u64) {
+    let _lifecycle = registry.lifecycle.lock().unwrap();
+    if let Err(e) = super::spawn_reservations::close(pane_id) {
+        log::warn!("could not remember close of reserved pane {pane_id}: {e:#}");
+    }
     if let Some(pane) = registry.remove(pane_id) {
         pane.kill();
+    } else if crate::daemon::hc_lifecycle::identities()
+        .is_ok_and(|ids| ids.iter().any(|i| i.pane == pane_id))
+    {
+        if let Err(e) = crate::daemon::hc_lifecycle::close(pane_id) {
+            log::warn!("could not remember close of hc pane {pane_id}: {e:#}");
+        }
     }
     crate::daemon::scrollback::forget(pane_id);
 }
@@ -584,8 +1050,30 @@ fn report_conpty_host() {
     }
 }
 
+fn retains_identity(pane: u64) -> anyhow::Result<bool> {
+    Ok(super::spawn_reservations::retains(pane)?
+        || crate::daemon::hc_lifecycle::identities()?
+            .iter()
+            .any(|i| i.pane == pane && !i.closed))
+}
+
 fn recover_hc_panes(registry: &Arc<Registry>) {
-    if !crate::daemon::pane::herdr_selected() {
+    let _lifecycle = registry.lifecycle.lock().unwrap();
+    recover_hc_panes_locked(registry);
+}
+
+fn recover_hc_panes_locked(registry: &Arc<Registry>) {
+    let identities = match crate::daemon::hc_lifecycle::identities() {
+        Ok(identities) => identities,
+        Err(e) => {
+            log::warn!("hc recovery journal unavailable: {e:#}");
+            return;
+        }
+    };
+    for identity in &identities {
+        registry.claim_ids_past(identity.pane.saturating_add(1));
+    }
+    if identities.is_empty() && !crate::daemon::pane::herdr_selected() {
         return;
     }
     let core = match crate::daemon::hc::core() {
@@ -595,14 +1083,35 @@ fn recover_hc_panes(registry: &Arc<Registry>) {
             return;
         }
     };
+    for identity in identities
+        .iter()
+        .filter(|i| i.closed && (!i.cleaned || i.terminal.is_none()))
+    {
+        if let Err(e) = crate::daemon::hc_lifecycle::cleanup(&core, identity) {
+            log::debug!("hc close pending for pane {}: {e:#}", identity.pane);
+        }
+    }
     let machine = crate::core::machine::observed_store()
         .map(|s| s.machine())
         .unwrap_or_default();
-    for terminal in core
-        .owned_terminals()
-        .into_iter()
-        .filter(|t| t.state == "live")
+    let mut terminals = core.owned_terminals();
+    for identity in identities
+        .iter()
+        .filter(|i| !i.closed && registry.get(i.pane).is_none())
     {
+        let terminal = match &identity.terminal {
+            Some(address) => core.get(address).map(Some),
+            None => core.find_by_pane_labels(identity.pane, &identity.owner),
+        };
+        if let Ok(Some(terminal)) = terminal {
+            if crate::daemon::hc_lifecycle::owns(&terminal, identity.pane, &identity.owner)
+                && !terminals.iter().any(|t| t.address == terminal.address)
+            {
+                terminals.push(terminal);
+            }
+        }
+    }
+    for terminal in terminals.into_iter().filter(|t| t.state == "live") {
         let Some(id) = terminal
             .labels
             .get(crate::daemon::hc::LABEL_PANE)
@@ -616,6 +1125,16 @@ fn recover_hc_panes(registry: &Arc<Registry>) {
         if registry.get(id).is_some() {
             continue;
         }
+        if identities.iter().any(|i| {
+            i.pane == id
+                && (i.closed
+                    || i.owner != crate::daemon::hc::owner_key()
+                    || i.terminal
+                        .as_ref()
+                        .is_some_and(|address| address != &terminal.address))
+        }) {
+            continue;
+        }
         let record = machine.panes.iter().find(|p| p.id == id);
         let shell = record.and_then(|r| r.shell.clone()).or_else(|| {
             terminal
@@ -627,25 +1146,11 @@ fn recover_hc_panes(registry: &Arc<Registry>) {
                     args_are_hitty_defaults: false,
                 })
         });
-        let size = crate::daemon::protocol::WinSize {
-            cols: terminal.cols.unwrap_or(80),
-            rows: terminal.rows.unwrap_or(24),
-            cell_w: 0,
-            cell_h: 0,
-        };
-        match DaemonPane::spawn(
-            id,
-            Some(terminal.cwd.clone().into()),
-            size,
-            shell,
-            None,
-            terminal.labels.get("hitty.ws").cloned(),
-            None,
-            reaper(registry.clone(), id),
-        ) {
+        let address = terminal.address.clone();
+        match DaemonPane::recover_hc(id, terminal, shell, reaper(registry.clone(), id)) {
             Ok(pane) => {
                 registry.insert(pane);
-                log::info!("restored hc terminal {} as pane {id}", terminal.address);
+                log::info!("restored hc terminal {address} as pane {id}");
             }
             Err(e) => log::warn!("hc pane {id} could not reattach: {e:#}"),
         }
@@ -655,21 +1160,23 @@ fn recover_hc_panes(registry: &Arc<Registry>) {
 fn run_with(registry: Arc<Registry>) -> anyhow::Result<()> {
     crate::daemon::control::server_started();
 
-    // A stale daemon.port whose recorded daemon is gone cannot belong to a
-    // live server: skip the probe (which would pay the OS's refusal delay on
-    // the dead port) and let the bind below overwrite the file. A live
-    // recorded daemon still gets the connect — the singleton seat is held by
-    // this process, so it can only be a foreign server worth refusing.
-    if transport::endpoint_exists() && !crate::daemon::spawn::recorded_daemon_is_dead() {
-        match transport::connect() {
-            Ok(_) => {
-                anyhow::bail!(
-                    "daemon already running at {}",
-                    transport::endpoint_display()
-                );
-            }
-            Err(_) => {
-                transport::remove_stale_endpoint();
+    // A stale endpoint whose recorded daemon is gone cannot belong to a live
+    // server: skip the connect probe (which would pay the OS's refusal delay
+    // on a dead Windows port) and unlink the stale file so Unix bind succeeds.
+    if transport::endpoint_exists() {
+        if crate::daemon::spawn::recorded_daemon_is_dead() {
+            transport::remove_stale_endpoint();
+        } else {
+            match transport::connect() {
+                Ok(_) => {
+                    anyhow::bail!(
+                        "daemon already running at {}",
+                        transport::endpoint_display()
+                    );
+                }
+                Err(_) => {
+                    transport::remove_stale_endpoint();
+                }
             }
         }
     }
@@ -693,7 +1200,20 @@ fn run_with(registry: Arc<Registry>) -> anyhow::Result<()> {
         }));
     }
 
+    registry.claim_ids_past(super::spawn_reservations::next_id()?);
     recover_hc_panes(&registry);
+    {
+        let registry = registry.clone();
+        std::thread::Builder::new()
+            .name("hitty-hc-recovery".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    // A late core connection must recover panes and finish closes too.
+                    recover_hc_panes(&registry);
+                }
+            })?;
+    }
     spawn_orphan_sweep(registry.clone());
     // No sweeping here, deliberately — of either kind. Startup is the one
     // moment this process knows least: it owns no panes yet, and the windows
@@ -803,6 +1323,17 @@ fn exit_now() -> ! {
     std::process::exit(0)
 }
 
+fn spawn_failure(message: String, retained_pane: Option<u64>, recoverable: bool) -> DaemonMsg {
+    if recoverable {
+        DaemonMsg::SpawnFailed(crate::daemon::protocol::SpawnFailure {
+            retained_pane,
+            message,
+        })
+    } else {
+        DaemonMsg::Error(message)
+    }
+}
+
 fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
     let mut read_stream = stream;
 
@@ -821,7 +1352,65 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
     }
 
     let first = ClientMsg::from_frame(first_kind, first_payload)?;
+    let reservation_aware = matches!(first, ClientMsg::SpawnReserved { .. });
+    let (first, reserved) = match first {
+        ClientMsg::SpawnReserved { pane_id, request } => (
+            ClientMsg::Spawn {
+                cwd: request.cwd,
+                size: request.size,
+                shell: request.shell,
+                owner: request.owner,
+                workspace: request.workspace,
+                restore: request.restore,
+                recoverable_errors: true,
+            },
+            pane_id,
+        ),
+        other => (other, None),
+    };
     match first {
+        ClientMsg::ReserveSpawn { previous, shell } => {
+            let _lifecycle = registry.lifecycle.lock().unwrap();
+            let mut w = write_stream;
+            if let Some(previous) = previous {
+                if registry.get(previous).is_some() {
+                    DaemonMsg::SpawnReservation { pane_id: None }.encode(&mut w)?;
+                    return Ok(());
+                }
+                if super::spawn_reservations::unused(previous)? {
+                    DaemonMsg::SpawnReservation {
+                        pane_id: Some(previous),
+                    }
+                    .encode(&mut w)?;
+                    return Ok(());
+                }
+                if retains_identity(previous)? {
+                    recover_hc_panes_locked(&registry);
+                    if registry.get(previous).is_some() {
+                        DaemonMsg::SpawnReservation { pane_id: None }.encode(&mut w)?;
+                        return Ok(());
+                    }
+                    spawn_failure(
+                        format!("pane %{previous} retains its original identity; wait for recovery or close it explicitly; no replacement was created"),
+                        Some(previous),
+                        true,
+                    ).encode(&mut w)?;
+                    return Ok(());
+                }
+            }
+            let pane_id = if crate::daemon::pane::needs_spawn_reservation(
+                &crate::core::config::Config::load(),
+                shell,
+            ) {
+                let id = registry.alloc_id();
+                super::spawn_reservations::reserve(id)?;
+                Some(id)
+            } else {
+                None
+            };
+            DaemonMsg::SpawnReservation { pane_id }.encode(&mut w)?;
+            Ok(())
+        }
         ClientMsg::Spawn {
             cwd,
             size,
@@ -829,8 +1418,47 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             owner,
             workspace,
             restore,
+            recoverable_errors,
         } => {
-            let id = registry.alloc_id();
+            let lifecycle = registry.lifecycle.lock().unwrap();
+            if let Some(id) = reserved {
+                if registry.get(id).is_none() && !super::spawn_reservations::unused(id)? {
+                    recover_hc_panes_locked(&registry);
+                }
+                if let Some(pane) = registry.get(id) {
+                    drop(lifecycle);
+                    DaemonMsg::Spawned { pane_id: id }.encode(&mut &write_stream)?;
+                    return stream_pane(pane, id, read_stream, write_stream, registry);
+                }
+            }
+            if let Some(previous) = restore.as_ref().map(|r| r.pane_id) {
+                if retains_identity(previous)? {
+                    let mut w = write_stream;
+                    let message = format!(
+                        "hc pane %{previous} retains its original terminal; wait for recovery or close it explicitly before starting a new shell"
+                    );
+                    spawn_failure(message, Some(previous), recoverable_errors).encode(&mut w)?;
+                    return Ok(());
+                }
+            }
+            // Gate the actual creation against the same settings used to pick
+            // its backend. Selection may have changed since GUI preflight.
+            let config = crate::core::config::Config::load();
+            if reservation_aware
+                && reserved.is_none()
+                && crate::daemon::pane::needs_spawn_reservation(&config, shell.clone())
+            {
+                spawn_failure("reserve the hc pane before creating it; retry to use the new backend selection".into(), None, true)
+                    .encode(&mut &write_stream)?;
+                return Ok(());
+            }
+            if let Some(id) = reserved {
+                if let Err(error) = super::spawn_reservations::begin(id) {
+                    spawn_failure(error.to_string(), Some(id), true).encode(&mut &write_stream)?;
+                    return Ok(());
+                }
+            }
+            let id = reserved.unwrap_or_else(|| registry.alloc_id());
             if let Some(dead) = restore.as_ref().map(|r| r.pane_id) {
                 // Before the spawn, because the spawn is what hands the shell
                 // the name of its history file — and this is what puts the
@@ -849,19 +1477,42 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
                         .ok();
                 }
             };
-            let pane =
-                match DaemonPane::spawn(id, cwd, size, shell, owner, workspace, restore, on_dead) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        let mut w = write_stream;
-                        // The daemon's own error is already a sentence; a second
-                        // "spawn failed:" in front of it only pads the one the
-                        // window ends up showing.
-                        let _ = DaemonMsg::Error(format!("{e}")).encode(&mut w);
-                        return Err(e);
+            let pane = match DaemonPane::spawn_with_terminal(
+                id, cwd, size, shell, owner, workspace, restore, None, &config, on_dead,
+            ) {
+                Ok(p) => p,
+                Err(e) => {
+                    if reserved.is_some() {
+                        let hc_started = crate::daemon::hc_lifecycle::identities()
+                            .map(|identities| identities.iter().any(|i| i.pane == id))
+                            .unwrap_or(true);
+                        if !hc_started {
+                            let _ = super::spawn_reservations::revert_unused(id);
+                        }
                     }
-                };
+                    let mut w = write_stream;
+                    // The daemon's own error is already a sentence; a second
+                    // "spawn failed:" in front of it only pads the one the
+                    // window ends up showing.
+                    let retained = reserved.or_else(|| {
+                        crate::daemon::hc_lifecycle::identities()
+                            .map(|identities| identities.iter().any(|i| i.pane == id && !i.closed))
+                            // If the identity journal cannot be read, retaining
+                            // the allocated ID is safer than inviting a retry
+                            // that can start a second shell.
+                            .unwrap_or(true)
+                            .then_some(id)
+                    });
+                    let _ =
+                        spawn_failure(format!("{e}"), retained, recoverable_errors).encode(&mut w);
+                    return Err(e);
+                }
+            };
             registry.insert(pane.clone());
+            if reserved.is_some() && pane.info().runtime.engine == "native" {
+                super::spawn_reservations::mark_native(id)?;
+            }
+            drop(lifecycle);
 
             {
                 let mut w = &write_stream;
@@ -1152,10 +1803,10 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
         ClientMsg::SendInput { pane_id, bytes } => {
             let mut w = write_stream;
             match registry.get(pane_id) {
-                Some(pane) if pane.alive() => {
-                    pane.write_input(&bytes);
-                    DaemonMsg::InputAck { pane_id }.encode(&mut w)?;
-                }
+                Some(pane) if pane.alive() => match pane.try_write_input(&bytes) {
+                    Ok(()) => DaemonMsg::InputAck { pane_id }.encode(&mut w)?,
+                    Err(error) => DaemonMsg::Error(error.to_string()).encode(&mut w)?,
+                },
                 Some(_) => {
                     DaemonMsg::Error(format!("pane {pane_id} is not running")).encode(&mut w)?
                 }

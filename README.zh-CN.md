@@ -65,6 +65,14 @@ Agent 窗格在终端上方显示名称。在“设置 → 窗口与标签页”
 
 按自己的习惯设置 shell 程序、启动参数、字体、主题和快捷键。[Shell 集成](docs/reference/shell-integration.mdx) · [提示符编辑](docs/terminal/prompt.mdx)
 
+### 使用 herdr-core 运行本地终端
+
+在 **设置 → 终端 → 终端引擎** 中启用已安装的兼容 herdr-core；未安装时，可以一键安装并启用经过校验的官方版本。新建本地窗格使用所选引擎，继续使用原有 shell 和启动配置。已有窗格保留原引擎和运行中的任务，SSH 与 WSL 保持现有后端。
+
+Hitty 将 hc 窗格重连到原来的终端，并通过 `hitty pane ls --json` 显示实际引擎。它复用共享 core，只管理自己创建的终端。[终端引擎设置](docs/customization/settings.mdx#terminal-engine)介绍了安装、兼容性检查和降级规则。
+
+安装受支持的 Agent hooks 后，`hitty ask right "检查我的 diff"` 可以向右侧 Agent 发送任务，并取得与本次请求对应的完整回答。等待超时会返回请求 ID，使用 `hitty wait %PANE --request ID` 可以继续等待，不会重复发送任务。权限提示仍由用户处理。[Agent 协作](docs/cli/reference.mdx)
+
 ### 在终端旁阅读、编辑和审查
 
 用文档标签同时打开多个文件，各自保留编辑内容和预览模式。Markdown 预览支持 Mermaid 图表、缩放和平移、代码复制、front matter 与自定义阅读主题。本地 HTML 在 Windows 上使用 WebView2，在 macOS 上使用 WKWebView；Linux 使用源码视图。

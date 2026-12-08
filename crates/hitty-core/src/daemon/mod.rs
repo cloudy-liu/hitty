@@ -1,6 +1,7 @@
 mod agent_session;
 #[cfg(windows)]
 pub mod codex_launch;
+pub mod collaboration;
 pub mod control;
 pub mod duplex;
 /// Upgrading the daemon in place, keeping the ptys and the shells on them.
@@ -13,6 +14,8 @@ pub mod handoff;
 /// herdr-core (`hc`) client: hosts pane PTYs in a Herdr core when
 /// `pane_engine` selects it (spike, cloudy-liu/hitty#23).
 pub mod hc;
+pub(crate) mod hc_lifecycle;
+pub mod hc_runtime;
 pub mod history;
 pub mod install;
 pub mod pane;
@@ -26,6 +29,7 @@ pub mod scrollback;
 pub mod server;
 pub mod singleton;
 pub mod spawn;
+mod spawn_reservations;
 pub mod ssh;
 /// Answering the query a fresh ConPTY holds its shell back for.
 mod startup_query;

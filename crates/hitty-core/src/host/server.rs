@@ -38,6 +38,112 @@ pub trait PaneDirectory: Send + Sync {
         None
     }
     fn remember_screen_activity(&self, _pane: u64, _activity: machine::AgentActivity) {}
+    fn supports_collaboration(&self) -> bool {
+        false
+    }
+    fn supports_screen_block(&self) -> bool {
+        false
+    }
+    fn supports_prompt(&self) -> bool {
+        false
+    }
+    fn supports_hc_workers(&self) -> bool {
+        false
+    }
+    fn hc_workers(
+        &self,
+        _include_finished: bool,
+    ) -> io::Result<Vec<crate::daemon::collaboration::HcWorkerInfo>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "hc background worker control unavailable",
+        ))
+    }
+    fn attach_hc_worker(
+        &self,
+        _target: &str,
+    ) -> io::Result<(u64, crate::daemon::collaboration::HcWorkerInfo, bool)> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "hc background worker control unavailable",
+        ))
+    }
+    fn detach_hc_worker_pane(&self, _pane: u64) {}
+    fn park_hc_worker(
+        &self,
+        _target: &str,
+    ) -> io::Result<(u64, crate::daemon::collaboration::HcWorkerInfo)> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "hc background worker control unavailable",
+        ))
+    }
+    fn end_hc_worker(
+        &self,
+        _target: &str,
+        _force: bool,
+    ) -> io::Result<crate::daemon::collaboration::HcWorkerEndResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "hc background worker control unavailable",
+        ))
+    }
+    fn agent_screen_blocked(
+        &self,
+        _pane: u64,
+        _request: &str,
+        _session: &str,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "screen-block cancellation unavailable",
+        ))
+    }
+    fn agent_send(
+        &self,
+        _pane: u64,
+        _request: String,
+        _session: String,
+        _text: String,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent collaboration unavailable",
+        ))
+    }
+    fn agent_wait(
+        &self,
+        _pane: u64,
+        _request: &str,
+        _timeout_ms: u64,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent collaboration unavailable",
+        ))
+    }
+    fn agent_prompt(
+        &self,
+        _pane: u64,
+        _text: String,
+        _caller: String,
+    ) -> io::Result<crate::daemon::collaboration::PromptSendResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent prompt unavailable",
+        ))
+    }
+    fn agent_prompt_wait(
+        &self,
+        _pane: u64,
+        _caller: String,
+        _timeout_ms: u64,
+    ) -> io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent prompt unavailable",
+        ))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -383,6 +489,30 @@ fn handshake<R: Read>(
         features.push(feature::MACHINE_TREE.to_string());
         features.push(feature::PANE_ACTIVITY.to_string());
     }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_collaboration())
+    {
+        features.push(feature::AGENT_COLLABORATION.into());
+    }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_screen_block())
+    {
+        features.push(feature::AGENT_SCREEN_BLOCK.into());
+    }
+    if services.panes.as_ref().is_some_and(|p| p.supports_prompt()) {
+        features.push(feature::AGENT_PROMPT.into());
+    }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_hc_workers())
+    {
+        features.push(feature::HC_WORKERS.into());
+    }
     // The pane daemon's features ride along, same as `protocol_version` above:
     // a pane connection answers exactly one message, so a client that wanted
     // them from `ClientMsg::Version` would pay a whole routed connection — for
@@ -569,6 +699,7 @@ fn machine_with_live_panes(conn: &Conn) -> io::Result<machine::Machine> {
         record.cwd = info.cwd.map(|p| p.to_string_lossy().into_owned());
         record.title = info.title;
         record.osc_title = info.osc_title;
+        record.runtime = info.runtime;
         record.live = info.alive;
     }
     Ok(machine)
@@ -880,6 +1011,163 @@ fn run_request(
             (ReplyOk::Unit, Vec::new())
         }
 
+        ControlRequest::AgentSend {
+            pane,
+            request_id,
+            session_id,
+            text,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_send(pane, request_id, session_id, text)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentWait {
+            pane,
+            request_id,
+            timeout_ms,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_wait(pane, &request_id, timeout_ms)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentScreenBlocked {
+            pane,
+            request_id,
+            session_id,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_screen_blocked(pane, &request_id, &session_id)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentPrompt { pane, text, caller } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_prompt(pane, text, caller)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentPromptWait {
+            pane,
+            caller,
+            timeout_ms,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_prompt_wait(pane, caller, timeout_ms)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::HcWorkers { include_finished } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let workers = panes.hc_workers(include_finished)?;
+            (
+                ReplyOk::Output(json_output(&serde_json::json!({ "workers": workers }))?),
+                Vec::new(),
+            )
+        }
+        ControlRequest::HcWorkerShow {
+            target,
+            workspace,
+            split_pane,
+            axis,
+            ratio,
+            activate,
+        } => {
+            let result =
+                handle_hc_worker_show(conn, &target, workspace, split_pane, axis, ratio, activate)?;
+            (ReplyOk::Output(json_output(&result)?), Vec::new())
+        }
+        ControlRequest::HcWorkerPark { target } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let store = conn.machine()?;
+            let (pane, worker) = panes.park_hc_worker(&target)?;
+            close_pane_in_machine_store(&store, pane, conn.machine_origin)?;
+            let result = crate::daemon::collaboration::HcWorkerParkResult {
+                pane,
+                parked: true,
+                worker,
+            };
+            (ReplyOk::Output(json_output(&result)?), Vec::new())
+        }
+        ControlRequest::HcWorkerEnd { target, force } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let store = conn.machine()?;
+            let result = panes.end_hc_worker(&target, force)?;
+            if let Some(pane) = result.detached_pane {
+                close_pane_in_machine_store(&store, pane, conn.machine_origin)?;
+            }
+            let child_panes: Vec<u64> = store
+                .machine()
+                .panes
+                .iter()
+                .filter(|p| {
+                    p.runtime
+                        .terminal
+                        .as_deref()
+                        .is_some_and(|t| result.affected_children.iter().any(|c| c == t))
+                })
+                .map(|p| p.id)
+                .collect();
+            for child_pane in child_panes {
+                close_pane_in_machine_store(&store, child_pane, conn.machine_origin)?;
+            }
+            (ReplyOk::Output(json_output(&result)?), Vec::new())
+        }
         ControlRequest::AgentStates => (
             ReplyOk::AgentStates(
                 conn.panes
@@ -927,6 +1215,168 @@ fn control_endpoint_display() -> String {
     String::new()
 }
 
+fn json_output<T: serde::Serialize>(value: &T) -> io::Result<crate::host::Output> {
+    Ok(crate::host::Output {
+        status: Some(0),
+        stdout: serde_json::to_vec(value)?,
+        stderr: Vec::new(),
+    })
+}
+
+fn close_pane_in_machine_store(
+    store: &Arc<machine::MachineStore>,
+    pane: u64,
+    origin: Option<machine::SubscriberId>,
+) -> io::Result<()> {
+    let ws_id = store
+        .machine()
+        .workspaces
+        .iter()
+        .find(|ws| ws.tabs.iter().any(|t| t.root.contains(pane)))
+        .map(|ws| ws.id);
+    if let Some(ws_id) = ws_id {
+        match store.pane_close(ws_id, pane, origin) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
+fn handle_hc_worker_show(
+    conn: &Conn,
+    target: &str,
+    workspace: crate::core::session::WorkspaceId,
+    split_pane: Option<u64>,
+    axis: Option<machine::Axis>,
+    ratio: Option<f32>,
+    activate: bool,
+) -> io::Result<crate::daemon::collaboration::HcWorkerShowResult> {
+    let panes = conn
+        .panes
+        .as_ref()
+        .ok_or_else(|| io::Error::other("no pane service"))?;
+    let store = conn.machine()?;
+    {
+        let snapshot = store.machine();
+        let ws = snapshot
+            .workspaces
+            .iter()
+            .find(|w| w.id == workspace)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("workspace {workspace} not found"),
+                )
+            })?;
+        if let Some(split_target) = split_pane {
+            if axis.is_none() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "axis is required when split_pane is given",
+                ));
+            }
+            if !ws.tabs.iter().any(|t| t.root.contains(split_target)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("workspace {workspace} has no pane {split_target} to split"),
+                ));
+            }
+        }
+    }
+
+    let (pane, mut worker, already_visible) = panes.attach_hc_worker(target)?;
+    if already_visible {
+        let location = store.machine().workspaces.into_iter().find_map(|ws| {
+            ws.tabs
+                .into_iter()
+                .find(|t| t.root.contains(pane))
+                .map(|t| (ws.id, t.id))
+        });
+        if let Some((found_ws, found_tab)) = location {
+            if activate {
+                store.workspace_set_active_tab(found_ws, found_tab, conn.machine_origin)?;
+                store.tab_focus_pane(found_ws, found_tab, pane, conn.machine_origin)?;
+            }
+            return Ok(crate::daemon::collaboration::HcWorkerShowResult {
+                pane,
+                workspace: found_ws.to_string(),
+                tab: found_tab.to_string(),
+                already_visible: true,
+                worker,
+            });
+        }
+    }
+
+    let seed = machine::PaneSeed {
+        pane,
+        cwd: (!worker.cwd.is_empty()).then(|| worker.cwd.clone()),
+        ssh_spec: None,
+        agent: None,
+        shell: None,
+    };
+    let tab_id = if let Some(split_target) = split_pane {
+        let axis = axis.expect("validated above");
+        let ratio = ratio.unwrap_or(0.5);
+        if let Err(err) = store.pane_split(
+            workspace,
+            split_target,
+            axis,
+            ratio,
+            seed,
+            false,
+            conn.machine_origin,
+        ) {
+            panes.detach_hc_worker_pane(pane);
+            return Err(err);
+        }
+        let ws = match store.workspace(workspace) {
+            Ok(ws) => ws,
+            Err(err) => {
+                panes.detach_hc_worker_pane(pane);
+                return Err(err);
+            }
+        };
+        let Some(tab_id) = ws.tabs.iter().find(|t| t.root.contains(pane)).map(|t| t.id) else {
+            panes.detach_hc_worker_pane(pane);
+            return Err(io::Error::other("split pane missing from workspace"));
+        };
+        if activate {
+            store.workspace_set_active_tab(workspace, tab_id, conn.machine_origin)?;
+            store.tab_focus_pane(workspace, tab_id, pane, conn.machine_origin)?;
+        }
+        tab_id
+    } else {
+        let tab = match store.tab_create_with_focus(
+            workspace,
+            None,
+            seed,
+            None,
+            activate,
+            conn.machine_origin,
+        ) {
+            Ok(tab) => tab,
+            Err(err) => {
+                panes.detach_hc_worker_pane(pane);
+                return Err(err);
+            }
+        };
+        tab.id
+    };
+
+    conn.catch_up_pane_facts(pane)?;
+    worker.pane = Some(pane);
+    worker.visible = true;
+    Ok(crate::daemon::collaboration::HcWorkerShowResult {
+        pane,
+        workspace: workspace.to_string(),
+        tab: tab_id.to_string(),
+        already_visible: false,
+        worker,
+    })
+}
+
 fn paths(v: &[String]) -> Vec<PathBuf> {
     v.iter().map(PathBuf::from).collect()
 }
@@ -967,11 +1417,19 @@ impl Conn {
         };
         let (agent, terminal) = directory.recent_pane_activity(pane).unwrap_or_default();
         let managed = directory.managed_ssh(pane);
-        if agent.is_some() || terminal.is_some() || managed.is_some() {
+        let runtime = directory
+            .panes()
+            .into_iter()
+            .find(|p| p.pane_id == pane)
+            .map(|p| p.runtime);
+        if agent.is_some() || terminal.is_some() || managed.is_some() || runtime.is_some() {
             let machine = self.machine()?;
             let persist_backing = managed.is_some();
             machine.note_pane_facts(pane, |record| {
                 record.note_activity(agent, terminal);
+                if let Some(runtime) = runtime {
+                    record.runtime = runtime;
+                }
                 if let Some(backing) = managed
                     && let Some(spec) = record.ssh_spec.as_mut()
                 {
@@ -1738,6 +2196,8 @@ mod aggregate_tests {
                     session_id: Some("sess-7".into()),
                     ..Default::default()
                 },
+                reply: None,
+                turns: 0,
             }]
         }
     }
@@ -1870,6 +2330,7 @@ mod aggregate_tests {
                     osc_title: Some("nvim ~/repo/hitty".into()),
                     alive: true,
                     owner: None,
+                    runtime: Default::default(),
                 }],
             })),
         };

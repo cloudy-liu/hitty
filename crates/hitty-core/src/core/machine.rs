@@ -310,6 +310,8 @@ pub struct PaneRecord {
     pub shell: Option<ShellSpec>,
     #[serde(default)]
     pub live: bool,
+    #[serde(default)]
+    pub runtime: crate::daemon::protocol::PaneRuntime,
 }
 
 impl PaneRecord {
@@ -326,6 +328,7 @@ impl PaneRecord {
             foreground_app: None,
             shell: None,
             live: false,
+            runtime: Default::default(),
         }
     }
 
@@ -454,6 +457,7 @@ impl PaneSeed {
             foreground_app: None,
             shell: self.shell,
             live,
+            runtime: Default::default(),
         }
     }
 }
@@ -725,6 +729,18 @@ impl MachineStore {
         id: Option<TabId>,
         origin: Option<SubscriberId>,
     ) -> io::Result<Tab> {
+        self.tab_create_with_focus(workspace, at, pane, id, true, origin)
+    }
+
+    pub fn tab_create_with_focus(
+        &self,
+        workspace: WorkspaceId,
+        at: Option<usize>,
+        pane: PaneSeed,
+        id: Option<TabId>,
+        activate: bool,
+        origin: Option<SubscriberId>,
+    ) -> io::Result<Tab> {
         let live = self.seed_is_live(pane.pane);
         self.mutate(origin, |m| {
             if let Some(id) = id
@@ -743,15 +759,19 @@ impl MachineStore {
             let tab = tab;
             let at = at.unwrap_or(ws.tabs.len()).min(ws.tabs.len());
             ws.tabs.insert(at, tab.clone());
-            ws.active_tab = Some(tab.id);
-            let active = tab.id;
-            Ok((
-                tab.clone(),
-                vec![
-                    (workspace, LayoutDelta::TabCreated { at, tab }),
-                    (workspace, LayoutDelta::ActiveTabChanged { tab: active }),
-                ],
-            ))
+            let mut deltas = vec![(
+                workspace,
+                LayoutDelta::TabCreated {
+                    at,
+                    tab: tab.clone(),
+                },
+            )];
+            if activate || ws.active_tab.is_none() {
+                let active = tab.id;
+                ws.active_tab = Some(active);
+                deltas.push((workspace, LayoutDelta::ActiveTabChanged { tab: active }));
+            }
+            Ok((tab, deltas))
         })
     }
 
@@ -2390,5 +2410,21 @@ mod tests {
         assert_eq!(machine.workspaces[0].tabs[0].root.pane_ids(), vec![3]);
         assert_eq!(machine.workspaces[0].tabs[0].focused_pane, None);
         assert!(machine.panes.is_empty());
+    }
+
+    #[test]
+    fn tab_create_with_focus_false_preserves_existing_active_tab() {
+        let (store, _dir) = store();
+        let ws = store.workspace_create(None, None, None).unwrap();
+        let first = store
+            .tab_create(ws.id, None, PaneSeed::bare(1), None, None)
+            .unwrap();
+        let second = store
+            .tab_create_with_focus(ws.id, None, PaneSeed::bare(2), None, false, None)
+            .unwrap();
+        let saved = store.workspace(ws.id).unwrap();
+        assert_eq!(saved.tabs.len(), 2);
+        assert_eq!(saved.tabs[1].id, second.id);
+        assert_eq!(saved.active_tab, Some(first.id));
     }
 }

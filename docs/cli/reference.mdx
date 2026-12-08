@@ -10,6 +10,7 @@ Accepted anywhere on the line, before or after the subcommand.
 | Flag | Effect |
 |---|---|
 | `-m, --machine <MACHINE>` | Route to a linked machine over the local server's existing link. Matches the full link key (`me@devbox:22`) or the bare host (`devbox`). SSH links only; a down link, or a jump/proxy chain, is refused with a reason rather than dialled fresh. |
+| `--skill` | Print the skill bundled with this CLI version. Works without a server. |
 | `--json` | One JSON object on stdout instead of the human table. |
 | `-q, --quiet` | No output on success. Errors still go to stderr. |
 
@@ -20,6 +21,8 @@ Set inside every hitty pane, inherited by anything launched from one.
 | Variable | Meaning |
 |---|---|
 | `HITTY_PANE` | This pane's id, e.g. `71` or `%71` (both accepted). Default target of `split`, `send`, `capture`, `procs`, `wait`, `pane close`. |
+| `HITTY_CLI` | Absolute path to the CLI bundled with this pane's daemon, when present. Quote this path when invoking it, especially when several Hitty versions are installed. |
+| `HITTY_HC_CLI` | Core CLI selected for a newly created hc pane. Invoke it with the inherited core context; core supplies `HC_TERMINAL_ID`. Existing panes may lack this binding. |
 | `HITTY_WS` | This pane's workspace id. Default for `run --keep`, `tab new`, `tab ls`, `ws tree`. |
 | `HITTY_CONFIG_DIR` | The server's config dir — how the CLI finds the right server. You never pass a socket path. |
 
@@ -161,8 +164,95 @@ JSON: `{"procs":[{"pid","name","depth","foreground"}],"ports":[{"port","pid","na
 Every pane running a recognised coding agent. Table:
 `PANE AGENT STATUS MESSAGE`, status one of `idle` / `working` / `waiting` /
 `done`. JSON: `{"agents":[...]}`, plus a `"diagnostics"` array when an agent's
-status hook is missing or out of date — that is why an agent can be listed with
-a status that never moves.
+status hook is missing or out of date. For reported agents, the top-level
+`status` and human table reconcile hooks with the same screen reader as peers;
+`state.status` keeps the original hook report. `runtime` identifies the actual
+backend. These diagnostics do not imply complete-answer support.
+
+### `hitty peers`
+
+The panes around the calling pane, and every agent elsewhere on the machine.
+Table: `PANE WHERE AGENT STATUS TITLE`. WHERE is `left` / `right` / `up` /
+`down` for the pane a direction names, `this tab` for one further off in the
+same tab, and `@N` for an agent in another tab. STATUS is the one the window shows: the
+agent's hooks merged with a reading of its screen, so an agent with no hooks
+has one and a permission prompt reads `waiting`. `-` means neither says
+anything. Each agent pane costs one screen capture.
+JSON: `{"pane","runtime","peers":[{"pane","direction","same_tab","tab","agent","status","title","cwd","runtime"}]}`.
+The caller and each peer expose their actual `runtime`: `engine`, optional
+`terminal`, `owner`, `connection`, and `fallback_reason`. A native fallback
+keeps `engine: "native"`. `terminal` is an hc address, not a Hitty pane ID.
+Missing metadata from an older server does not establish a core backend.
+For same-core hc panes, use the bound `HITTY_HC_CLI` with the inherited core
+context for ordinary `send`, `wait` and `read`; read its `--skill` manual first.
+The user activates `/hitty` once; the skill resolves the target itself.
+
+### `hitty ask PANE MESSAGE [--no-wait] [--timeout SECS] [--interval MS]`
+
+This is the enhanced complete-answer adapter. Ordinary hc messaging uses
+core's send/wait/read contract without requiring Hitty conversation hooks.
+
+Hands `MESSAGE` to the agent already running in another pane, waits for the
+turn it starts, and prints the agent's answer. `PANE` is `%42`, a side of the
+calling pane (`left`, `right`, `up`, `down`), or an agent's name (`claude`,
+`codex`, …). A name means the nearest pane running that agent — same tab, then
+same workspace, then the machine — and is an error listing the candidates when
+two are equally near. Directions use the rule the window moves focus by.
+
+- Busy, blocked, unknown, or uncorrelated agent conversations are refused.
+  Hooks provide session identity; screen status adds permission safeguards.
+- The message carries a stable request ID and the asking pane. Herdr-core
+  panes use guarded `terminal.send` and retain hc's protection for human drafts.
+- Only complete text matched to the request, conversation and accepted turn
+  counts as an answer (`"reply_source": "agent"`). Missing, oversized, or
+  uncorrelated replies fail explicitly. A screen excerpt never counts as one.
+- `--timeout` defaults to 600 seconds. `--no-wait` returns a request record;
+  delivery can still be pending. Keep its `request_id` and `resume` command.
+- Session replacement or a permission prompt cancels a send still queued
+  behind a draft. `delivery: "cancelled"` requires the original send's confirmed
+  cancellation. Typing that already began may finish; an uncertain result
+  never triggers an automatic resend.
+
+| Exit | Meaning |
+|---|---|
+| `0` | answered (or request registered, with `--no-wait`) |
+| `3` | the agent stopped to ask its user something; nothing was answered for them |
+| `124` | request still pending at timeout; delivery may still be queued |
+| `1` | refused, unavailable reply, superseded conversation, or ended pane |
+
+JSON includes `pane`, `agent`, `request_id`, `session_id`, `terminal`, `status`,
+`delivery`, `prompt_accepted`, `turn_id`, `answered`, and `reply`.
+Only unfinished requests include `resume`; ended requests retain their reason.
+`delivery` is `pending`, `delivered`, `cancelled`, `rejected`, or `uncertain`.
+`reply_source` is `agent` only when answered; `timed_out: true` accompanies 124.
+The daemon retains at most 16 requests per pane until that daemon ends.
+
+The enhanced ask adapter supplies `if: "idle"` to core 0.1.21. This
+exact-status condition rejects a terminal reporting `done`, although core's
+ordinary send accepts it with its default blocked/draft guards. Codex 0.172.0 reports this state after an answer, so a second
+unattended ask is currently unsupported. Hitty refuses without typing and
+keeps the guard active. Returning the agent to its ordinary idle prompt is
+a manual step, not a completed collaboration workflow.
+
+Pasted prompts can also remain unsubmitted in Codex even when hc
+reports delivery. `delivery: "delivered"` alone does not prove acceptance;
+check `prompt_accepted` and continue waiting on the same request. Inspect
+the target before taking any further action; do not resend or append Enter
+automatically after a timeout.
+
+Continue the same request without sending it again:
+
+```bash
+hitty wait %42 --request REQUEST_ID --timeout 600 --json
+```
+
+This form returns the same request and exit-code contract as `ask`. It does not
+use `--until` or `--changed`. Unknown or expired IDs are errors; inspect the
+target before deciding whether a new task is needed.
+
+Core error and cleared status return `core_error` and `core_cleared` with exit
+`1`; they do not count as answers or human permission prompts. The request ID
+remains available to resume if a correlated complete answer arrives later.
 
 ### `hitty wait [%PANE] [--until STATE,…] [--changed] [--timeout SECS] [--interval MS]`
 
@@ -195,7 +285,9 @@ want directly after a `send`; a command quick enough to finish inside one
 The reply carries the agent's message and native session id. The JSON's `stale`
 flag says whether the answer might belong to the previous turn.
 
-JSON: `{"pane","status","matched","stale","activity","message","session_id"}`.
+JSON: `{"pane","status","matched","stale","activity","message","session_id","reply"}`.
+`reply` is the agent's final answer for the turn it last finished, when its
+hook reports one (Claude Code, Codex); `null` otherwise and while a turn runs.
 A timeout exits `124` with the same object plus `"timed_out": true` —
 `matched` is `false` there, and `stale` still says whether the pane moved
 while you watched.

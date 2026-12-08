@@ -6,10 +6,11 @@ you need; the table of contents mirrors the top-level grammar.
 - [Global flags](#global-flags)
 - [Environment](#environment)
 - [Exit codes](#exit-codes)
-- [Top-level verbs](#top-level-verbs)
+- [Top-level verbs](#top-level-verbs) — including `peers`, `prompt`, and `ask`
 - [`ws` — workspaces](#ws--workspaces)
 - [`tab` — tabs](#tab--tabs)
 - [`pane` — panes](#pane--panes)
+- [`worker` — owned background workers](#worker--owned-background-workers)
 - [`machine` — remotes](#machine--remotes)
 - [`server` — the daemon](#server--the-daemon)
 - [Not implemented yet](#not-implemented-yet)
@@ -33,6 +34,8 @@ Set inside every hitty pane, inherited by anything you launch from one.
 | `HITTY_PANE` | This pane's id, e.g. `71` or `%71` (both forms are accepted). The default target of `split`, `send`, `capture`, `procs`, `wait`, `pane close`. |
 | `HITTY_WS` | This pane's workspace id. The default for `run --keep`, `tab new`, `tab ls`, `ws tree`. |
 | `HITTY_CONFIG_DIR` | The server's config dir. How the CLI finds the right server's sockets — you never pass a socket path. |
+| `HITTY_CLI` | This pane daemon's bundled Hitty CLI. Quote its path. |
+| `HITTY_HC_CLI` | Core CLI bound to a newly created hc pane. Preserve inherited core context and use its `--skill` manual. |
 
 Outside a hitty shell the address-taking verbs fail with
 `not inside a hitty shell — pass an explicit %pane/@tab/workspace`.
@@ -188,6 +191,136 @@ status hooks are missing or outdated — the reason an agent can sit in one stat
 forever. Each diagnostic is
 `{"kind":"agent_status_hooks_unavailable","agent","hooks_state","action"}`.
 
+Reported agents keep their original `state.status`; top-level `status` and the
+human table use the same screen reconciliation as peers. `runtime` identifies
+the actual backend. Hook installation does not establish full-answer support.
+
+### `hitty peers`
+
+The panes around the calling pane, and every agent elsewhere on the machine.
+Table: `PANE WHERE AGENT STATUS TITLE`. WHERE is `left` / `right` / `up` /
+`down` for the pane a direction names, `this tab` for one further off in the
+same tab, and `@N` for an agent in another tab. STATUS is the one the window shows: the
+agent's hooks merged with a reading of its screen, so an agent with no hooks
+has one and a permission prompt reads `waiting`. `-` means neither says
+anything. Each agent pane costs one screen capture.
+JSON: `{"pane","runtime","peers":[{"pane","direction","same_tab","tab","agent","status","title","cwd","runtime"}]}`.
+The caller and each peer expose their actual `runtime`: `engine`, optional
+`terminal`, `owner`, `connection`, and `fallback_reason`. A native fallback
+keeps `engine: "native"`. `terminal` is an hc address, not a Hitty pane ID.
+Missing metadata from an older server does not establish a core backend.
+For same-core hc panes, ordinary neighbor prompts use `hitty prompt` and
+`hitty capture --plain`. Consult `HITTY_HC_CLI --skill` when using `hc`-specific
+background children (`hc run --bg`) or remote machine (`hc machine`) workflows.
+The user activates `/hitty` once; the skill resolves the target itself.
+
+### `hitty prompt PANE MESSAGE [--wait] [--timeout SECS]`
+
+Submits `MESSAGE` directly to the agent in another pane with no protocol wrapper
+(`<hc from=...>` or `[hitty ask ...]`) and is the default Pull-style delegation
+verb across `herdr-core` and native panes.
+
+- `PANE` is `%42`, a side of the calling pane (`left`, `right`, `up`, `down`),
+  or an agent's name (`claude`, `codex`, `qoder`, …). Self-targeting and
+  unrecognized plain shells are refused.
+- Refuses agents that are mid-turn (`working`) or waiting on their user
+  (`waiting` / `blocked`, exiting `3` without typing).
+- On `herdr-core` panes, calls `terminal.send` with `force: false`, no
+  `if: "idle"` restriction (so `done` agents continue naturally), and a
+  non-terminal `caller` so core preserves `draft_wait` and queue ordering without
+  injecting `<hc from=...>`.
+- Omit `--wait` for fire-and-forget instructions. Pass `--wait` (default
+  `--timeout 180` seconds) to wait for the started turn to settle, then read
+  output with `hitty capture PANE --plain`.
+- Acknowledged delivery (`sent: true`) does not prove that the agent started or
+  completed the task. `started: false` exits `1` even without `--wait`.
+- A successful hc wait requires a settled `idle`/`done` status. A cleared,
+  missing or unknown status is inconclusive: inspect the pane instead of
+  reporting completion. Waiting still does not extract an exact full answer.
+- When send could not observe startup, a later idle screen alone is insufficient.
+  Core must report a newer turn before it can count as completion; otherwise
+  `unobserved_start` exits `1` with `sent: true` and `settled: false`.
+
+| Exit | Meaning |
+|---|---|
+| `0` | prompted (without `--wait`), or started turn settled (`--wait`) |
+| `3` | target agent is waiting/blocked on its user; inspect the pane |
+| `124` | turn still running at `--timeout`; inspect with `hitty capture` — do not resend |
+| `1` | refused, `not_started`, error/exit, inconclusive status, or failed wait |
+
+JSON includes the target and available delivery/status fields. After a send is
+acknowledged, a failed wait retains `sent: true`, `started`, `terminal` and
+`settled: false`, with `reason: "wait_failed"` and the diagnostic in `message`.
+Timeout uses `reason: "timeout"`, `timed_out: true` and exit `124`. Inspect with
+`hitty capture PANE --plain`; neither outcome authorizes resending the task.
+
+### `hitty ask PANE MESSAGE [--no-wait] [--timeout SECS] [--interval MS]`
+
+This is the enhanced complete-answer adapter. Ordinary hc messaging uses
+core's send/wait/read contract without requiring Hitty conversation hooks.
+
+Hands `MESSAGE` to the agent already running in another pane, waits for the
+turn it starts, and prints the agent's answer. `PANE` is `%42`, a side of the
+calling pane (`left`, `right`, `up`, `down`), or an agent's name (`claude`,
+`codex`, …). A name means the nearest pane running that agent — same tab, then
+same workspace, then the machine — and is an error listing the candidates when
+two are equally near. Directions use the rule the window moves focus by.
+
+- Busy, blocked, unknown, or uncorrelated agent conversations are refused.
+  Hooks provide session identity; screen status adds permission safeguards.
+- The message carries a stable request ID and the asking pane. Herdr-core
+  panes use guarded `terminal.send` and retain hc's protection for human drafts.
+- Only complete text matched to the request, conversation and accepted turn
+  counts as an answer (`"reply_source": "agent"`). Missing, oversized, or
+  uncorrelated replies fail explicitly. A screen excerpt never counts as one.
+- `--timeout` defaults to 600 seconds. `--no-wait` returns a request record;
+  delivery can still be pending. Keep its `request_id` and `resume` command.
+- Session replacement or a permission prompt cancels a send still queued
+  behind a draft. `delivery: "cancelled"` requires the original send's confirmed
+  cancellation. Typing that already began may finish; an uncertain result
+  never triggers an automatic resend.
+
+| Exit | Meaning |
+|---|---|
+| `0` | answered (or request registered, with `--no-wait`) |
+| `3` | the agent stopped to ask its user something; nothing was answered for them |
+| `124` | request still pending at timeout; delivery may still be queued |
+| `1` | refused, unavailable reply, superseded conversation, or ended pane |
+
+JSON includes `pane`, `agent`, `request_id`, `session_id`, `terminal`, `status`,
+`delivery`, `prompt_accepted`, `turn_id`, `answered`, and `reply`.
+Only unfinished requests include `resume`; ended requests retain their reason.
+`delivery` is `pending`, `delivered`, `cancelled`, `rejected`, or `uncertain`.
+`reply_source` is `agent` only when answered; `timed_out: true` accompanies 124.
+The daemon retains at most 16 requests per pane until that daemon ends.
+
+The enhanced ask adapter supplies `if: "idle"` to core 0.1.21. This
+exact-status condition rejects a terminal reporting `done`, although core's
+ordinary send accepts it with its default blocked/draft guards. Codex 0.172.0 reports this state after an answer, so a second
+unattended ask is currently unsupported. Hitty refuses without typing and
+keeps the guard active. Returning the agent to its ordinary idle prompt is
+a manual step, not a completed collaboration workflow.
+
+Pasted prompts can also remain unsubmitted in Codex even when hc
+reports delivery. `delivery: "delivered"` alone does not prove acceptance;
+check `prompt_accepted` and continue waiting on the same request. Inspect
+the target before taking any further action; do not resend or append Enter
+automatically after a timeout.
+
+Continue the same request without sending it again:
+
+```bash
+hitty wait %42 --request REQUEST_ID --timeout 600 --json
+```
+
+This form returns the same request and exit-code contract as `ask`. It does not
+use `--until` or `--changed`. Unknown or expired IDs are errors; inspect the
+target before deciding whether a new task is needed.
+
+Core error and cleared status return `core_error` and `core_cleared` with exit
+`1`; they do not count as answers or human permission prompts. The request ID
+remains available to resume if a correlated complete answer arrives later.
+
 ### `hitty wait [%PANE] [--until STATE,…] [--changed] [--timeout SECS] [--interval MS]`
 Blocks until the pane reaches one of the named states. The orchestration
 primitive: `hitty wait %3 && hitty capture %3 --plain`.
@@ -206,7 +339,9 @@ primitive: `hitty wait %3 && hitty capture %3 --plain`.
 | `free` | The foreground command has exited; the pane is back to its bare shell |
 | `exit` | The pane is gone. Ends every wait whether asked for or not |
 
-JSON: `{"pane","status","matched","stale","activity","message","session_id"}`.
+JSON: `{"pane","status","matched","stale","activity","message","session_id","reply"}`.
+`reply` is the agent's final answer for the turn it last finished, when its
+hook reports one (Claude Code, Codex); `null` otherwise and while a turn runs.
 `stale: true` means the pane was already in that state when the wait began, so
 the answer may belong to a previous turn — which is what `--changed` refuses.
 
@@ -341,6 +476,28 @@ Point the user at it; don't run it on your own initiative.
 `title` is the pane's current title — usually the running command, so it reads
 `claude`, `nvim`, `cargo` — which makes `pane ls --all --json` a quick way to
 find "the pane running X" without capturing anything.
+
+## `worker` — owned background workers
+
+Discover and control background `herdr-core` workers whose `parent` chain
+traces back to a primary `hc` pane owned by this Hitty profile. Primary Hitty
+panes and foreign `hc` terminals are excluded and refused. Passive discovery
+never starts a dormant `hc` daemon.
+
+| Command | Effect | JSON |
+|---|---|---|
+| `worker ls [--all]` | list owned background workers (live only by default; `--all` includes finished) | `{"workers":[{"terminal","name","parent","parent_pane","pane","visible","state","status","app","cwd","pid","argv","template","die_with_parent","turn","live_dependent_children"}]}` |
+| `worker show WORKER [--ws WORKSPACE] [--split %PANE (--h\|--v) [--ratio R]] [--activate]` | attach an owned live worker into a new tab or split without changing active tab/focus unless `--activate` is passed; idempotent when already shown | `{"pane","workspace","tab","already_visible","worker":{...}}` |
+| `worker park [WORKER\|%PANE]` | close the worker's view pane while keeping the background `hc` terminal live with its PID intact (defaults to `$HITTY_PANE`) | `{"pane","parked":true,"worker":{...}}` |
+| `worker end WORKER\|%PANE [--force]` | kill and remove an owned background worker and detach any visible view panes; refuses when live dependent children (`die_with_parent`) exist unless `--force` is passed | `{"terminal","name","ended":true,"detached_pane","affected_children":[...]}` |
+
+- **Park vs. end:** `worker park` detaches Hitty's temporary display view
+  without sending `terminal.kill` or `terminal.rm`; re-running `worker show`
+  reattaches to the same running `hc` terminal and PID. `worker end` stops the
+  underlying worker itself.
+- **Split targeting:** `--split %PANE` requires exactly one of `--h` or `--v`
+  (with optional `--ratio`, default `0.5`) and infers the target workspace from
+  `%PANE` (rejecting a mismatched `--ws`).
 
 ## `machine` — remotes
 

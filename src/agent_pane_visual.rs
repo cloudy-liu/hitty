@@ -63,6 +63,8 @@ struct Options {
     #[serde(default)]
     settings_section: Option<String>,
     #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
     agent_launch_commands: std::collections::BTreeMap<String, String>,
 }
 
@@ -142,7 +144,9 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
         .run(move |cx| {
             gpui_component::init(cx);
             crate::register_bundled_fonts(cx);
-            let mut config = Config::default();
+            let mut config = if options.settings_section.as_deref() == Some("terminal") {
+                Config::load()
+            } else { Config::default() };
             let sidebar_activity = options.layout == "sidebar-activity";
             let pinned_empty = options.layout == "pinned-empty";
             let pinned_grouped = options.layout == "pinned-grouped";
@@ -155,6 +159,10 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             config.theme_preset = if options.dark { "dark" } else { "light" }.into();
             config.install_cli_on_path = false;
             config.cursor_blink = false;
+            if let Some(language) = &options.language {
+                config.gui_language = language.clone();
+            }
+            crate::ui::i18n::set_locale(&config.gui_language);
             config.sidebar_width =
                 options
                     .sidebar_width
@@ -428,6 +436,7 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                         if options.settings {
                             let section = match options.settings_section.as_deref() {
                                 Some("agents") => crate::ui::settings::SettingsSection::Agents,
+                                Some("terminal") => crate::ui::settings::SettingsSection::Terminal,
                                 _ => crate::ui::settings::SettingsSection::WindowTabs,
                             };
                             app.open_settings_section(section, window, cx);

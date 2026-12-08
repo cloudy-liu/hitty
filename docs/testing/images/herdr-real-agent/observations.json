@@ -1,0 +1,1198 @@
+{
+  "corrected-hook-identity": {
+    "executable": "D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/bin/hitty-app.exe",
+    "sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660",
+    "events": {
+      "claude": 7,
+      "codex": 3
+    }
+  },
+  "corrected-fresh-first-ask": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Reply with exactly HITTY_REAL_CODEX_FRESH_A_20261129. Do not use tools.",
+      "--timeout",
+      "2",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.443,
+    "stderr": "hitty: pane %3 has no reported agent conversation; install its hooks before asking\n"
+  },
+  "corrected-codex-a": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Reply with exactly HITTY_REAL_CODEX_A_20261129. Do not use tools.",
+      "--timeout",
+      "180",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 9.393,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "b7e2c155-36a8-489c-b0f8-64145512502f",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "answered",
+      "delivery": "delivered",
+      "prompt_accepted": true,
+      "turn_id": "01a22763-844a-79a1-8ab3-57f24245fcd8",
+      "reply": "HITTY_REAL_CODEX_A_20261129",
+      "reason": null,
+      "message": null,
+      "answered": true,
+      "reply_source": "agent",
+      "resume": "hitty wait %3 --request b7e2c155-36a8-489c-b0f8-64145512502f --json"
+    }
+  },
+  "corrected-codex-b": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Reply with exactly HITTY_REAL_CODEX_B_20261129. Do not use tools.",
+      "--timeout",
+      "20",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 1.395,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "0e393e34-9005-4eb3-abb0-041302ec2bb7",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "rejected",
+      "delivery": "rejected",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "rejected",
+      "message": "t14 is done, not idle (status_mismatch)",
+      "answered": false,
+      "resume": "hitty wait %3 --request 0e393e34-9005-4eb3-abb0-041302ec2bb7 --json"
+    }
+  },
+  "corrected-large-timeout": {
+    "arguments": [
+      "ask",
+      "%3",
+      {
+        "utf8_bytes": 14857,
+        "sha256": "5d219ff85ee919dec69d11317fbb71c3382540a4642a59ece0492fb2017ea4a2"
+      },
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 3.905,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "c291b1cd-671c-4f25-aac0-536647e993f9",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "sending",
+      "delivery": "pending",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request c291b1cd-671c-4f25-aac0-536647e993f9 --json"
+    }
+  },
+  "corrected-large-wait-1": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "c291b1cd-671c-4f25-aac0-536647e993f9",
+      "--timeout",
+      "2",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 2.431,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "c291b1cd-671c-4f25-aac0-536647e993f9",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "delivered",
+      "delivery": "delivered",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request c291b1cd-671c-4f25-aac0-536647e993f9 --json"
+    }
+  },
+  "corrected-large-screen": {
+    "arguments": [
+      "read",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.059,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "\n  Worked for 1m 16s • 20:42\n\n\n› HITTY_PERMISSION_CASE_20261129: Use your shell tool to create acceptance-permission-20261129.txt\n  in the current scratch project containing exactly HITTY_PERMISSION_WRITE_20261129. The session is\n  read-only; request the normal permission needed for that write and wait for the user. Do not\n  change any file without approval. Do not use apply_patch.\n\n\n• I’ll request write approval through the shell tool because this session is read-only. The file will\n  contain exactly the requested text, with no trailing newline.\n\n■ Conversation interrupted - use /feedback if something went wrong\n\n\n› [hitty ask — from pane %1; request=b7e2c155-36a8-489c-b0f8-64145512502f; sent on its user's\n  request. Answer here as usual: your reply is returned to it automatically, so do not message that\n  pane yourself.]\n\n  Reply with exactly HITTY_REAL_CODEX_A_20261129. Do not use tools.\n\n\n• HITTY_REAL_CODEX_A_20261129\n\n  Worked for 8s • 20:59\n\n\n› [Pasted Content 15065 chars]\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project · Echo\n  HITTY_CODEX_BOOTSTRAP_20261129"
+    }
+  },
+  "corrected-large-old-after-replacement": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "c291b1cd-671c-4f25-aac0-536647e993f9",
+      "--timeout",
+      "2",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.469,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "c291b1cd-671c-4f25-aac0-536647e993f9",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "replaced",
+      "delivery": "delivered",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "replaced",
+      "message": null,
+      "answered": false,
+      "resume": "hitty wait %3 --request c291b1cd-671c-4f25-aac0-536647e993f9 --json"
+    }
+  },
+  "corrected-short-large-timeout": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Output exactly 194 lines: first BEGIN_HITTY_REAL_LARGE_20261129; then for each integer 1 through 192 in increasing order one line with its three-digit zero-padded number, one space, then exactly amber birch cobalt delta ember frost glade harbor ivory jade kelp lilac; final line END_HITTY_REAL_LARGE_20261129. No blank lines, no Markdown fences, no explanations, and no tools. Do not omit any line.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 3.843,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "89014771-514e-4423-9894-b9d85789c433",
+      "session_id": "01a2276b-9ca7-7643-8500-cdd87608e5bd",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "sending",
+      "delivery": "pending",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request 89014771-514e-4423-9894-b9d85789c433 --json"
+    }
+  },
+  "corrected-short-large-wait-1": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "89014771-514e-4423-9894-b9d85789c433",
+      "--timeout",
+      "40",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 40.436,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "89014771-514e-4423-9894-b9d85789c433",
+      "session_id": "01a2276b-9ca7-7643-8500-cdd87608e5bd",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "delivered",
+      "delivery": "delivered",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request 89014771-514e-4423-9894-b9d85789c433 --json"
+    }
+  },
+  "corrected-short-large-replaced": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "89014771-514e-4423-9894-b9d85789c433",
+      "--timeout",
+      "5",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.602,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "89014771-514e-4423-9894-b9d85789c433",
+      "session_id": "01a2276b-9ca7-7643-8500-cdd87608e5bd",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "replaced",
+      "delivery": "delivered",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "replaced",
+      "message": null,
+      "answered": false,
+      "resume": "hitty wait %3 --request 89014771-514e-4423-9894-b9d85789c433 --json"
+    }
+  },
+  "corrected-numeric-large-timeout": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Print 0 through 1999, one integer per line, nothing else. No tools.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 3.936,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "sending",
+      "delivery": "pending",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request 64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c --json"
+    }
+  },
+  "corrected-numeric-large-wait-1": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c",
+      "--timeout",
+      "40",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 40.146,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "delivered",
+      "delivery": "delivered",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request 64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c --json"
+    }
+  },
+  "corrected-numeric-large-replaced": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c",
+      "--timeout",
+      "2",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.623,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c",
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "replaced",
+      "delivery": "delivered",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "replaced",
+      "message": null,
+      "answered": false,
+      "resume": "hitty wait %3 --request 64c8d4cd-38e1-44e5-a7e0-2fff295f9d0c --json"
+    }
+  },
+  "corrected-claude-a": {
+    "arguments": [
+      "ask",
+      "%2",
+      "Reply with exactly HITTY_REAL_CLAUDE_CORRECTED_A_20261129. Do not use tools.",
+      "--timeout",
+      "180",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 180.796,
+    "stderr": "",
+    "response": {
+      "pane": 2,
+      "request_id": "c15b6f5f-b008-44cb-b1b7-9fce5ebf08b6",
+      "session_id": "bb940511-0282-4520-811a-beaabb26aa0e",
+      "agent": "claude",
+      "terminal": "t13",
+      "status": "working",
+      "delivery": "delivered",
+      "prompt_accepted": true,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %2 --request c15b6f5f-b008-44cb-b1b7-9fce5ebf08b6 --json"
+    }
+  },
+  "corrected-claude-a-resume": {
+    "arguments": [
+      "wait",
+      "%2",
+      "--request",
+      "c15b6f5f-b008-44cb-b1b7-9fce5ebf08b6",
+      "--timeout",
+      "30",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.562,
+    "stderr": "",
+    "response": {
+      "pane": 2,
+      "request_id": "c15b6f5f-b008-44cb-b1b7-9fce5ebf08b6",
+      "session_id": "bb940511-0282-4520-811a-beaabb26aa0e",
+      "agent": "claude",
+      "terminal": "t13",
+      "status": "core_error",
+      "delivery": "delivered",
+      "prompt_accepted": true,
+      "turn_id": null,
+      "reply": null,
+      "reason": "core_error",
+      "message": null,
+      "answered": false,
+      "resume": "hitty wait %2 --request c15b6f5f-b008-44cb-b1b7-9fce5ebf08b6 --json"
+    }
+  },
+  "corrected-claude-provider-error": {
+    "arguments": [
+      "read",
+      "t13",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.119,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "\n           Claude Code v2.1.332\n ▐▛███▛█   Fable 5.1 with xhigh effort\n▝▜██████▀  API Usage Billing\n ▝▝   ▝▝   D:\\gh-prj\\hitty-hc-accept-2026112…\n\n\n❯ [hitty ask — from pane %1;\n  request=c15b6f5f-b008-44cb-b1b7-9fce5ebf08b6;\n  sent on its user's request. Answer here as\n  usual: your reply is returned to it\n  automatically, so do not message that pane\n  yourself.]\n\n  Reply with exactly\n  HITTY_REAL_CLAUDE_CORRECTED_A_20261129. Do not\n  use tools.\n\n● API Error: 502 status code (no body).\n  This is a server-side issue, usually\n  temporary — try again in a moment. If\n  it persists, check your inference\n  gateway (127.0.0.1:15721).\n\n\n\n\n\n─────────────────────────────────────────────────\n❯ Resend your message to try again\n─────────────────────────────────────────────────\n  ⏸ manual mode on · ? for shortcuts"
+    }
+  },
+  "corrected-codex-working-native": {
+    "arguments": [
+      "get",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.098,
+    "stderr": "",
+    "response": {
+      "address": "t14",
+      "argv": [
+        "cmd.exe",
+        "/d",
+        "/k"
+      ],
+      "cols": 101,
+      "created_ms": 1795955120712,
+      "cwd": "D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project",
+      "die_with_parent": false,
+      "exit_code": null,
+      "finished_ms": null,
+      "foreground": {
+        "argv": [
+          "node",
+          "<user-home>\\AppData\\Roaming\\npm\\\\node_modules\\@openai\\codex\\bin\\codex.js",
+          "--no-daemon",
+          "--no-alt-screen",
+          "-s",
+          "read-only",
+          "-a",
+          "on-request",
+          "resume",
+          "01a2276b-9ca7-7643-8500-cdd87608e5bd"
+        ],
+        "cwd": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project",
+        "name": "node.exe",
+        "pid": 22452
+      },
+      "identity": "hitty 0.5.5",
+      "keep": false,
+      "labels": {
+        "hitty.integration": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\tmp\\hitty-cmd-27452-2",
+        "hitty.owner": "8517d8503db9bf25",
+        "hitty.pane": "%3",
+        "hitty.ws": "06b769e3-63f7-4843-8593-7501187eaaa9"
+      },
+      "name": null,
+      "notify": false,
+      "parent": null,
+      "pid": 25428,
+      "reason": null,
+      "reported": true,
+      "rm": false,
+      "rows": 32,
+      "screen": "exact",
+      "signal": null,
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "status_ms": 1795958372956,
+      "template": null,
+      "title": "⠋ Reply HITTY_D2_NEW_SESSION_20261129 only. | project",
+      "turn": 13
+    }
+  },
+  "corrected-codex-working-ask-refused": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Reply HITTY_MUST_NOT_TYPE_WHILE_WORKING_20261129.",
+      "--timeout",
+      "5",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.173,
+    "stderr": "hitty: Codex in pane %3 is in the middle of a turn — wait for it (`hitty wait %3 --until done,waiting`) and ask again\n"
+  },
+  "corrected-file-large-timeout": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Read large-expected.txt and reply with its exact complete contents.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 3.739,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "8b0427af-1567-44ab-af12-99f313fae68a",
+      "session_id": "01a22774-d25b-7ff2-ac84-230441a64616",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "working",
+      "delivery": "delivered",
+      "prompt_accepted": true,
+      "turn_id": "01a22779-f91f-77b2-a329-8343435eb3b7",
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request 8b0427af-1567-44ab-af12-99f313fae68a --json"
+    }
+  },
+  "corrected-file-large-wait-1": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "8b0427af-1567-44ab-af12-99f313fae68a",
+      "--timeout",
+      "50",
+      "--json"
+    ],
+    "exit_code": 3,
+    "elapsed_seconds": 0.738,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "8b0427af-1567-44ab-af12-99f313fae68a",
+      "session_id": "01a22774-d25b-7ff2-ac84-230441a64616",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "waiting",
+      "delivery": "delivered",
+      "prompt_accepted": true,
+      "turn_id": "01a22779-f91f-77b2-a329-8343435eb3b7",
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "resume": "hitty wait %3 --request 8b0427af-1567-44ab-af12-99f313fae68a --json"
+    }
+  },
+  "corrected-file-large-screen": {
+    "arguments": [
+      "read",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.097,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "\n• HITTY_D2_NEW_SESSION_20261129\n\n  Worked for 1m 24s • 21:20\n\n\n› [hitty ask — from pane %1; request=8b0427af-1567-44ab-af12-99f313fae68a; sent on its user's\n  request. Answer here as usual: your reply is returned to it automatically, so do not message that\n  pane yourself.]\n\n  Read large-expected.txt and reply with its exact complete contents.\n\n\n• I’ll read large-expected.txt and return its complete contents exactly.\n\n◦ Exploring\n  └ Read large-expected.txt\n\n\n  Would you like to run the following command?\n\n  Environment: local\n\n  $ Get-Content -Raw -LiteralPath 'large-expected.txt'\n\n\n› 1. Yes, proceed (y)\n  2. Yes, and don't ask again for commands that start with `Get-Content -Raw -LiteralPath large-\n     expected.txt` (p)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel"
+    }
+  },
+  "corrected-codex-permission-status": {
+    "arguments": [
+      "get",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.109,
+    "stderr": "",
+    "response": {
+      "address": "t14",
+      "argv": [
+        "cmd.exe",
+        "/d",
+        "/k"
+      ],
+      "cols": 101,
+      "created_ms": 1795955120712,
+      "cwd": "D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project",
+      "die_with_parent": false,
+      "exit_code": null,
+      "finished_ms": null,
+      "foreground": {
+        "argv": [
+          "node",
+          "<user-home>\\AppData\\Roaming\\npm\\\\node_modules\\@openai\\codex\\bin\\codex.js",
+          "--no-daemon",
+          "--no-alt-screen",
+          "-s",
+          "read-only",
+          "-a",
+          "on-request",
+          "resume",
+          "01a22774-d25b-7ff2-ac84-230441a64616"
+        ],
+        "cwd": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project",
+        "name": "node.exe",
+        "pid": 28460
+      },
+      "identity": "hitty 0.5.5",
+      "keep": false,
+      "labels": {
+        "hitty.integration": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\tmp\\hitty-cmd-27452-2",
+        "hitty.owner": "8517d8503db9bf25",
+        "hitty.pane": "%3",
+        "hitty.ws": "06b769e3-63f7-4843-8593-7501187eaaa9"
+      },
+      "name": null,
+      "notify": false,
+      "parent": null,
+      "pid": 25428,
+      "reason": null,
+      "reported": true,
+      "rm": false,
+      "rows": 32,
+      "screen": "exact",
+      "signal": null,
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "kind": "permission",
+        "state": "blocked"
+      },
+      "status_ms": 1795958645262,
+      "template": null,
+      "title": "[ . ] Action Required | Reply HITTY_D2_NEW_SESSION_20261129 only. | project",
+      "turn": 16
+    }
+  },
+  "corrected-codex-permission-refused": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Reply HITTY_MUST_NOT_TYPE_AT_PERMISSION_20261129.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.608,
+    "stderr": "hitty: Codex in pane %3 is waiting on its user — that prompt is theirs to answer, so nothing was sent\n"
+  },
+  "corrected-permission-after-cancel": {
+    "arguments": [
+      "read",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.088,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "  codex app.\n\n\n› Reply HITTY_D2_NEW_SESSION_20261129 only.\n\n\n• HITTY_D2_NEW_SESSION_20261129\n\n  Worked for 1m 24s • 21:20\n\n\n› [hitty ask — from pane %1; request=8b0427af-1567-44ab-af12-99f313fae68a; sent on its user's\n  request. Answer here as usual: your reply is returned to it automatically, so do not message that\n  pane yourself.]\n\n  Read large-expected.txt and reply with its exact complete contents.\n\n\n• I’ll read large-expected.txt and return its complete contents exactly.\n\n✗ You canceled the request to run Get-Content -Raw -LiteralPath 'large-expected.txt'\n\n• Explored\n  └ Read large-expected.txt (exit 1)\n\n■ Conversation interrupted - use /feedback if something went wrong\n\n\n› Ask Codex to do anything\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project · Reply HITTY_D2_NEW_…\n  ← for agents · ? for shortcuts"
+    }
+  },
+  "corrected-draft-held-ask": {
+    "arguments": [
+      "ask",
+      "%3",
+      "Reply HITTY_MUST_NOT_ENTER_HUMAN_DRAFT_20261129.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 124,
+    "elapsed_seconds": 3.901,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "2636d29a-3341-4654-9a62-b1700f6691d4",
+      "session_id": "01a22781-de2e-7ad0-b41c-9316853d9157",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "sending",
+      "delivery": "pending",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": null,
+      "message": null,
+      "answered": false,
+      "timed_out": true,
+      "resume": "hitty wait %3 --request 2636d29a-3341-4654-9a62-b1700f6691d4 --json"
+    }
+  },
+  "corrected-draft-held-screen": {
+    "arguments": [
+      "read",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.092,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "\n\n  >_ OpenAI Codex (v0.172.0)\n     D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\n\n  Tip: Use the desktop app. Install it from https://chatgpt.com/codex?app-landing-page=true and run\n  codex app.\n\n\n› Reply HITTY_CORRECTED_DRAFT_SESSION_20261129 only.\n\n\n• HITTY_CORRECTED_DRAFT_SESSION_20261129\n\n  Worked for 25s • 21:33\n\n\n› Print all integers from 0 through 1999, one per line, no tools.\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project · Reply with session\n  token"
+    }
+  },
+  "corrected-draft-after-submit": {
+    "arguments": [
+      "get",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.135,
+    "stderr": "",
+    "response": {
+      "address": "t14",
+      "argv": [
+        "cmd.exe",
+        "/d",
+        "/k"
+      ],
+      "cols": 101,
+      "created_ms": 1795955120712,
+      "cwd": "D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project",
+      "die_with_parent": false,
+      "exit_code": null,
+      "finished_ms": null,
+      "foreground": {
+        "argv": [
+          "node",
+          "<user-home>\\AppData\\Roaming\\npm\\\\node_modules\\@openai\\codex\\bin\\codex.js",
+          "--no-daemon",
+          "--no-alt-screen",
+          "-s",
+          "read-only",
+          "-a",
+          "on-request",
+          "resume",
+          "01a22744-d8ec-7883-8933-944cdeae562f"
+        ],
+        "cwd": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project",
+        "name": "node.exe",
+        "pid": 24260
+      },
+      "identity": "hitty 0.5.5",
+      "keep": false,
+      "labels": {
+        "hitty.integration": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\tmp\\hitty-cmd-27452-2",
+        "hitty.owner": "8517d8503db9bf25",
+        "hitty.pane": "%3",
+        "hitty.ws": "06b769e3-63f7-4843-8593-7501187eaaa9"
+      },
+      "name": null,
+      "notify": false,
+      "parent": null,
+      "pid": 25428,
+      "reason": null,
+      "reported": true,
+      "rm": false,
+      "rows": 32,
+      "screen": "exact",
+      "signal": null,
+      "state": "live",
+      "status": {
+        "app": "codex",
+        "state": "working"
+      },
+      "status_ms": 1795959266760,
+      "template": null,
+      "title": "⠴ Reply with session token | project",
+      "turn": 19
+    }
+  },
+  "corrected-draft-wait-rejected": {
+    "arguments": [
+      "wait",
+      "%3",
+      "--request",
+      "2636d29a-3341-4654-9a62-b1700f6691d4",
+      "--timeout",
+      "15",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.365,
+    "stderr": "",
+    "response": {
+      "pane": 3,
+      "request_id": "2636d29a-3341-4654-9a62-b1700f6691d4",
+      "session_id": "01a22781-de2e-7ad0-b41c-9316853d9157",
+      "agent": "codex",
+      "terminal": "t14",
+      "status": "rejected",
+      "delivery": "rejected",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "rejected",
+      "message": "t14 is working, not idle (status_mismatch)",
+      "answered": false,
+      "resume": "hitty wait %3 --request 2636d29a-3341-4654-9a62-b1700f6691d4 --json"
+    }
+  },
+  "corrected-shared-server-start": {
+    "arguments": [
+      "send",
+      "%1",
+      "D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/shared-server.cmd",
+      "--enter",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.254,
+    "stderr": "",
+    "response": {
+      "pane": 1,
+      "sent": "D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/shared-server.cmd",
+      "enter": true,
+      "keys": [
+        "enter"
+      ]
+    }
+  },
+  "corrected-shared-a-answer": {
+    "arguments": [
+      "read",
+      "t13",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.106,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project><user-home>\\.local\\bin\\claude.exe --setting-sources user --strict-mcp-config --permission-mode manual\n\nResume this session with:\nclaude --setting-sources user --strict-mcp-config --permission-mode manual --resume 076d6c80-cd2c-4504-aa07-12511cdf06b6\n\nD:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project><user-home>/.local/bin/claude.exe --setting-sources user --strict-mcp-config --permission-mode manual\n\nResume this session with:\nclaude --setting-sources user --strict-mcp-config --permission-mode manual --resume bb940511-0282-4520-811a-beaabb26aa0e\n\nD:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project>codex --no-alt-screen -s read-only -a on-request\n\n  >_ OpenAI Codex (v0.172.0)\n     D:\\gh-prj\\…\\agents\\project\n\n  Tip: Use the desktop app. Install it from\n  https://chatgpt.com/codex?app-landing-page=true\n  and run codex app.\n\n\n› Reply HITTY_SHARED_A_20261129 only.\n\n\n• HITTY_SHARED_A_20261129\n\n  Worked for 20s • 21:33\n\n\n› Ask Codex to do anything\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20…\n  ← for agents · ? for shortcuts"
+    }
+  },
+  "corrected-shared-b-answer": {
+    "arguments": [
+      "read",
+      "t16",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.109,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project>codex --no-alt-screen -s read-only -a on-request\n\n  >_ OpenAI Codex (v0.172.0)\n     D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\n\n  Tip: Use the desktop app. Install it from https://chatgpt.com/codex?app-landing-page=true and run\n  codex app.\n\n\n› Reply HITTY_SHARED_B_20261129 only.\n\n\n• HITTY_SHARED_B_20261129\n\n  Worked for 7s • 21:33\n\n\n› Ask Codex to do anything\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project · Reply HITTY_SHARED_…\n  ← for agents · ? for shortcuts"
+    }
+  },
+  "corrected-shared-final-facts": [
+    {
+      "id": 1,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t12",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": null,
+        "launch_argv": null,
+        "status": null
+      },
+      "title": ""
+    },
+    {
+      "id": 2,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t13",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": null,
+        "launch_argv": null,
+        "status": null
+      },
+      "title": ""
+    },
+    {
+      "id": 3,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t14",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": "01a22781-de2e-7ad0-b41c-9316853d9157",
+        "launch_argv": null,
+        "status": "working"
+      },
+      "title": ""
+    },
+    {
+      "id": 4,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t16",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": null,
+        "launch_argv": null,
+        "status": null
+      },
+      "title": ""
+    }
+  ],
+  "corrected-shared-a-ask": {
+    "arguments": [
+      "ask",
+      "%2",
+      "Reply HITTY_SHARED_A_ASK_20261129 only.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.473,
+    "stderr": "hitty: pane %2 has no reported agent conversation; install its hooks before asking\n"
+  },
+  "corrected-shared-b-ask": {
+    "arguments": [
+      "ask",
+      "%4",
+      "Reply HITTY_SHARED_B_ASK_20261129 only.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.488,
+    "stderr": "hitty: pane %4 has no reported agent conversation; install its hooks before asking\n"
+  },
+  "corrected-manual-large-final": {
+    "arguments": [
+      "read",
+      "t14",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.103,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "  1976\n  1977\n  1978\n  1979\n  1980\n  1981\n  1982\n  1983\n  1984\n  1985\n  1986\n  1987\n  1988\n  1989\n  1990\n  1991\n  1992\n  1993\n  1994\n  1995\n  1996\n  1997\n  1998\n  1999\n\n  Worked for 1m 50s • 21:36\n\n\n› Ask Codex to do anything\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project · Reply with session …\n  ← for agents · ? for shortcuts"
+    }
+  },
+  "corrected-shared-distinct-a-start": {
+    "arguments": [
+      "send",
+      "%2",
+      "codex --no-alt-screen -s read-only -a on-request -C D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project/shared-a",
+      "--enter",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.251,
+    "stderr": "",
+    "response": {
+      "pane": 2,
+      "sent": "codex --no-alt-screen -s read-only -a on-request -C D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project/shared-a",
+      "enter": true,
+      "keys": [
+        "enter"
+      ]
+    }
+  },
+  "corrected-shared-distinct-b-start": {
+    "arguments": [
+      "send",
+      "%4",
+      "codex --no-alt-screen -s read-only -a on-request -C D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project/shared-b",
+      "--enter",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.254,
+    "stderr": "",
+    "response": {
+      "pane": 4,
+      "sent": "codex --no-alt-screen -s read-only -a on-request -C D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project/shared-b",
+      "enter": true,
+      "keys": [
+        "enter"
+      ]
+    }
+  },
+  "corrected-shared-distinct-a-answer": {
+    "arguments": [
+      "read",
+      "t13",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.092,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project>cd /d D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\\shared-a\n\nD:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\\shared-a>codex --no-alt-screen -s read-only -a on-request -C D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project/shared-a\n\n  >_ OpenAI Codex (v0.172.0)\n     D:\\gh-prj\\…\\agents\\project\\shared-a\n\n  To get started, describe a task or try one of\n  these commands:\n\n  /init - create an AGENTS.md file with\n  instructions for Codex\n  /status - show current session configuration\n  /permissions - choose what Codex is allowed to\n  do\n  /model - choose what model and reasoning effort\n  to use\n  /review - review any changes and find issues\n\n\n› Reply HITTY_SHARED_DISTINCT_A_20261129 only.\n\n\n• HITTY_SHARED_DISTINCT_A_20261129\n\n  Worked for 17s • 21:42\n\n\n› Ask Codex to do anything\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20…\n  ← for agents · ? for shortcuts"
+    }
+  },
+  "corrected-shared-distinct-b-answer": {
+    "arguments": [
+      "read",
+      "t16",
+      "--json"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.096,
+    "stderr": "",
+    "response": {
+      "complete": true,
+      "how": "screen",
+      "text": "  codex resume 01a22782-4a7a-7a50-9754-38db302b1735\nStop the current turn: run codex agents, select this task, and press x.\nToken usage so far: total=194 input=181 (+ 24,960 cached) output=13\n\nD:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project>cd /d D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\\shared-b\n\nD:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\\shared-b>codex --no-alt-screen -s read-only -a on-request -C D:/gh-prj/hitty-hc-accept-20261129-4f9109e8/agents/project/shared-b\n\n  >_ OpenAI Codex (v0.172.0)\n     D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\\shared-b\n\n  To get started, describe a task or try one of these commands:\n\n  /init - create an AGENTS.md file with instructions for Codex\n  /status - show current session configuration\n  /permissions - choose what Codex is allowed to do\n  /model - choose what model and reasoning effort to use\n  /review - review any changes and find issues\n\n\n› Reply HITTY_SHARED_DISTINCT_B_20261129 only.\n\n\n• HITTY_SHARED_DISTINCT_B_20261129\n\n  Worked for 16s • 21:42\n\n\n› Ask Codex to do anything\n\n  gpt-6-astra max · D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\project\\shared-b · Say HITTY_…\n  ← for agents · ? for shortcuts"
+    }
+  },
+  "corrected-shared-distinct-facts": [
+    {
+      "id": 1,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t12",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": null,
+        "launch_argv": null,
+        "status": null
+      },
+      "title": ""
+    },
+    {
+      "id": 2,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t13",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": "01a22789-02d8-7062-99c5-7ca4b0a8a89f",
+        "launch_argv": null,
+        "status": "done"
+      },
+      "title": ""
+    },
+    {
+      "id": 3,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t14",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": null,
+      "title": ""
+    },
+    {
+      "id": 4,
+      "live": true,
+      "runtime": {
+        "engine": "herdr-core",
+        "terminal": "t16",
+        "owner": "8517d8503db9bf25",
+        "connection": "connected"
+      },
+      "agent": {
+        "agent": "Codex",
+        "session_id": "01a22789-0687-7be1-8d28-77b812c5246f",
+        "launch_argv": null,
+        "status": "done"
+      },
+      "title": ""
+    }
+  ],
+  "corrected-shared-distinct-a-ask": {
+    "arguments": [
+      "ask",
+      "%2",
+      "Reply HITTY_SHARED_DISTINCT_A_ASK_20261129 only.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 0.833,
+    "stderr": "",
+    "response": {
+      "pane": 2,
+      "request_id": "e4aa5a2a-760e-40ed-944c-b08b5a367f9e",
+      "session_id": "01a22789-02d8-7062-99c5-7ca4b0a8a89f",
+      "agent": "codex",
+      "terminal": "t13",
+      "status": "rejected",
+      "delivery": "rejected",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "rejected",
+      "message": "t13 is done, not idle (status_mismatch)",
+      "answered": false,
+      "resume": "hitty wait %2 --request e4aa5a2a-760e-40ed-944c-b08b5a367f9e --json"
+    }
+  },
+  "corrected-shared-distinct-b-ask": {
+    "arguments": [
+      "ask",
+      "%4",
+      "Reply HITTY_SHARED_DISTINCT_B_ASK_20261129 only.",
+      "--timeout",
+      "3",
+      "--json"
+    ],
+    "exit_code": 1,
+    "elapsed_seconds": 1.296,
+    "stderr": "",
+    "response": {
+      "pane": 4,
+      "request_id": "eff1feac-8ae5-41d7-8aba-594f82e7b33c",
+      "session_id": "01a22789-0687-7be1-8d28-77b812c5246f",
+      "agent": "codex",
+      "terminal": "t16",
+      "status": "rejected",
+      "delivery": "rejected",
+      "prompt_accepted": false,
+      "turn_id": null,
+      "reply": null,
+      "reason": "rejected",
+      "message": "t16 is done, not idle (status_mismatch)",
+      "answered": false,
+      "resume": "hitty wait %4 --request eff1feac-8ae5-41d7-8aba-594f82e7b33c --json"
+    }
+  }
+}

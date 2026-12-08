@@ -1,0 +1,18 @@
+{
+    "revision":  "4c8ff563ae0e9375ba2935717990ca445caf48b3",
+    "platform":  "Windows / GPUI / PrintWindow",
+    "viewport":  [
+                     1200,
+                     820
+                 ],
+    "display_scale":  2,
+    "activity_reference_secs":  1795890288,
+    "source":  "Production HittyApp render; deterministic daemon messages, no live agent.",
+    "scenes":  [
+                   "runtime-settings-en",
+                   "runtime-settings-zh",
+                   "runtime-settings-ja"
+               ],
+    "baseline_source":  "4c8ff56 plus language and terminal fixture routing only",
+    "binary_sha256":  "2ca8019fcbfd99aff4c721a177f7a8613cf8957ac14af46e8e5319d4e126328c"
+}
