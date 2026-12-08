@@ -15,8 +15,9 @@ lifetime. Herdr TUI is an interaction/compatibility reference, not a second
 runtime to transplant. See [ADR 0002](../adr/0002-herdr-core-primary-backend.md).
 
 The explicitly activated Hitty skill queries `peers` for actual runtime and
-core addresses, then reads the bound core CLI's manual and uses its existing
-send/wait/read contract. Ordinary messaging can begin without conversation
+core addresses, then uses `prompt`, optional waiting, and `capture` for ordinary
+neighbor coordination. The bound core CLI's manual is loaded only for explicit
+core workflows such as background children and remote execution. Ordinary messaging can begin without conversation
 hooks and from reported `done`; core's default permission and draft protection
 still apply. New hc panes receive `HITTY_HC_CLI` so another installed CLI on
 PATH cannot silently select the wrong runtime.
@@ -27,6 +28,37 @@ answer requirements below apply to that enhanced contract, not to a new
 Hitty-owned queue for ordinary core messaging. Its remaining gates are not
 waived. Core input fixes and final-delivery identity checks need a separately
 reviewed runtime change with capability negotiation; the 0.1.21 pin stays.
+
+## App alignment scope (accepted 2026-12-08)
+
+Herdr TUI remains the maintainer's familiar workflow and compatibility baseline.
+Herdr App is the primary reference for workbench design, and herdr-core owns
+execution and coordination. Preserve the useful TUI workflows through that
+App/Core division. Existing GUI features and core capabilities are not missing
+merely because Hitty lacks a corresponding convenience command.
+
+The December 6 comparison used PR #46 at `de13f1c`, installed Herdr App 0.1.10
+and hc 0.1.21, plus the then-current official App documentation. Implementation
+must check the pinned runtime's capabilities instead of assuming newer upstream
+features are available. A missing acceptance receipt is not a confirmed defect.
+
+| Sequence | Workstream | Existing foundation | Required completion |
+| --- | --- | --- | --- |
+| 1 | Natural-language neighbor coordination | Explicit skill, peers, plain prompts, capture; historical real Qoder messaging | Genuine successive tasks, progress-only reads, permission handoff and truthful outcomes |
+| 1 | Consistent status and attention | Screen/hook reconciliation and visible-agent status | GUI/CLI agreement, blocked/error/exit distinction, correct agent ownership |
+| 1 | Reading and waiting | Capture/wait plus core read and output/child waits | Long-output guidance, honest completion, timeout inspection without resending |
+| 1 | Enhanced complete answers | Request/conversation-bound ask adapter | Existing provider, large-answer, shared-client and final-delivery gates remain open |
+| 2 | Named agent launch | Splits, program launch and core templates/names | Directory/role/name/task workflow with readiness distinguished from creation |
+| 2 | Background workers in the workbench | Core children, lifetime and background execution | Owned worker list, parent relation, temporary inspection, show in a pane, park without termination |
+| 2 | Workbench command parity | Existing GUI focus, zoom, resize and swap | Explicit-target public actions usable by agents as well as people |
+| 2 | Lifetime and recovery | Verified identity/reconnect work | Clear close-window, park-view and end-task semantics across visible/background transitions |
+| 2 | Worktree workflow | Existing GUI worktree support and skill isolation guidance | Create branch/worktree, start writer, inspect changes and clean up owned work coherently |
+| Later | Remote parity | Existing SSH/WSL and core machine operations | Separately scoped remote discovery, delegation and reconnection; no migration in this local delivery |
+
+Sequence 1 stabilizes daily coordination first. Sequence 2 follows with the
+background-worker/workbench connection as its first priority. Keep one tracker
+and the existing PR; do not describe the entire matrix as delivered by a partial
+implementation. Mods and a new extension system are not prerequisites.
 
 ## Delivery task graph
 
@@ -50,14 +82,19 @@ reviewed runtime change with capability negotiation; the 0.1.21 pin stays.
 - [ ] **D — Acceptance and release:** public app/CLI parity, real-agent roundtrips,
   locked workspace/updater checks, independent code review, platform assets and
   release acceptance. Blocked by A, B and C.
+- [ ] **E — App workbench alignment:** named launch, owned background-worker
+  discovery and viewing, public layout actions, lifetime semantics and worktree
+  workflow. Follow sequence 1; track implementation and acceptance separately.
 
 ## Problem Statement
 
-Hitty can optionally host a local pane in herdr-core, but enabling it requires
-manual configuration and installation. Its settings, recovery, diagnostics and
-agent collaboration do not form a complete supported workflow. The open ask/status
-PRs also do not delegate messaging and waiting to hc or prove a complete answer
-roundtrip with real Claude and Codex agents.
+Users moving from Herdr TUI need the same practical ability to find agents,
+delegate successive tasks, inspect progress and results, and resume work in
+Hitty. Runtime installation and local terminal recovery have been implemented,
+but ordinary collaboration still needs complete genuine-provider acceptance.
+Background core workers are not yet integrated into an equivalent App workbench
+workflow, and some GUI operations lack public agent-facing commands. The enhanced
+answer adapter also has unresolved, separately tracked runtime guarantees.
 
 ## Solution
 
@@ -65,9 +102,11 @@ Offer one action in Settings to install and enable herdr-core, or enable an
 existing compatible installation. After successful live validation, use hc for
 new local panes while retaining Hitty's shell setup, terminal interaction and
 layout. Keep existing work running through selection changes and reconnection.
-Allow a user or agent to address a neighboring agent, deliver a task safely,
-wait, and receive the full answer for that task. Human permission prompts remain
-human decisions.
+Allow a user or agent to address a neighbor, deliver a task safely, wait, inspect
+its result and continue the conversation. Distinguish terminal output from an
+exact request-bound complete answer. Make owned background workers discoverable
+and viewable through Hitty, with coherent launch, layout, worktree and lifetime
+operations. Human permission prompts remain human decisions.
 
 ## User Stories
 
@@ -114,9 +153,48 @@ human decisions.
 35. As a user reading Settings in English, Chinese or Japanese, I want clear localized states and actions, so that backend setup is understandable.
 36. As a maintainer, I want isolated, reproducible application and CLI evidence, so that release confidence does not come from accidentally testing the built-in fallback.
 37. As a maintainer reviewing tomorrow, I want decisions, implementation, remaining limitations and test evidence collected in one PR, so that review does not depend on the chat.
+38. As a former Herdr TUI user, I want familiar collaboration workflows preserved using the App/Core architecture, so that moving to Hitty does not lose practical capabilities.
+39. As a user checking progress, I want a read-only natural-language query to leave the target's input unchanged, so that checking work never submits a task or an approval.
+40. As a user delegating work, I want plain prompts followed by waiting and reading, so that ordinary coordination does not depend on exact-answer hooks.
+41. As a user continuing a conversation, I want successive tasks accepted from a genuinely ready done state, so that I do not need a manual acknowledgement between turns.
+42. As an automation author, I want a prompt that has not started, failed, been cleared or is still working to remain distinguishable from completion, so that scripts never report an unperformed task as successful.
+43. As a user whose wait timed out or lost its connection, I want the acknowledged delivery and target retained in the result, so that I can inspect the original task without sending it twice.
+44. As a reader, I want long terminal output accessible with its limitations stated, so that a visible excerpt is not mistaken for the whole answer.
+45. As a user launching an agent, I want to select its directory, role, name and initial task, so that I can start a useful collaborator without stitching together unrelated commands.
+46. As a user launching an agent, I want creation, readiness and first-task acceptance shown separately, so that a created terminal is not mistaken for a ready worker.
+47. As a user running parallel work, I want owned background workers listed with their parent, directory and status, so that work remains discoverable without a visible pane.
+48. As a user inspecting a background worker, I want a temporary view of its existing terminal, so that I can see or handle its input without starting a duplicate program.
+49. As a user keeping a worker visible, I want to place its existing terminal in a session or split, so that its history and task identity remain intact.
+50. As a user tidying the workbench, I want to park a worker's view while it continues running, so that hiding a task does not end it.
+51. As a user ending work, I want explicit task termination and the effect on children explained, so that ending a parent is not confused with hiding its view.
+52. As a user of several core clients, I want discovery and control scoped to explicitly owned or selected work, so that another client's terminals are not silently adopted.
+53. As a user needing attention, I want blocked background workers to be discoverable and openable, so that permission decisions can be handled in the right terminal.
+54. As an agent arranging the workbench, I want explicit-target focus, selection, zoom, resize and swap actions, so that I can carry out the user's layout request without relying on incidental focus.
+55. As a user comparing the GUI and CLI, I want their statuses and terminal identities to agree, so that both describe the same running task.
+56. As a user assigning code changes, I want each writer started in its intended branch and worktree, so that parallel edits remain isolated.
+57. As a user finishing a worktree task, I want to inspect its changes and clean up only the work I selected, so that task cleanup cannot remove unrelated work.
+58. As a maintainer prioritizing parity, I want remote work and extension mechanisms tracked separately, so that local workflow completion is measurable without expanding into an unrelated redesign.
 
 ## Implementation Decisions
 
+- Reuse core names, templates, child lifetime, read and wait operations rather
+  than introducing a second scheduler, input queue or terminal runtime in Hitty.
+- Preserve the ordinary `prompt`/wait/read contract separately from enhanced
+  `ask`. A core wait ending is not sufficient proof of a successfully settled
+  task: blocked, error, clear, exit, unknown and still-working outcomes must not
+  be presented as done. A missing status must not be synthesized as completion.
+- Keep delivery acknowledgement when a subsequent wait fails. Neither timeout,
+  connection failure nor a task that did not start authorizes automatic resending.
+- Integrate owned core workers with Hitty's session/pane presentation. A Session
+  is the sidebar's terminal task; a Document tab remains a file/diff inside that
+  Session. Showing an existing worker must not create another terminal.
+- Distinguish parking a view from ending its terminal. Preserve existing core
+  parent/child rules and explicit ownership when presenting cleanup actions.
+- Add public layout actions around existing workbench behavior, with explicit
+  target resolution and capability negotiation; preserve user focus unless the
+  requested operation intentionally changes it.
+- Compose existing worktree and agent-launch facilities. Verify the selected
+  directory and readiness before assigning a writer its first task.
 - Herdr-core owns local terminal execution, identity, lifecycle, messaging and
   waiting. Hitty owns presentation/layout, shell preparation, status detection
   and full-answer extraction. Preserve the accepted ownership labels.
@@ -161,6 +239,23 @@ human decisions.
 
 ## Testing Decisions
 
+- Reuse the already accepted public application/CLI seam below for this scope
+  extension. No additional product interview or lower-level testing surface is
+  needed. Test externally observable outcomes, not private call ordering.
+- Extend existing CLI end-to-end scenarios for successive plain prompts, a
+  not-started task, blocked/error/clear outcomes, long output, timeout inspection
+  and wait transport failure after acknowledged delivery. Use the official
+  isolated pinned core where its behavior matters; deterministic fixtures are
+  regression evidence, not genuine-provider acceptance.
+- Require genuine Qoder and Codex ordinary two-turn workflows, following the
+  maintainer's existing substitution of Qoder for unavailable Claude acceptance.
+  Record Claude compatibility separately when its provider is available. Keep
+  enhanced complete-answer acceptance distinct and do not count screen capture
+  or ordinary messaging as a successful correlated ask.
+- For workbench integration, observe the same terminal before/after temporary
+  viewing, keeping, parking and reconnection; verify unrelated terminals and
+  user focus are preserved. Exercise public layout commands and worktree launch
+  through existing app fixtures, including actual same-state visual evidence.
 - The primary seam is the public Hitty application and CLI against an isolated
   profile and isolated core session. Observe settings, output, process identity,
   message results and persisted state; do not assert private call sequences.
@@ -175,7 +270,7 @@ human decisions.
   and the absence of runtime upgrade or unrelated terminal changes.
 - Exercise config switching with live panes, GUI/daemon reconnection, history,
   uncertain create, failed attach, close while disconnected and ownership isolation.
-- Demonstrate two successive real Claude asks and two successive real Codex asks
+- Demonstrate two successive real Qoder asks and two successive real Codex asks
   returning their corresponding complete answers; also exercise busy, permission,
   timeout/resume, session replacement, stale answer and large-payload cases.
 - Cover session replacement while a send is held behind a human draft. Rejecting
@@ -192,6 +287,8 @@ human decisions.
 
 ## Out of Scope
 
+- A new Mods/extension platform, visual cloning of Herdr App, and reimplementing
+  core execution/queue/child-lifetime behavior in Hitty.
 - Remote-core/managed SSH/WSL backend migration, remote deployment redesign,
   automatic live migration of existing panes, and automatic runtime upgrades.
 - Restarting dead shells, taking over unrelated viewers, or managing terminals

@@ -301,21 +301,6 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
         }
         Err(err) => return Err(err),
     };
-    if !args.wait {
-        return Ok(Outcome::Report(Report {
-            human: format!("prompted pane %{pane}"),
-            json: json!({
-                "pane": pane,
-                "agent": agent_slug,
-                "engine": sent.engine,
-                "terminal": sent.terminal,
-                "sent": true,
-                "status": sent.status,
-                "turn": sent.turn,
-                "started": sent.started,
-            }),
-        }));
-    }
     if sent.engine == "herdr-core" && sent.started == Some(false) {
         return Ok(Outcome::Exit(
             1,
@@ -339,6 +324,21 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
             },
         ));
     }
+    if !args.wait {
+        return Ok(Outcome::Report(Report {
+            human: format!("prompted pane %{pane}"),
+            json: json!({
+                "pane": pane,
+                "agent": agent_slug,
+                "engine": sent.engine,
+                "terminal": sent.terminal,
+                "sent": true,
+                "status": sent.status,
+                "turn": sent.turn,
+                "started": sent.started,
+            }),
+        }));
+    }
     wait_prompt(
         pane,
         agent,
@@ -349,6 +349,30 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
         args.interval,
         backend,
     )
+    .or_else(|error| {
+        // A failed observation cannot undo an acknowledged delivery. Keep the
+        // receipt visible so callers inspect the task instead of repeating it.
+        Ok(Outcome::Exit(
+            1,
+            Report {
+                human: format!(
+                    "pane %{pane}: prompt was sent, but waiting failed: {error:#} — inspect with \
+                     `hitty capture %{pane} --plain`; do not resend automatically"
+                ),
+                json: json!({
+                    "pane": pane,
+                    "agent": agent_slug,
+                    "engine": sent.engine,
+                    "terminal": sent.terminal,
+                    "sent": true,
+                    "started": sent.started,
+                    "settled": false,
+                    "reason": "wait_failed",
+                    "message": format!("{error:#}"),
+                }),
+            },
+        ))
+    })
 }
 
 fn require_prompt(backend: &mut dyn Backend) -> Result<()> {
@@ -448,6 +472,9 @@ fn wait_prompt(
                 state.map(|s| &s.state),
             )
         });
+        if standing == Some(AgentStatus::Working) {
+            saw_working = true;
+        }
         if standing == Some(AgentStatus::Waiting) {
             return Ok(Outcome::Exit(
                 EXIT_NEEDS_USER,
@@ -535,7 +562,77 @@ fn wait_prompt(
                         },
                     ));
                 }
-                let settled_status = status.unwrap_or_else(|| "done".into());
+                // Core can end a wait because status was cleared, a message
+                // arrived, or a program reported a word we do not recognize.
+                // None of those observations proves that this task settled.
+                if reason.as_deref() != Some("status")
+                    || !matches!(status.as_deref(), Some("done" | "idle"))
+                {
+                    return Ok(Outcome::Exit(
+                        1,
+                        Report {
+                            human: format!(
+                                "pane %{pane}: wait ended without a settled agent status \
+                                 (reason: {}, status: {}) — inspect with \
+                                 `hitty capture %{pane} --plain`; do not resend automatically",
+                                reason.as_deref().unwrap_or("unknown"),
+                                status.as_deref().unwrap_or("unknown"),
+                            ),
+                            json: json!({
+                                "pane": pane,
+                                "agent": agent_slug,
+                                "engine": sent.engine,
+                                "terminal": sent.terminal,
+                                "sent": true,
+                                "settled": false,
+                                "status": status,
+                                "turn": wait_res.turn,
+                                "reason": reason.unwrap_or_else(|| "unknown".into()),
+                            }),
+                        },
+                    ));
+                }
+                if standing == Some(AgentStatus::Working) {
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                    let nap = Duration::from_millis(interval.min(200))
+                        .min(deadline.saturating_duration_since(Instant::now()));
+                    if !nap.is_zero() {
+                        std::thread::sleep(nap);
+                    }
+                    continue;
+                }
+                let started = saw_working
+                    || sent.started == Some(true)
+                    || wait_res
+                        .turn
+                        .zip(sent.turn)
+                        .is_some_and(|(observed, baseline)| observed > baseline);
+                if !started {
+                    return Ok(Outcome::Exit(
+                        1,
+                        Report {
+                            human: format!(
+                                "pane %{pane}: no task start was observed — inspect with \
+                                 `hitty capture %{pane} --plain`; do not resend automatically"
+                            ),
+                            json: json!({
+                                "pane": pane,
+                                "agent": agent_slug,
+                                "engine": sent.engine,
+                                "terminal": sent.terminal,
+                                "sent": true,
+                                "started": sent.started,
+                                "settled": false,
+                                "status": status,
+                                "turn": wait_res.turn,
+                                "reason": "unobserved_start",
+                            }),
+                        },
+                    ));
+                }
+                let settled_status = status.expect("settled status was checked above");
                 return Ok(Outcome::Report(Report {
                     human: format!(
                         "pane %{pane}: {settled_status} (read output with `hitty capture %{pane} --plain`)"
@@ -614,8 +711,10 @@ fn wait_prompt(
                 "engine": sent.engine,
                 "terminal": sent.terminal,
                 "sent": true,
+                "started": sent.started,
                 "settled": false,
                 "timed_out": true,
+                "reason": "timeout",
             }),
         },
     ))
@@ -1218,6 +1317,124 @@ mod tests {
     }
 
     #[test]
+    fn prompt_never_reports_an_unstarted_task_as_success_without_waiting() {
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows("◇ Ready\n");
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "status": "done", "turn": 3, "started": false,
+        })));
+        let (code, result) = json_of(run(&["prompt", "right", "hello"], &mut backend).unwrap());
+        assert_eq!(code, 1, "{result}");
+        assert_eq!(result["sent"], true, "delivery was acknowledged");
+        assert_eq!(result["started"], false);
+        assert_eq!(result["settled"], false);
+        assert_eq!(result["reason"], "not_started");
+    }
+
+    fn prompt_output(value: Value) -> ReplyOk {
+        ReplyOk::Output(hitty_core::host::Output {
+            status: Some(0),
+            stdout: serde_json::to_vec(&value).unwrap(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn prompt_with_wait_reply(reply: ReplyOk) -> Result<Outcome> {
+        prompt_with_start_and_wait(Some(true), reply)
+    }
+
+    fn prompt_with_start_and_wait(started: Option<bool>, reply: ReplyOk) -> Result<Outcome> {
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows("◇ Ready\n");
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "status": "working", "turn": 3, "started": started,
+        })));
+        backend.replies.push_back(reply);
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        run(
+            &["prompt", "right", "hello", "--wait", "--timeout", "0"],
+            &mut backend,
+        )
+    }
+
+    #[test]
+    fn prompt_does_not_confuse_initial_readiness_with_a_completed_task() {
+        for (turn, expected_code) in [(3, 1), (4, 0)] {
+            let (code, result) = json_of(
+                prompt_with_start_and_wait(
+                    None,
+                    prompt_output(json!({
+                        "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                        "ended": true, "reason": "status", "status": "idle", "turn": turn,
+                    })),
+                )
+                .unwrap(),
+            );
+            assert_eq!(code, expected_code, "{result}");
+            assert_eq!(result["settled"], expected_code == 0, "{result}");
+            if expected_code != 0 {
+                assert_eq!(result["reason"], "unobserved_start");
+            }
+        }
+    }
+
+    #[test]
+    fn prompt_requires_a_settled_status_instead_of_any_ended_wait() {
+        for (status, reason, expected_code) in [
+            (Some("done"), "status", 0),
+            (Some("idle"), "status", 0),
+            (Some("blocked"), "status", EXIT_NEEDS_USER),
+            (Some("error"), "status", 1),
+            (Some("exited"), "exit", 1),
+            (None, "cleared", 1),
+            (None, "status", 1),
+            (Some("working"), "message", 1),
+            (Some("new-unknown-status"), "status", 1),
+            (Some("done"), "cleared", 1),
+            (Some("done"), "not_started", 1),
+            (Some("done"), "message", 1),
+        ] {
+            let (code, result) = json_of(
+                prompt_with_wait_reply(prompt_output(json!({
+                    "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                    "ended": true, "reason": reason, "status": status, "turn": 3,
+                })))
+                .unwrap(),
+            );
+            assert_eq!(
+                code, expected_code,
+                "status={status:?}, reason={reason}: {result}"
+            );
+            assert_eq!(result["settled"], expected_code == 0, "{result}");
+            assert_eq!(result["sent"], true);
+        }
+    }
+
+    #[test]
+    fn prompt_preserves_acknowledged_delivery_when_waiting_fails() {
+        // A malformed response is a wait failure just like a lost connection:
+        // neither changes the fact that the preceding send was acknowledged.
+        let outcome = prompt_with_wait_reply(ReplyOk::Unit).unwrap();
+        let human = match &outcome {
+            Outcome::Exit(_, report) => &report.human,
+            other => panic!("unexpected successful wait: {other:?}"),
+        };
+        assert!(human.contains("do not resend"), "{human}");
+        assert!(human.contains("capture %52 --plain"), "{human}");
+        let (code, result) = json_of(outcome);
+        assert_eq!(code, 1);
+        assert_eq!(result["sent"], true);
+        assert_eq!(result["settled"], false);
+        assert_eq!(result["terminal"], "t2");
+        assert_eq!(result["started"], true);
+        assert_eq!(result["reason"], "wait_failed");
+    }
+
+    #[test]
     fn prompt_sends_plain_text_with_non_terminal_caller_and_waits_to_settle() {
         let mut backend = hc_qoder_backend();
         backend.capture_segments = shows("◇ Ready\n");
@@ -1414,5 +1631,114 @@ mod tests {
         assert_eq!(code, 124);
         assert_eq!(res["timed_out"], true);
         assert_eq!(res["settled"], false);
+    }
+
+    fn qoder_hook(status: AgentStatus, turns: u64) -> PaneAgentState {
+        PaneAgentState {
+            pane_id: 52,
+            agent: Some(CLIAgent::QoderCLI),
+            state: AgentSessionState {
+                status,
+                rich: true,
+                session_id: Some("sess-qoder-52".into()),
+                ..Default::default()
+            },
+            reply: None,
+            turns,
+        }
+    }
+
+    #[test]
+    fn prompt_keeps_waiting_when_core_reports_idle_while_agent_is_still_working() {
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows("◇ Ready\n");
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "status": "working", "turn": 1, "started": true,
+        })));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "ended": true, "reason": "status", "status": "idle", "turn": 1,
+        })));
+        backend
+            .replies
+            .push_back(ReplyOk::AgentStates(vec![qoder_hook(
+                AgentStatus::Working,
+                0,
+            )]));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "ended": true, "reason": "status", "status": "idle", "turn": 2,
+        })));
+        backend
+            .replies
+            .push_back(ReplyOk::AgentStates(vec![qoder_hook(AgentStatus::Done, 1)]));
+
+        let (code, result) = json_of(
+            run(
+                &[
+                    "prompt",
+                    "right",
+                    "hello",
+                    "--wait",
+                    "--interval",
+                    "50",
+                    "--json",
+                ],
+                &mut backend,
+            )
+            .unwrap(),
+        );
+        assert_eq!(code, 0, "{result}");
+        assert_eq!(result["settled"], true, "{result}");
+        assert_eq!(result["turn"], 2, "{result}");
+        let wait_calls = backend
+            .control_calls
+            .iter()
+            .filter(|c| matches!(c, ControlRequest::AgentPromptWait { .. }))
+            .count();
+        assert_eq!(wait_calls, 2, "must not settle while agent is working");
+    }
+
+    #[test]
+    fn prompt_times_out_if_agent_stays_working_despite_core_idle() {
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows("◇ Ready\n");
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "status": "working", "turn": 1, "started": true,
+        })));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "ended": true, "reason": "status", "status": "idle", "turn": 1,
+        })));
+        backend
+            .replies
+            .push_back(ReplyOk::AgentStates(vec![qoder_hook(
+                AgentStatus::Working,
+                0,
+            )]));
+
+        let (code, result) = json_of(
+            run(
+                &[
+                    "prompt",
+                    "right",
+                    "hello",
+                    "--wait",
+                    "--timeout",
+                    "0",
+                    "--json",
+                ],
+                &mut backend,
+            )
+            .unwrap(),
+        );
+        assert_eq!(code, 124, "{result}");
+        assert_eq!(result["sent"], true, "{result}");
+        assert_eq!(result["settled"], false, "{result}");
+        assert_eq!(result["timed_out"], true, "{result}");
     }
 }

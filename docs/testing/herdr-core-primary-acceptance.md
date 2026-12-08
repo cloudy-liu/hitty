@@ -379,6 +379,62 @@ Local raw transcripts and logs are under
 The test profile's GUI and daemon were absent at the December 2 status check.
 These observations establish partial progress toward Milestone C.
 
+## Sequence 1 ordinary prompt reliability checkpoint, December 9
+
+Issue #23 and [the primary backend spec](../specs/herdr-core-primary.md) now
+record the 2026-12-08 App alignment scope, prioritizing Sequence 1 daily
+coordination stability ahead of Sequence 2 workbench alignment.
+
+Ordinary `hitty prompt` coordination now reports truthful delivery and wait
+outcomes without masking incomplete or unobserved turns:
+
+- Unstarted `hc` deliveries (`started: false`) exit `1` (`not_started`) even
+  without `--wait`.
+- `Session::prompt` deserializes pre-send `Terminal.turn` in `hc.rs` so
+  baseline turns are preserved when `terminal.send` omits `turn` and advances
+  during send mark `started: true`.
+- `wait_prompt` requires a settled `idle`/`done` status with `reason: "status"`
+  and observed startup (`saw_working`, `started: true`, or advanced turn);
+  non-settled, cleared, unknown, and `unobserved_start` outcomes exit `1`, and
+  wait transport errors preserve `sent: true` with `reason: "wait_failed"`.
+- `wait_prompt` keeps waiting while Hitty's own reconciled `standing` status
+  (`ScreenReader` + hooks) remains `Working`, preventing premature `idle`
+  completion when Qoder CLI v1.1.108 runs its `SessionStart` hook batch lazily
+  after initial prompt submission.
+- Skill guidance (`SKILL.md`, `references/commands.md`,
+  `references/delegation.md`, and `docs/cli/agent-skill.mdx`) documents launch
+  readiness verification and truthful `prompt` outcomes.
+
+Verification on the current `feat/agent-ask` working tree passed without
+weakened assertions:
+
+- `hitty-core` `daemon::hc` unit suite: **15 passed, 0 failed**.
+- `hitty-cli` unit suite: **166 passed, 0 failed**.
+- `cli_e2e` (`prompt_reaches_the_agent_cleanly_and_settles_from_done`): passed on
+  official `hc 0.1.21` (two consecutive turns from `done`, plus `CORE_ERROR`,
+  `CORE_CLEAR`, and `PERMISSION` handling) and passed on the native backend.
+- Offline skill export (`hitty --skill`) matched `skills/hitty/SKILL.md`
+  byte-for-byte (5,222 bytes).
+- Locked offline workspace and updater suite
+  (`cargo test --offline --locked --workspace --features updater`): **3,478
+  passed, zero failed, 15 ignored** across 20 libtest suites
+  (`target/verification/workspace-updater-final.log`).
+- Genuine Qoder CLI v1.1.108 two-turn + read-only progress verification on
+  freshly compiled `hitty.exe` and `hitty-server.exe` with isolated official
+  `hc 0.1.21` passed (`target/verification/provider/receipt.json`):
+  `CEDAR-20261208=69` (turn 1, `done`) -> `CEDAR-20261208=271` (turn 2, `done`),
+  followed by read-only `peers` and `capture right --plain` with terminal turn
+  unchanged (`2 == 2`) and clean teardown (`core_stop_exit: 0`).
+
+Open items remaining from Sequence 1 and Sequence 2:
+
+- Genuine Codex two-turn ordinary `prompt` verification (blocked by Codex
+  official quota protection during this run).
+- Enhanced `hitty ask` complete-answer and runtime contract gates.
+- Sequence 2 App workbench alignment (owned background-worker discovery and
+  viewing, named launch workflow, explicit-target layout actions, lifetime
+  semantics, and worktree workflow).
+
 ## Remaining acceptance
 
 At this integration point, the following are still pending and are not

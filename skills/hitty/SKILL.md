@@ -68,7 +68,8 @@ checks or neighbor prompts.
 4. **Open a split or isolated workspace and run an interactive agent**:
    Use `hitty split --h`/`--v` (for a visible read-only helper) or `hitty new
    <worktree>` (for any file-writing worker; always give writers their own git
-   worktree), launch the interactive agent with `hitty send` (never `-p`), then
+   worktree), launch the interactive agent with `hitty send` (never `-p`), confirm
+   its readiness using `references/delegation.md`, then
    coordinate with `hitty prompt` and `hitty capture --plain`. Read
    `references/commands.md` and `references/delegation.md` for syntax and
    worktree isolation.

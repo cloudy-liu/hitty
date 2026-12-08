@@ -1559,6 +1559,48 @@ fn prompt_reaches_the_agent_cleanly_and_settles_from_done(daemon: &Daemon) {
     assert!(text.contains("GOT_PROMPT:PLAIN_PROMPT_SECOND"), "{text}");
     assert!(!text.contains("<hc from="), "{text}");
     assert!(!text.contains("[hitty ask"), "{text}");
+
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
+        for (question, expected_code) in [("CORE_ERROR", 1), ("CORE_CLEAR", 1), ("PERMISSION", 3)] {
+            let output = daemon
+                .cli(&[
+                    "prompt",
+                    "right",
+                    question,
+                    "--wait",
+                    "--timeout",
+                    "10",
+                    "--json",
+                ])
+                .env("HITTY_PANE", caller.to_string())
+                .env("HITTY_WS", workspace)
+                .output()
+                .expect("run a plain prompt that cannot complete successfully");
+            let result: serde_json::Value = serde_json::from_slice(&output.stdout)
+                .unwrap_or_else(|error| panic!("{question}: {error}: {output:?}"));
+            assert_eq!(
+                output.status.code(),
+                Some(expected_code),
+                "{question}: {result}"
+            );
+            assert_eq!(result["sent"], true, "{question}: {result}");
+            assert_eq!(result["settled"], false, "{question}: {result}");
+
+            // The fixture finishes its original turn independently. Inspect it;
+            // do not submit the task again or inject a key to unblock the wait.
+            let finished = json_of(&[
+                "wait",
+                "right",
+                "--until",
+                "done",
+                "--timeout",
+                "10",
+                "--json",
+            ]);
+            assert_eq!(finished["status"], "done", "{finished}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
 }
 
 fn collect_pane_output_until(session: &mut hitty_core::client::PaneSession, marker: &[u8]) {

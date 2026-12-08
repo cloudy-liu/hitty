@@ -106,6 +106,8 @@ pub(crate) struct Terminal {
     #[serde(default)]
     pub status: Option<TerminalStatus>,
     #[serde(default)]
+    pub turn: Option<u64>,
+    #[serde(default)]
     pub labels: HashMap<String, String>,
 }
 
@@ -1434,6 +1436,13 @@ impl Session {
             }),
             Duration::from_secs(75),
         )?;
+        let reply_turn = reply.get("turn").and_then(Value::as_u64);
+        let reply_started = reply.get("started").and_then(Value::as_bool);
+        let advanced_during_send = reply_turn
+            .zip(terminal.turn)
+            .is_some_and(|(after, before)| after > before);
+        let started = reply_started.or_else(|| advanced_during_send.then_some(true));
+        let turn = reply_turn.or(terminal.turn);
         Ok(PromptSendResult {
             pane: self.identity.as_ref().map_or(0, |(pane, _)| *pane),
             engine: "herdr-core".into(),
@@ -1442,8 +1451,8 @@ impl Session {
                 .get("status")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            turn: reply.get("turn").and_then(Value::as_u64),
-            started: reply.get("started").and_then(Value::as_bool),
+            turn,
+            started,
         })
     }
 
@@ -2431,6 +2440,78 @@ pub(crate) mod tests {
             assert!(err.contains(state), "{err}");
             fake.join().unwrap();
         }
+    }
+
+    fn run_prompt_with_fake_core(
+        terminal_turn: Option<u64>,
+        send_reply: Value,
+    ) -> crate::daemon::collaboration::PromptSendResult {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc_with_owner(7);
+        original["status"] = json!({"state":"idle", "app":"qodercli"});
+        if let Some(turn) = terminal_turn {
+            original["turn"] = json!(turn);
+        }
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let get: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(get["method"], "terminal.get");
+            write_json_reply(&mut fake_write, get["id"].as_u64().unwrap(), attached);
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let send: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(send["method"], "terminal.send");
+            write_json_reply(&mut fake_write, send["id"].as_u64().unwrap(), send_reply);
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&original).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let sent = session
+            .prompt("check status".into(), "hitty-prompt-req1".into())
+            .unwrap();
+        fake.join().unwrap();
+        sent
+    }
+
+    #[test]
+    fn prompt_retains_baseline_turn_when_send_omits_turn_and_started() {
+        let sent = run_prompt_with_fake_core(Some(4), json!({"status": "idle"}));
+        assert_eq!(sent.turn, Some(4));
+        assert_eq!(sent.started, None);
+    }
+
+    #[test]
+    fn prompt_marks_started_when_turn_advances_during_send_without_flag() {
+        let sent = run_prompt_with_fake_core(Some(4), json!({"status": "working", "turn": 5}));
+        assert_eq!(sent.turn, Some(5));
+        assert_eq!(sent.started, Some(true));
     }
 
     fn terminal_doc_with_owner(pane: u64) -> Value {

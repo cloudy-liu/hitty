@@ -23,19 +23,27 @@ The skill starts with `hitty peers --json`. The caller and every peer carry
 actual runtime metadata, including the hc terminal address when applicable.
 A selected backend is not evidence that an existing pane uses that engine.
 
-For connected hc panes in the same core context, the skill reads the manual
-from `HITTY_HC_CLI --skill` and uses that CLI's get/send/wait/read workflow.
-New hc panes receive the selected CLI's absolute path; core supplies their
-terminal identity. Preserve inherited core environment variables and distinguish
-core addresses from Hitty pane IDs. A missing binding or a remote-machine
-context is a reason to diagnose the route, not guess a local core.
+For ordinary neighbor tasks, use `hitty prompt right "task" --wait`, then
+`hitty capture right --plain` to read the result. Plain prompts retain core's
+draft protection without requiring conversation hooks or a core message wrapper.
+Omit `--wait` when only delivering an instruction. A reported `started: false`
+is still an unsuccessful start, including when no wait was requested.
+
+Explicit background-child or remote-core workflows load the manual from
+`HITTY_HC_CLI --skill` on demand. New hc panes receive this bound CLI's absolute
+path; core supplies their terminal identity. Preserve inherited core environment
+variables and distinguish core addresses from Hitty pane IDs. A missing binding
+or a remote-machine context requires diagnosis instead of guessing a local core.
 
 A progress query reads the target and leaves its input untouched. On an
 explicit task request, core's ordinary send retains its blocked/draft guards
 and can deliver from `done`. Its wait describes terminal activity; read output,
 a worker report or a result file to collect the result. Long answers should be
-written to a file. Timeouts and unobserved starts never authorize a resend or
-an extra Enter. Human permission prompts return control to the user.
+written to a file. A cleared or unknown status does not establish completion.
+After acknowledged delivery, a failed wait retains `sent: true` and reports
+`wait_failed`; timeout reports exit `124`. Inspect the original task in either
+case. Timeouts and unobserved starts never authorize a resend or an extra Enter.
+Human permission prompts return control to the user.
 
 ## Enhanced complete answers
 

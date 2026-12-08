@@ -231,16 +231,27 @@ verb across `herdr-core` and native panes.
 - Omit `--wait` for fire-and-forget instructions. Pass `--wait` (default
   `--timeout 180` seconds) to wait for the started turn to settle, then read
   output with `hitty capture PANE --plain`.
+- Acknowledged delivery (`sent: true`) does not prove that the agent started or
+  completed the task. `started: false` exits `1` even without `--wait`.
+- A successful hc wait requires a settled `idle`/`done` status. A cleared,
+  missing or unknown status is inconclusive: inspect the pane instead of
+  reporting completion. Waiting still does not extract an exact full answer.
+- When send could not observe startup, a later idle screen alone is insufficient.
+  Core must report a newer turn before it can count as completion; otherwise
+  `unobserved_start` exits `1` with `sent: true` and `settled: false`.
 
 | Exit | Meaning |
 |---|---|
 | `0` | prompted (without `--wait`), or started turn settled (`--wait`) |
 | `3` | target agent is waiting/blocked on its user; inspect the pane |
 | `124` | turn still running at `--timeout`; inspect with `hitty capture` — do not resend |
-| `1` | refused, `not_started`, error, or exited pane |
+| `1` | refused, `not_started`, error/exit, inconclusive status, or failed wait |
 
-JSON includes `pane`, `agent`, `engine`, `terminal`, `sent`, `status`, `turn`,
-and (when `--wait` is given) `settled`, `started`, `timed_out`, `reason`.
+JSON includes the target and available delivery/status fields. After a send is
+acknowledged, a failed wait retains `sent: true`, `started`, `terminal` and
+`settled: false`, with `reason: "wait_failed"` and the diagnostic in `message`.
+Timeout uses `reason: "timeout"`, `timed_out: true` and exit `124`. Inspect with
+`hitty capture PANE --plain`; neither outcome authorizes resending the task.
 
 ### `hitty ask PANE MESSAGE [--no-wait] [--timeout SECS] [--interval MS]`
 
