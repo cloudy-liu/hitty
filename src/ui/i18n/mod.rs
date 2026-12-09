@@ -108,6 +108,7 @@ l10n_keys! {
     TreeDirUnreadable,
     TreeSearchCapped,
     TreeSearchFailed,
+    TreeSymbolicLink,
     FileChangedOnDisk,
     Reload,
     KeepMine,

@@ -48,6 +48,7 @@ pub(crate) struct TreeEntry {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    pub is_symlink: bool,
     pub ignored: bool,
 }
 
@@ -109,6 +110,7 @@ impl TreeRow {
                     .unwrap_or_else(|| path.display().to_string()),
                 path: path.to_path_buf(),
                 is_dir: true,
+                is_symlink: false,
                 ignored: false,
             },
             depth: 0,
@@ -457,6 +459,7 @@ impl FileTreeState {
                             path: h.join(&dir, &e.name),
                             name: e.name,
                             is_dir: e.is_dir,
+                            is_symlink: e.is_symlink,
                             ignored: e.ignored,
                         })
                         .collect::<Vec<_>>();
@@ -544,6 +547,7 @@ impl FileTreeState {
                                 name: hit.name,
                                 path: hit.path,
                                 is_dir: hit.is_dir,
+                                is_symlink: hit.is_symlink,
                                 ignored: hit.ignored,
                             })
                             .collect::<Vec<_>>();
@@ -596,6 +600,7 @@ fn search_rows(search: &SearchState) -> Vec<TreeRow> {
                 name: String::new(),
                 path: PathBuf::new(),
                 is_dir: false,
+                is_symlink: false,
                 ignored: false,
             },
             depth: 0,
@@ -677,6 +682,7 @@ impl FileTreeState {
                 name: String::new(),
                 path: dir.to_path_buf(),
                 is_dir: true,
+                is_symlink: false,
                 ignored: false,
             },
             depth,
@@ -1383,20 +1389,24 @@ impl HittyApp {
         };
         let id = host.id();
         let dir = edit.host_dir().to_path_buf();
-        let (new_path, is_dir, op): (PathBuf, bool, TreeWrite) = match &edit {
-            TreeEdit::NewFile { dir, .. } => (host.join(dir, &name), false, TreeWrite::NewFile),
-            TreeEdit::NewFolder { dir, .. } => (host.join(dir, &name), true, TreeWrite::NewFolder),
+        let (new_path, is_dir, is_symlink, op) = match &edit {
+            TreeEdit::NewFile { dir, .. } => {
+                (host.join(dir, &name), false, false, TreeWrite::NewFile)
+            }
+            TreeEdit::NewFolder { dir, .. } => {
+                (host.join(dir, &name), true, false, TreeWrite::NewFolder)
+            }
             TreeEdit::Rename { path, .. } => {
-                let was_dir = self
+                let previous = self
                     .file_tree
                     .children
                     .get(id, &dir)
-                    .and_then(|entries| entries.iter().find(|e| e.path == *path))
-                    .is_some_and(|e| e.is_dir);
+                    .and_then(|entries| entries.iter().find(|e| e.path == *path));
                 let parent = path.parent().unwrap_or(path);
                 (
                     host.join(parent, &name),
-                    was_dir,
+                    previous.is_some_and(|e| e.is_dir),
+                    previous.is_some_and(|e| e.is_symlink),
                     TreeWrite::Rename { from: path.clone() },
                 )
             }
@@ -1406,6 +1416,7 @@ impl HittyApp {
             name: name.clone(),
             path: new_path.clone(),
             is_dir,
+            is_symlink,
             ignored: false,
         };
         let rollback = self.file_tree.optimistic(id, &dir, &op, &row);
@@ -2198,11 +2209,39 @@ impl HittyApp {
                 d.child(
                     div()
                         .flex_none()
-                        .when(row.entry.ignored, |d| d.opacity(0.5))
-                        .child(icon.render(px(ROW_ICON), window)),
+                        .relative()
+                        .size(px(ROW_ICON))
+                        .child(
+                            div()
+                                .when(row.entry.ignored, |d| d.opacity(0.5))
+                                .child(icon.render(px(ROW_ICON), window)),
+                        )
+                        .when(row.entry.is_symlink, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(px(-1.))
+                                    .bottom(px(-1.))
+                                    .size(px(8.))
+                                    .rounded(px(2.))
+                                    .bg(crate::ui::theme::workspace_surface_color(cx))
+                                    .child(
+                                        Icon::empty()
+                                            .path("icons/symlink.svg")
+                                            .size(px(8.))
+                                            .text_color(cx.theme().foreground),
+                                    ),
+                            )
+                        }),
                 )
             })
             .child(label)
+            .when(row.entry.is_symlink, |d| {
+                d.tooltip(|window, cx| {
+                    gpui_component::tooltip::Tooltip::new(t(L10nKey::TreeSymbolicLink))
+                        .build(window, cx)
+                })
+            })
             // Two indicators, two columns, two shapes. The dot is an unsaved
             // editor buffer and has nothing to do with git; keeping it round and
             // `warning` while the git letter sits in its own trailing cell is
@@ -3289,6 +3328,7 @@ mod tests {
                         name: "old.html".into(),
                         path: docs.join("old.html"),
                         is_dir: false,
+                        is_symlink: false,
                         ignored: false,
                     }],
                 );
@@ -3373,6 +3413,7 @@ mod tests {
                     name: "main.rs".into(),
                     path: file.clone(),
                     is_dir: false,
+                    is_symlink: false,
                     ignored: false,
                 }],
             );
@@ -3475,6 +3516,7 @@ mod tests {
                     name: "main.rs".into(),
                     path: file.clone(),
                     is_dir: false,
+                    is_symlink: false,
                     ignored: false,
                 }],
             );
@@ -3548,6 +3590,7 @@ mod tests {
                     name: "main.rs".into(),
                     path: file.clone(),
                     is_dir: false,
+                    is_symlink: false,
                     ignored: false,
                 }],
             );
@@ -3609,8 +3652,108 @@ mod tests {
             name: name.to_string(),
             path: PathBuf::from(format!("/x/{name}")),
             is_dir,
+            is_symlink: false,
             ignored: false,
         }
+    }
+
+    #[gpui::test]
+    fn directory_links_stay_identifiable_in_listings_search_and_rename(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("physical");
+        let link = root.path().join("linked");
+        std::fs::create_dir(&target).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            std::fs::write(root.path().join("original.txt"), "content").unwrap();
+            std::os::unix::fs::symlink("original.txt", root.path().join("linked.txt")).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt as _;
+            let result = std::process::Command::new("cmd.exe")
+                .args(["/c", "mklink", "/J"])
+                .arg(&link)
+                .arg(&target)
+                .creation_flags(0x0800_0000)
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+        }
+        let (app, mut vcx, _pane) = files_panel(cx, root.path());
+        app.update_in(&mut vcx, |app, window, cx| {
+            let listed = app
+                .file_tree
+                .children
+                .get(HostId::LOCAL, &root.path().to_path_buf())
+                .unwrap();
+            assert!(listed.iter().find(|e| e.path == link).unwrap().is_symlink);
+            assert!(!listed.iter().find(|e| e.path == target).unwrap().is_symlink);
+            #[cfg(unix)]
+            assert!(
+                listed
+                    .iter()
+                    .find(|e| e.name == "linked.txt")
+                    .unwrap()
+                    .is_symlink
+            );
+            app.file_search
+                .update(cx, |input, cx| input.set_value("linked", window, cx));
+            cx.notify();
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            vcx.run_until_parked();
+            vcx.executor().advance_clock(SEARCH_DEBOUNCE);
+            vcx.background_executor.run_until_parked();
+            if app.read_with(&vcx, |app, _| !app.file_tree.search.hits.is_empty()) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "link search did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        app.update_in(&mut vcx, |app, window, cx| {
+            assert!(
+                app.file_tree
+                    .search_rows()
+                    .iter()
+                    .all(|row| row.entry.is_symlink)
+            );
+            app.file_search
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            app.file_tree_begin_edit(TreeEditKind::Rename, &link, true, window, cx);
+            let input = app.file_tree.editing.as_ref().unwrap().input().clone();
+            input.update(cx, |input, cx| input.set_value("renamed-link", window, cx));
+            app.file_tree_commit_edit(window, cx);
+            let listed = app
+                .file_tree
+                .children
+                .get(HostId::LOCAL, &root.path().to_path_buf())
+                .unwrap();
+            assert!(
+                listed
+                    .iter()
+                    .find(|e| e.name == "renamed-link")
+                    .unwrap()
+                    .is_symlink,
+                "the optimistic rename must keep the badge before the listing refreshes"
+            );
+        });
+        while !root.path().join("renamed-link").exists() {
+            vcx.background_executor.run_until_parked();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "link rename did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(target.is_dir(), "renaming a link preserves its target");
     }
 
     #[test]
@@ -3805,6 +3948,7 @@ mod tests {
                 .unwrap_or_default(),
             path,
             is_dir,
+            is_symlink: false,
             ignored,
         }
     }
@@ -4121,6 +4265,7 @@ mod tests {
                     path: host.join(dir, &e.name),
                     name: e.name,
                     is_dir: e.is_dir,
+                    is_symlink: e.is_symlink,
                     ignored: e.ignored,
                 })
                 .collect()
@@ -4233,6 +4378,7 @@ mod tests {
             name: "z.rs".into(),
             path: PathBuf::from("/x/z.rs"),
             is_dir: false,
+            is_symlink: false,
             ignored: false,
         };
         optimistic_write(
@@ -4498,6 +4644,7 @@ mod render_idle_gpui_tests {
                     name: name.to_string(),
                     path: root.join(name),
                     is_dir,
+                    is_symlink: false,
                     ignored: false,
                 },
             )

@@ -1,0 +1,47 @@
+{
+  "ready": true,
+  "title": "hitty document acceptance",
+  "os": "windows",
+  "scale_factor": 2.0,
+  "width": 1000.0,
+  "height": 640.0,
+  "dark": false,
+  "dock": false,
+  "right_panel": true,
+  "readme": false,
+  "history": false,
+  "history_width": null,
+  "history_height": null,
+  "history_profile": null,
+  "history_commits": null,
+  "files": [
+    "\\\\?\\D:\\tmp\\hitty-file-tree-links\\README.md"
+  ],
+  "active": "\\\\?\\D:\\tmp\\hitty-file-tree-links\\README.md",
+  "preview": false,
+  "open_files": 1,
+  "capture": "hwnd=5048484 client=2000x1280 frame=2004x1282 printwindow=True pointer=move=2,2 size=67956",
+  "stage": "before",
+  "binary_sha256": "b9a92f04f84144c9f980687657e67c73f4320e7f847a0eb4ce00e96c94b177a0",
+  "fixture": "D:\\tmp\\hitty-file-tree-links",
+  "link_kind": "Windows junction",
+  "options": {
+    "root": "D:\\tmp\\hitty-file-tree-links",
+    "files": [
+      "README.md"
+    ],
+    "output": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-tree-links-0xn0plvj\\ready.json",
+    "width": 1000,
+    "height": 640,
+    "right_panel": true,
+    "panel_mode": "files",
+    "panel_width": 260,
+    "dark": false,
+    "preview": false,
+    "hover_at": [
+      1,
+      1
+    ],
+    "hold_seconds": 90
+  }
+}

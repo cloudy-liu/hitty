@@ -1380,6 +1380,7 @@ mod tests {
                 name: "caf\u{fffd}.rs".into(),
                 path: unrepresentable_path(),
                 is_dir: false,
+                is_symlink: false,
                 ignored: false,
             }])),
         };
@@ -1553,6 +1554,7 @@ mod tests {
                 name: "widget.rs".into(),
                 path: PathBuf::from("/home/me/proj/src/widget.rs"),
                 is_dir: false,
+                is_symlink: false,
                 ignored: false,
             }])),
             ControlReply::Ok(ReplyOk::Output(Output {
