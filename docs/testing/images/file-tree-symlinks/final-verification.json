@@ -194,5 +194,59 @@
     "src/ui/i18n/zh.rs": "593280ba576b8e85687f63ea5f7fafb88a72b9bffc74b457f85f0215bc6a0195",
     "assets/icons/symlink.svg": "6adfd24048b475ef24b65bb691f9de6bbd67db50709f035f1e1c6e0e2065d52a",
     "scripts/file-tree-symlink-native.py": "2cb80e81e5853da3f4a0d82a930cd9578922243ecc962e64ef65fa5645560cb0"
+  },
+  "ci_followup": {
+    "initial_head": "27447ffafe8bd3e9a1df84df5f13747b4746608d",
+    "failed_check": "build & test (aarch64-apple-darwin)",
+    "failed_run_id": 48314423171,
+    "failed_job_id": 148339892300,
+    "failed_job_url": "https://github.com/cloudy-liu/hitty/actions/runs/48314423171/job/148339892300",
+    "cause": "The commit-detail idle harness omitted setup quiescence, allowing late setup callbacks to enter the zero-frame measurement.",
+    "fix": "Use the existing quiesce guard after repository setup and before idle measurement; make the detail test harness use native transport and readable local paths on Windows.",
+    "regression": {
+      "test": "ui::scm::detail::detail_gpui_tests::idle_probe_drains_a_delayed_setup_repaint",
+      "setup": "quiet pane with cursor blinking disabled; notify once after four virtual seconds",
+      "before": {
+        "quiesce_before_measurement": false,
+        "expected_frames": 0,
+        "observed_frames": 1,
+        "exit_code": 101
+      },
+      "after": {
+        "quiesce_before_measurement": true,
+        "expected_frames": 0,
+        "observed_frames": 0,
+        "exit_code": 0
+      }
+    },
+    "stress": {
+      "command": "ITERATIONS=20 cargo test --locked --features updater --bin hitty-app ui::scm::detail::detail_gpui_tests -- --nocapture",
+      "cases": 6,
+      "iterations_per_case": 20,
+      "exit_code": 0
+    },
+    "workspace": {
+      "command": "cargo test --locked --workspace --features updater",
+      "environment": {
+        "ITERATIONS": "1",
+        "PATH_append": "C:/Program Files/Git/usr/bin"
+      },
+      "exit_code": 0,
+      "totals": {
+        "passed": 3408,
+        "failed": 0,
+        "ignored": 14
+      }
+    },
+    "checks": {
+      "rustfmt": "passed",
+      "host boundary": "clean: 121 files",
+      "whitespace": "passed"
+    },
+    "scope": "Test-only helpers and regression coverage; no application rendering changes.",
+    "code_sha256": {
+      "src/ui/app.rs": "d734729cc185fcc90fd508f40d0d65f5bfd558541393ebf88996ec6b8fc519d7",
+      "src/ui/scm/detail.rs": "f31cb373aa07a076c5708381378c03a56389001f7056b0f8657626633ca0db42"
+    }
   }
 }

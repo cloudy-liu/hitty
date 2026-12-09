@@ -65,6 +65,15 @@ through JSON and deserialization from older hosts. The workspace suite
 includes the updater tests. On Windows, append the existing Git `usr/bin`
 directory to PATH for the suite's `cat` and `sleep` subprocesses.
 
-Final local validation: 3402 passed, 0 failed, 14 ignored.
+Initial local validation: 3402 passed, 0 failed, 14 ignored.
 Locked baseline/final builds, Rust formatting, the Host boundary guard and
 the staged whitespace check passed.
+
+CI follow-up: the Apple Silicon job exposed a commit-detail idle-test race.
+The detail harness now uses the same setup quiescence as the panel and graph
+harnesses, and its existing tests also run on Windows. A deterministic
+regression schedules one setup repaint after the old warmup; without the
+quiescence guard it reports 1 frame instead of 0. All six detail cases pass
+20 iterations each with the guard. Current workspace/updater validation:
+3408 passed, 0 failed, 14 ignored. Run IDs and reproduction evidence are in
+the verification record's `ci_followup` section.
