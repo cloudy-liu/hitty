@@ -1,0 +1,22 @@
+[
+  {
+    "case": "large-navigation",
+    "outline": false,
+    "source_bytes": 101027,
+    "virtualized": true,
+    "median_ms": 7.3219,
+    "p95_ms": 10.9206,
+    "worst_frame_ms": 2754.0258,
+    "repeats": 3
+  },
+  {
+    "case": "large-navigation",
+    "outline": true,
+    "source_bytes": 101027,
+    "virtualized": true,
+    "median_ms": 9.7978,
+    "p95_ms": 13.555,
+    "worst_frame_ms": 2751.3004,
+    "repeats": 3
+  }
+]

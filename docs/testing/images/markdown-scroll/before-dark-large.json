@@ -1,0 +1,56 @@
+{
+  "ready": true,
+  "title": "hitty document acceptance",
+  "os": "windows",
+  "scale_factor": 2.0,
+  "width": 1380.0,
+  "height": 760.0,
+  "dark": true,
+  "dock": false,
+  "right_panel": true,
+  "readme": false,
+  "history": false,
+  "history_width": null,
+  "history_height": null,
+  "history_profile": null,
+  "history_commits": null,
+  "files": [
+    "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-yrczh45k\\project\\README.md"
+  ],
+  "active": "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-yrczh45k\\project\\README.md",
+  "preview": true,
+  "open_files": 1,
+  "capture": "No GPU image requested",
+  "phase": "before",
+  "large": true,
+  "fixture": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-yrczh45k",
+  "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+  "binary_sha256": "286a29c2b1f46abca22466f0d5309201e159176ff25f4a937f317549ff45142b",
+  "captures": {
+    "top": {
+      "image": "before-dark-large-top.png",
+      "sha256": "e401747d0fece8c6d4e6294a7bfeefb1ca0b2a501313b4927ffcd723f5601037",
+      "capture": "hwnd=7408518 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=275119"
+    },
+    "clicked-section": {
+      "image": "before-dark-large-clicked-section.png",
+      "sha256": "8d6ad14e521d5e8e4e32625add43de006f7778c14654e2cefcc963735357994e",
+      "capture": "hwnd=7408518 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=286495"
+    },
+    "reading": {
+      "image": "before-dark-large-reading.png",
+      "sha256": "b58398d7263be5f4bd61632e2d1d7fbbcfb752ad0f14a7a3d3d98c42101b2e9b",
+      "capture": "hwnd=7408518 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=271499"
+    },
+    "end": {
+      "image": "before-dark-large-end.png",
+      "sha256": "97012044c56c60993ff7e9847df7a171d7d343b12d5deaa9f96d78f74d5750a7",
+      "capture": "hwnd=7408518 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=284114"
+    },
+    "home": {
+      "image": "before-dark-large-home.png",
+      "sha256": "7dfacc857c931e71ae0fb94cebb60d000c5fac8389452220991398ba84986d0d",
+      "capture": "hwnd=7408518 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=282819"
+    }
+  }
+}

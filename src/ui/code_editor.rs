@@ -3348,6 +3348,54 @@ mod tests {
     const TWO_HEADINGS: &str = "# Guide\n\n## Section\n\nRead here.\n";
 
     #[gpui::test]
+    fn filled_documents_avoid_terminal_paint_and_restore_the_same_pane(cx: &mut TestAppContext) {
+        use crate::core::config::DocumentLayout;
+        let (app, mut vcx) = markdown_window(cx);
+        let (terminal, _stream) = app.update_in(&mut vcx, |app, window, cx| {
+            let (terminal, stream) = crate::terminal::view::quiet_test_pane(9917, window, cx);
+            app.tabs[app.active].pane =
+                crate::ui::pane::Pane::leaf(crate::ui::pane::PaneSlot::Ready(terminal.clone()));
+            app.set_document_layout(DocumentLayout::Fill, cx);
+            cx.notify();
+            (terminal, stream)
+        });
+        let selector: &'static str =
+            Box::leak(format!("pane-leaf-{}", terminal.entity_id().as_u64()).into_boxed_str());
+        draw_frames(&mut vcx, 3);
+        assert!(vcx.debug_bounds(selector).is_some());
+        read_markdown(&app, &mut vcx, "/work/guide.md", TWO_HEADINGS, "section");
+        assert!(
+            vcx.debug_bounds(selector).is_none(),
+            "the filled document covers this terminal"
+        );
+        app.update_in(&mut vcx, |app, _, cx| {
+            app.set_document_layout(DocumentLayout::Dock, cx)
+        });
+        draw_frames(&mut vcx, 4);
+        assert!(
+            vcx.debug_bounds(selector).is_some(),
+            "a docked document leaves its terminal visible"
+        );
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor_remove_file(0, window, cx)
+        });
+        draw_frames(&mut vcx, 4);
+        assert!(
+            vcx.debug_bounds(selector).is_some(),
+            "closing the document restores terminal paint"
+        );
+        app.read_with(&vcx, |app, _| {
+            assert!(
+                app.tabs[app.active]
+                    .pane
+                    .leaves()
+                    .iter()
+                    .any(|pane| pane.entity_id() == terminal.entity_id())
+            );
+        });
+    }
+
+    #[gpui::test]
     fn markdown_outline_highlights_reading_position_and_reveals_the_current_heading(
         cx: &mut TestAppContext,
     ) {
@@ -3365,7 +3413,7 @@ mod tests {
                     source.push_str(&"Reading this section.\n\n".repeat(paragraphs));
                 }
             }
-            assert_eq!(source.len() >= 32 * 1024, paragraphs == 64);
+            assert_eq!(source.len() >= 8 * 1024, paragraphs == 64);
             read_markdown(
                 &app,
                 &mut vcx,
@@ -3443,6 +3491,8 @@ mod tests {
             );
 
             // Browsing the Outline itself must not pull it back to the current entry.
+            let reading_offset =
+                reading.read_with(&vcx, |reading, cx| reading.profile_scroll_offset(cx));
             vcx.simulate_event(gpui::ScrollWheelEvent {
                 position: panel.center(),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(2000.))),
@@ -3450,9 +3500,16 @@ mod tests {
                 touch_phase: gpui::TouchPhase::Moved,
             });
             draw_frames(&mut vcx, 3);
-            app.read_with(&vcx, |app, _| {
-                assert_eq!(app.right_panel.scroll.offset().y, px(0.))
-            });
+            assert!(vcx.debug_bounds("outline-heading-guide").is_some());
+            assert!(
+                vcx.debug_bounds("outline-active-heading-section-39")
+                    .is_none()
+            );
+            assert_eq!(
+                reading.read_with(&vcx, |reading, cx| reading.profile_scroll_offset(cx)),
+                reading_offset,
+                "browsing the Outline must leave the document in place"
+            );
             vcx.simulate_keystrokes("home");
             draw_frames(&mut vcx, 5);
             assert!(vcx.debug_bounds("outline-active-heading-guide").is_some());
@@ -3528,7 +3585,7 @@ mod tests {
                 "> More text in the same quote.\n>\n".repeat(30),
                 "Later paragraph.\n\n".repeat(30),
             );
-            assert_eq!(source.len() >= 32 * 1024, paragraphs == 1800);
+            assert_eq!(source.len() >= 8 * 1024, paragraphs == 1800);
             read_markdown(&app, &mut vcx, &path, &source, "标题-1");
             let reading = app.read_with(&vcx, |app, _| {
                 app.tab_code()

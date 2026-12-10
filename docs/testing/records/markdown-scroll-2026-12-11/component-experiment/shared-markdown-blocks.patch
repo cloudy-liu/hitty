@@ -1,0 +1,92 @@
+diff --git a/crates/ui/src/text/document.rs b/crates/ui/src/text/document.rs
+index f69022db..4fcb3f0a 100644
+--- a/crates/ui/src/text/document.rs
++++ b/crates/ui/src/text/document.rs
+@@ -6,0 +7 @@ use crate::text::node::{BlockNode, NodeContext};
++use std::sync::Arc;
+@@ -12 +13,2 @@ pub(crate) struct ParsedDocument {
+-    pub(crate) blocks: Vec<BlockNode>,
++    // Virtual lists retain a document snapshot; only parsing needs to mutate it.
++    pub(crate) blocks: Arc<Vec<BlockNode>>,
+@@ -73 +75,4 @@ impl ParsedDocument {
+-        visit(&mut self.blocks, &mut Default::default());
++        visit(
++            Arc::make_mut(&mut self.blocks).as_mut_slice(),
++            &mut Default::default(),
++        );
+diff --git a/crates/ui/src/text/format/html.rs b/crates/ui/src/text/format/html.rs
+index 3c3d4325..0078cfdc 100644
+--- a/crates/ui/src/text/format/html.rs
++++ b/crates/ui/src/text/format/html.rs
+@@ -78 +78 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
+-        blocks: vec![node],
++        blocks: vec![node].into(),
+@@ -947,0 +948 @@ mod tests {
++                .into()
+@@ -968,0 +970 @@ mod tests {
++                .into()
+diff --git a/crates/ui/src/text/format/markdown.rs b/crates/ui/src/text/format/markdown.rs
+index b6c21708..2ab414af 100644
+--- a/crates/ui/src/text/format/markdown.rs
++++ b/crates/ui/src/text/format/markdown.rs
+@@ -322 +322,3 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
+-                if let Some(inline_text) = append_inline_html_blocks(paragraph, el.blocks) {
++                if let Some(inline_text) =
++                    append_inline_html_blocks(paragraph, std::sync::Arc::unwrap_or_clone(el.blocks))
++                {
+@@ -389 +391 @@ fn ast_to_document(
+-        blocks,
++        blocks: blocks.into(),
+@@ -516 +518 @@ fn ast_to_node(
+-                children: el.blocks,
++                children: std::sync::Arc::unwrap_or_clone(el.blocks),
+diff --git a/crates/ui/src/text/state.rs b/crates/ui/src/text/state.rs
+index 22f3b073..b58e5007 100644
+--- a/crates/ui/src/text/state.rs
++++ b/crates/ui/src/text/state.rs
+@@ -859 +859 @@ fn parse_content(
+-        && let Some(last_block) = content.document.blocks.pop()
++        && let Some(last_block) = Arc::make_mut(&mut content.document.blocks).pop()
+@@ -880 +880,2 @@ fn parse_content(
+-        content.document.blocks.extend(new_document.blocks);
++        Arc::make_mut(&mut content.document.blocks)
++            .extend(Arc::unwrap_or_clone(new_document.blocks));
+@@ -895,0 +897,38 @@ mod tests {
++    #[test]
++    fn parsed_document_clones_share_blocks_and_appends_preserve_snapshots() {
++        let mut options = UpdateOptions {
++            revision: 1,
++            pending_text: "# First\n\nOriginal paragraph.\n".to_string(),
++            append: false,
++            highlight_theme: HighlightTheme::default_light(),
++            markdown_extensions: Arc::default(),
++        };
++        let content =
++            parse_content(TextViewFormat::Markdown, ParsedContent::default(), &options).unwrap();
++        let snapshot = content.clone();
++        assert!(Arc::ptr_eq(
++            &content.document.blocks,
++            &snapshot.document.blocks
++        ));
++        let original_count = snapshot.document.blocks.len();
++        let original_text = snapshot.document.text();
++
++        options.revision = 2;
++        options.pending_text = "\n## Next\n\nNew paragraph.\n".to_string();
++        options.append = true;
++        let updated = parse_content(TextViewFormat::Markdown, content, &options).unwrap();
++
++        assert!(!Arc::ptr_eq(
++            &updated.document.blocks,
++            &snapshot.document.blocks
++        ));
++        assert_eq!(
++            snapshot.document.source.as_str(),
++            "# First\n\nOriginal paragraph.\n"
++        );
++        assert_eq!(snapshot.document.blocks.len(), original_count);
++        assert_eq!(snapshot.document.text(), original_text);
++        assert!(updated.document.blocks.len() > original_count);
++        assert!(updated.document.text().contains("New paragraph."));
++    }
++

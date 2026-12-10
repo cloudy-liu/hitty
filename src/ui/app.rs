@@ -8226,7 +8226,17 @@ impl Render for HittyApp {
             .get(self.active)
             .and_then(|t| t.pane.focused_or_first(window, cx))
             .and_then(|leaf| self.render_ssh_status_strip(&leaf, cx));
-        let body = match self.tabs.get(self.active) {
+        let document_dock_px = self.document_dock_px(window, cx);
+        // Filled documents paint an opaque workspace surface. Keep processing
+        // their sessions, but do not lay out and paint a terminal underneath.
+        let document_covers_terminal =
+            document_dock_px.is_none() && self.document_front().is_some();
+        let body = match self
+            .tabs
+            .get(self.active)
+            .filter(|_| !document_covers_terminal)
+        {
+            None if document_covers_terminal => div().size_full().into_any_element(),
             None => self.render_home(cx).into_any_element(),
             Some(active_tab) => {
                 let maximized = self.maximized.as_ref().filter(|leaf| {
@@ -8295,7 +8305,6 @@ impl Render for HittyApp {
         // pair and starts choosing between them. Filling, nothing changes: both
         // are rendered, ordered by `overlay_top`, and the front one wins on
         // paint order as it always has.
-        let document_dock_px = self.document_dock_px(window, cx);
         // Where the docked header sits. Everywhere but macOS the title bar
         // spans the workspace and leaves the strip above the column empty, so
         // the header goes up into it; on macOS the column already reaches the
