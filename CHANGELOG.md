@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.5 - 2026-12-10
+
+- Manage, reorder, and customize sidebar quick launch entries (cloudy-liu/hitty#80).
+- Identify symbolic links in Files at a glance with a curved arrow (cloudy-liu/hitty#81).
+- Open Settings from the fixed session sidebar footer (cloudy-liu/hitty#78).
+- Keep local folders visible after their last session closes (cloudy-liu/hitty#72).
+- Refresh sidebar Git Diff totals automatically after commits (cloudy-liu/hitty#79).
+
+See the [release notes](docs/releases/hitty-v0.5.5.md) for scope and limitations.
+
 ## v0.5.4 - 2026-11-27
 
 - Open the current working directory from Info and collapse long Agent
