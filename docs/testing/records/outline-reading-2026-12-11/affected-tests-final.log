@@ -4,7 +4,7 @@ cargo :     Blocking waiting for file lock on build directory
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (    Blocking wa...build directory:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
- 
+
 warning: unused import: `Mutex`
  --> crates\hitty-core\src\daemon\duplex.rs:2:22
   |

@@ -4,7 +4,7 @@ cargo : warning: unused import: `Mutex`
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (warning: unused import: `Mutex`:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
- 
+
  --> crates\hitty-core\src\daemon\duplex.rs:2:22
   |
 2 | use std::sync::{Arc, Mutex};
@@ -193,7 +193,7 @@ warning: multiple variants are never constructed
      |
      = note: `L10nKey` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during
  dead code analysis
-     = note: this warning originates in the macro `l10n_keys` (in Nightly builds, run with -Z macro-backtrace for more 
+     = note: this warning originates in the macro `l10n_keys` (in Nightly builds, run with -Z macro-backtrace for more
 info)
 
 warning: function `t_select` is never used

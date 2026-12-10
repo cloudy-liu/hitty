@@ -4,7 +4,7 @@ python : Traceback (most recent call last):
 +      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
- 
+
   File "<stdin>", line 6, in <module>
   File "D:\gh-prj\hitty\scripts/outline-reading-native.py", line 36, in check_final_heading_highlight
     assert pixel["r"] > 30 and max(pixel.values()) - min(pixel.values()) < 5, (

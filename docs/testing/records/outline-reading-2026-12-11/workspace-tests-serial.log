@@ -4,7 +4,7 @@ cargo : warning: unused import: `Mutex`
 +                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (warning: unused import: `Mutex`:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
- 
+
  --> crates\hitty-core\src\daemon\duplex.rs:2:22
   |
 2 | use std::sync::{Arc, Mutex};
