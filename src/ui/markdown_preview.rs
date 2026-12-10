@@ -970,6 +970,11 @@ impl MarkdownPreview {
     }
 
     #[cfg(any(test, feature = "markdown-visual-tests"))]
+    pub(crate) fn profile_is_virtualized(&self) -> bool {
+        self.virtualized
+    }
+
+    #[cfg(any(test, feature = "markdown-visual-tests"))]
     pub(crate) fn profile_scroll_offset(&self, cx: &App) -> gpui::Point<Pixels> {
         if self.virtualized {
             self.text

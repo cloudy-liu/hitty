@@ -70,6 +70,8 @@ struct Options {
     #[serde(default)]
     history_profile: bool,
     #[serde(default)]
+    markdown_profile: Option<PathBuf>,
+    #[serde(default)]
     hover_at: Option<[f32; 2]>,
     #[serde(default)]
     assert_native_clear: Option<[f32; 2]>,
@@ -522,6 +524,74 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 } else {
                     None
                 };
+                if let Some(output) = &options.markdown_profile {
+                    let reading = app.read_with(cx, |app, _| {
+                        app.tab_code().unwrap().active_file().unwrap().reading.clone().unwrap()
+                    });
+                    // Hidden native fixtures need an explicit first draw to
+                    // start the Outline parse, then yield for its UI completion.
+                    let deadline = Instant::now() + Duration::from_secs(30);
+                    loop {
+                        cx.update_window(handle.into(), |_, window, cx| {
+                            let _ = window.draw(cx);
+                        }).unwrap();
+                        if !options.right_panel || app.read_with(cx, |app, cx| app.markdown_outline_for_profile(cx).is_some_and(|count| count > 0)) {
+                            break;
+                        }
+                        assert!(Instant::now() < deadline, "Outline did not settle before profiling");
+                        cx.background_executor().timer(Duration::from_millis(50)).await;
+                    }
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    for _ in 0..3 {
+                        cx.update_window(handle.into(), |_, window, cx| {
+                            let _ = window.draw(cx);
+                        }).unwrap();
+                    }
+                    let outline_headings = app.read_with(cx, |app, cx| app.markdown_outline_for_profile(cx));
+                    let mut samples = Vec::new();
+                    let mut details = Vec::new();
+                    let mut min_offset = 0_f32;
+                    for frame in 0..110 {
+                        cx.update_window(handle.into(), |_, window, cx| {
+                            let viewport = reading.read(cx).profile_scroll_bounds(cx);
+                            let started = Instant::now();
+                            window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                position: point(viewport.right() - px(12.), viewport.center().y),
+                                delta: ScrollDelta::Pixels(point(px(0.), px(if frame < 55 { -120. } else { 120. }))),
+                                ..Default::default()
+                            }), cx);
+                            let event_ms = started.elapsed().as_secs_f64() * 1000.;
+                            let draw_started = Instant::now();
+                            let _ = window.draw(cx);
+                            let draw_ms = draw_started.elapsed().as_secs_f64() * 1000.;
+                            let elapsed = started.elapsed().as_secs_f64() * 1000.;
+                            reading.read(cx).verify_profile_scroll_frame(cx);
+                            let offset = reading.read(cx).profile_scroll_offset(cx).y.as_f32();
+                            min_offset = min_offset.min(offset);
+                            details.push(serde_json::json!({"frame": frame, "cpu_ms": elapsed, "event_ms": event_ms, "draw_ms": draw_ms, "offset": offset}));
+                            if frame >= 10 { samples.push(elapsed); }
+                        }).unwrap();
+                    }
+                    assert!(min_offset < -500., "profile must scroll the production Markdown pane");
+                    samples.sort_by(f64::total_cmp);
+                    let result = serde_json::json!({
+                        "source_bytes": std::fs::metadata(&files[options.active]).unwrap().len(),
+                        "window": [options.width, options.height],
+                        "dpi_scale": cx.update_window(handle.into(), |_, window, _| window.scale_factor()).unwrap(),
+                        "outline": options.right_panel,
+                        "outline_headings": outline_headings,
+                        "virtualized": reading.read_with(cx, |reading, _| reading.profile_is_virtualized()),
+                        "samples": samples.len(), "warmup_frames": 10,
+                        "median_ms": samples[samples.len()/2],
+                        "p95_ms": samples[samples.len()*95/100],
+                        "max_ms": samples[samples.len()-1],
+                        "min_scroll_offset": min_offset,
+                        "frames": details,
+                        "measurement": "native event dispatch plus GPUI CPU layout/prepaint/paint; excludes GPU execution and presentation",
+                    });
+                    std::fs::write(output, serde_json::to_vec_pretty(&result).unwrap()).unwrap();
+                    eprintln!("NATIVE_DOCUMENT_MARKDOWN_PROFILE {}", output.display());
+                }
                 let evidence = cx
                     .update_window(handle.into(), |_, window, cx| {
                         window.set_window_title(if options.history {

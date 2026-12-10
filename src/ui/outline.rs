@@ -339,6 +339,18 @@ fn markdown_headings(source: &str) -> Vec<Heading> {
 }
 
 impl HittyApp {
+    #[cfg(feature = "markdown-visual-tests")]
+    pub(crate) fn markdown_outline_for_profile(&self, cx: &gpui::App) -> Option<usize> {
+        let front = self.front_markdown_preview(cx)?;
+        let outline = &self.right_panel.outline;
+        (!outline.loading
+            && outline
+                .markdown
+                .as_ref()
+                .is_some_and(|(owner, source)| *owner == front.owner && *source == front.source))
+        .then_some(outline.headings.len())
+    }
+
     pub(crate) fn render_panel_outline(
         &mut self,
         window: &mut Window,
