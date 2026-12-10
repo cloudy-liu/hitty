@@ -3029,6 +3029,7 @@ mod tests {
             name: name.to_string(),
             path: path.to_path_buf(),
             is_dir: false,
+            is_symlink: false,
             ignored: false,
         };
         let mut hits = vec![

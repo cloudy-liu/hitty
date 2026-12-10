@@ -1,0 +1,252 @@
+{
+  "baseline_commit": "9351c4ad2b43d1a6a34ef39b468a48542e323135",
+  "branch": "feat/file-tree-symlink-badges",
+  "badge_px": 8,
+  "build": {
+    "command": "cargo build --locked --features markdown-visual-tests --bin hitty-app",
+    "baseline_exit_code": 0,
+    "final_exit_code": 0
+  },
+  "tests": {
+    "command": "cargo test --locked --workspace --features updater",
+    "exit_code": 0,
+    "environment": {
+      "PATH_append": "C:/Program Files/Git/usr/bin"
+    },
+    "totals": {
+      "passed": 3402,
+      "failed": 0,
+      "ignored": 14
+    },
+    "suite_results": [
+      {
+        "status": "ok",
+        "passed": 1913,
+        "failed": 0,
+        "ignored": 7
+      },
+      {
+        "status": "ok",
+        "passed": 32,
+        "failed": 0,
+        "ignored": 1
+      },
+      {
+        "status": "ok",
+        "passed": 138,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 1289,
+        "failed": 0,
+        "ignored": 5
+      },
+      {
+        "status": "ok",
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 10,
+        "failed": 0,
+        "ignored": 1
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      },
+      {
+        "status": "ok",
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0
+      }
+    ]
+  },
+  "checks": {
+    "cargo fmt --all -- --check": "passed",
+    "git diff --staged --check": "passed",
+    "host boundary": "clean: 121 files",
+    "impeccable detect": "[]",
+    "approved SVG matches implementation": true
+  },
+  "visual": {
+    "capture_method": "PrintWindow",
+    "viewport": [
+      1000,
+      640
+    ],
+    "display_scale": 2.0,
+    "panel_width": 260,
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "before_after_settings_match": true,
+    "inspected": [
+      "Before and After tree in both themes",
+      "After hover tooltip in both themes"
+    ],
+    "link_kind": "real Windows directory junction",
+    "acceptance": "partial",
+    "unverified": [
+      "native ordinary file symbolic link appearance (Windows lacks creation privilege)",
+      "macOS native visual appearance"
+    ],
+    "pr_state": "draft until missing visual acceptance is resolved or explicitly accepted"
+  },
+  "images_sha256": {
+    "final-before/dark-tree-panel.png": "42daf3d5d2b6823a8476f1345d4d29166c28918ff0d80549f5d2a35f99c72c59",
+    "final-before/dark-tree.png": "71d38d4ede553bd58c8eccbb42053389533e5c9a7aad2d19839bdc7605cab0fa",
+    "final-before/light-tree-panel.png": "51e4763db82a25a539869f3f33ac7c6bb34c4062486f6536b98d1778d6913fb1",
+    "final-before/light-tree.png": "d67248c49bfb852e58456d49609aa6ab2df01a70ffd8d3e7ff4480e39a0724b7",
+    "final-after/dark-tooltip-panel.png": "4dfba2a9ce3e128e87c4628066ea5ec9efd6aa5b56e8e54ab1c6ae2eb72f6e61",
+    "final-after/dark-tooltip.png": "7c344eca4371ba9c55340fb675ab686dde394f746d94c7e29207e0bbe8529eea",
+    "final-after/dark-tree-panel.png": "d0b71ec37abb180ece45f543dadd0de8e08a9a8faaaf19bb1aad077a38071743",
+    "final-after/dark-tree.png": "ad76739c871311e79e8b1f911f6ba67289a5da6c2fb2b680953c7a4595900791",
+    "final-after/light-tooltip-panel.png": "f6efb03a07d065711c5ff908424ab0b11f142674d60239e9dace1c6d33ba7cc4",
+    "final-after/light-tooltip.png": "d9f4bae0bf01adab1e09ead5e9456312d8eafa03d7ee81205fb16b0249f7fabd",
+    "final-after/light-tree-panel.png": "fe624e08c52ef46a96bf7b39b7dea0acd78bdcd30a1803ba2737e617651b94e7",
+    "final-after/light-tree.png": "18da0fd7b8694b4051b0ac4306f1036f2638265f32c009fac38fa9db4f5706b9"
+  },
+  "code_sha256": {
+    "crates/hitty-core/src/daemon/control.rs": "b0fd861da93a5f7b47e4f4cca4be2d4f2f8cf95d488c188a7bc3a81fdfc0783e",
+    "crates/hitty-core/src/host/local.rs": "dbdf92b209088e095ccd7678ad15574bb70d04a66d94a1e0cee8c849df7f1fa3",
+    "crates/hitty-core/src/host/mod.rs": "799ed4740ff6f3edfdcbdecda4b2ef9228cbbe48dbe8f93d8d223cf93d4f6250",
+    "crates/hitty-core/src/host/server.rs": "d65bd292cc8496965bf7fd8f148c7e379b0ed94885cf80d8b499e1679baeaf3c",
+    "src/ui/assets.rs": "66f311cd7cd28a2105d88df8518175841ef0839217724752a8e27fc3aee8e3a4",
+    "src/ui/file_tree.rs": "3fb166960622951772b4ab0d4515c6cd542d36526c662d94dd25510f28fcf059",
+    "src/ui/i18n/en.rs": "9b3295198c608677ef02b414167ec3f1e4cc70195a84a6cde076df1e93f57f65",
+    "src/ui/i18n/ja.rs": "d6e0de29380ebc3162703a155cf5ac5a5c1c1ee2824ca66645d86d97e0b8b7cf",
+    "src/ui/i18n/mod.rs": "22f4e70141973e7aab05cb843f000dbda3cb9581d39aebe7b780def0b4aa3d59",
+    "src/ui/i18n/zh.rs": "593280ba576b8e85687f63ea5f7fafb88a72b9bffc74b457f85f0215bc6a0195",
+    "assets/icons/symlink.svg": "6adfd24048b475ef24b65bb691f9de6bbd67db50709f035f1e1c6e0e2065d52a",
+    "scripts/file-tree-symlink-native.py": "2cb80e81e5853da3f4a0d82a930cd9578922243ecc962e64ef65fa5645560cb0"
+  },
+  "ci_followup": {
+    "initial_head": "27447ffafe8bd3e9a1df84df5f13747b4746608d",
+    "failed_check": "build & test (aarch64-apple-darwin)",
+    "failed_run_id": 48314423171,
+    "failed_job_id": 148339892300,
+    "failed_job_url": "https://github.com/cloudy-liu/hitty/actions/runs/48314423171/job/148339892300",
+    "cause": "The commit-detail idle harness omitted setup quiescence, allowing late setup callbacks to enter the zero-frame measurement.",
+    "fix": "Use the existing quiesce guard after repository setup and before idle measurement; make the detail test harness use native transport and readable local paths on Windows.",
+    "regression": {
+      "test": "ui::scm::detail::detail_gpui_tests::idle_probe_drains_a_delayed_setup_repaint",
+      "setup": "quiet pane with cursor blinking disabled; notify once after four virtual seconds",
+      "before": {
+        "quiesce_before_measurement": false,
+        "expected_frames": 0,
+        "observed_frames": 1,
+        "exit_code": 101
+      },
+      "after": {
+        "quiesce_before_measurement": true,
+        "expected_frames": 0,
+        "observed_frames": 0,
+        "exit_code": 0
+      }
+    },
+    "stress": {
+      "command": "ITERATIONS=20 cargo test --locked --features updater --bin hitty-app ui::scm::detail::detail_gpui_tests -- --nocapture",
+      "cases": 6,
+      "iterations_per_case": 20,
+      "exit_code": 0
+    },
+    "workspace": {
+      "command": "cargo test --locked --workspace --features updater",
+      "environment": {
+        "ITERATIONS": "1",
+        "PATH_append": "C:/Program Files/Git/usr/bin"
+      },
+      "exit_code": 0,
+      "totals": {
+        "passed": 3408,
+        "failed": 0,
+        "ignored": 14
+      }
+    },
+    "checks": {
+      "rustfmt": "passed",
+      "host boundary": "clean: 121 files",
+      "whitespace": "passed"
+    },
+    "scope": "Test-only helpers and regression coverage; no application rendering changes.",
+    "code_sha256": {
+      "src/ui/app.rs": "d734729cc185fcc90fd508f40d0d65f5bfd558541393ebf88996ec6b8fc519d7",
+      "src/ui/scm/detail.rs": "f31cb373aa07a076c5708381378c03a56389001f7056b0f8657626633ca0db42"
+    }
+  }
+}

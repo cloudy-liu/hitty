@@ -40,6 +40,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::TreeDirUnreadable => "Could not be read",
         L10nKey::TreeSearchCapped => "First {n} matches",
         L10nKey::TreeSearchFailed => "Search failed",
+        L10nKey::TreeSymbolicLink => "Symbolic link",
         L10nKey::FileChangedOnDisk => "File changed on disk",
         L10nKey::Reload => "Reload",
         L10nKey::KeepMine => "Keep mine",

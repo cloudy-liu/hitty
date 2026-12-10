@@ -216,6 +216,7 @@ impl Host for LocalHost {
                             name: e.name,
                             path,
                             is_dir: e.is_dir,
+                            is_symlink: e.is_symlink,
                             ignored: e.ignored,
                         });
                         if out.len() >= limit {
