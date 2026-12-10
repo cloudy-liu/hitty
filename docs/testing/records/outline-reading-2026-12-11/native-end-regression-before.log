@@ -1,0 +1,12 @@
+python : Traceback (most recent call last):
+所在位置 行:9 字符: 6
++ '@ | python - *> target/outline-reading-verification/native-end-regre ...
++      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "<stdin>", line 6, in <module>
+  File "D:\gh-prj\hitty\scripts/outline-reading-native.py", line 36, in check_final_heading_highlight
+    assert pixel["r"] > 30 and max(pixel.values()) - min(pixel.values()) < 5, (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: the final heading must have the selected-row background: {'g': 8, 'r': 8, 'b': 8}

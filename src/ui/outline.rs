@@ -1,5 +1,6 @@
 use gpui::{
-    AnyElement, Context, Entity, EntityId, SharedString, Window, div, prelude::*, px, rems,
+    AnyElement, Context, Entity, EntityId, FontWeight, SharedString, Window, div, prelude::*, px,
+    rems,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use std::collections::HashSet;
@@ -41,6 +42,8 @@ pub(crate) struct OutlineState {
     markdown: Option<(EntityId, SharedString)>,
     headings: Vec<Heading>,
     loading: bool,
+    active_anchor: Option<String>,
+    revealed_anchor: Option<String>,
     /// Whether the panel is showing Outline for the document in front because
     /// of the follow rather than because the reader asked for it. Decided once
     /// a frame by [`HittyApp::sync_outline_follow`], and the one answer
@@ -347,6 +350,10 @@ impl HittyApp {
                 self.sync_markdown_outline(front.owner, front.source.clone(), cx);
                 let owner = front.owner;
                 let headings = self.right_panel.outline.headings.clone();
+                let active = front.reading.read(cx).outline_heading(&headings, cx);
+                let reveal = active != self.right_panel.outline.revealed_anchor;
+                self.right_panel.outline.active_anchor = active.clone();
+                self.right_panel.outline.revealed_anchor = active.clone();
                 let mut body = v_flex().px_2().py_1().gap_1();
                 body = body.child(
                     div()
@@ -370,11 +377,15 @@ impl HittyApp {
                     }
                     let target = front.reading.clone();
                     let anchor = heading.anchor.clone();
+                    let selected = active.as_deref() == Some(heading.anchor.as_str());
+                    let active_selector = format!("outline-active-heading-{}", heading.anchor);
+                    let scroll = self.right_panel.scroll.clone();
                     let selector = format!("outline-heading-{}", heading.anchor);
                     body = body.child(
                         h_flex()
                             .id(SharedString::from(selector.clone()))
                             .debug_selector(move || selector.clone())
+                            .relative()
                             .items_center()
                             .gap_2()
                             .pl(px(8. + f32::from(heading.depth.saturating_sub(1)) * 12.))
@@ -382,7 +393,11 @@ impl HittyApp {
                             .py_1()
                             .rounded(px(5.))
                             .cursor_pointer()
-                            .hover(|s| s.bg(cx.theme().secondary))
+                            .when(selected, |row| {
+                                row.bg(cx.theme().list_active)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(!selected, |row| row.hover(|s| s.bg(cx.theme().secondary)))
                             .child(
                                 div()
                                     .flex_none()
@@ -395,8 +410,39 @@ impl HittyApp {
                                     .min_w_0()
                                     .truncate()
                                     .text_size(rems(13. / 16.))
+                                    .when(selected, |label| {
+                                        label.debug_selector(move || active_selector.clone())
+                                    })
                                     .child(heading.text),
                             )
+                            .when(selected && reveal, |row| {
+                                row.child(
+                                    gpui::canvas(
+                                        move |bounds, window, _| {
+                                            let viewport = scroll.bounds();
+                                            let delta = if bounds.top() < viewport.top() {
+                                                viewport.top() - bounds.top()
+                                            } else if bounds.bottom() > viewport.bottom() {
+                                                viewport.bottom() - bounds.bottom()
+                                            } else {
+                                                return;
+                                            };
+                                            let offset = scroll.offset();
+                                            scroll.set_offset(gpui::point(
+                                                offset.x,
+                                                (offset.y + delta)
+                                                    .clamp(-scroll.max_offset().y, px(0.)),
+                                            ));
+                                            window.refresh();
+                                        },
+                                        |_, _, _, _| {},
+                                    )
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full(),
+                                )
+                            })
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 if app
                                     .tab_code()
@@ -609,6 +655,46 @@ impl HittyApp {
             false
         };
         self.right_panel.outline.follow_showing = follow;
+        if !self.right_panel_open(cx)
+            || self.right_panel_shown_tab() != RightPanelTab::Outline
+            || front.is_none()
+        {
+            self.right_panel.outline.revealed_anchor = None;
+        }
+    }
+
+    /// Called after the cached reading view lays out, including frames that
+    /// scroll without rendering the application. Only a section change needs
+    /// to invalidate the surrounding panel.
+    pub(crate) fn sync_markdown_outline_position(
+        &mut self,
+        owner: EntityId,
+        reading: &crate::ui::markdown_preview::MarkdownPreview,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.right_panel_open(cx)
+            || self.right_panel_shown_tab() != RightPanelTab::Outline
+            || self.document_front() != Some(crate::ui::app::OverlayTop::Code)
+            || !self
+                .tab_code()
+                .and_then(|code| code.active_file())
+                .is_some_and(|file| file.preview && file.input.entity_id() == owner)
+            || !self
+                .right_panel
+                .outline
+                .markdown
+                .as_ref()
+                .is_some_and(|(id, source)| {
+                    *id == owner && *source == reading.text.read(cx).source()
+                })
+        {
+            return;
+        }
+        let active = reading.outline_heading(&self.right_panel.outline.headings, cx);
+        if active != self.right_panel.outline.active_anchor {
+            self.right_panel.outline.active_anchor = active;
+            cx.notify();
+        }
     }
 
     /// Hands the panel back to the reader's choice, for as long as this
@@ -723,6 +809,8 @@ impl HittyApp {
         self.right_panel.outline.markdown = Some(key.clone());
         self.right_panel.outline.headings.clear();
         self.right_panel.outline.loading = true;
+        self.right_panel.outline.active_anchor = None;
+        self.right_panel.outline.revealed_anchor = None;
         let task = cx.background_spawn(async move { markdown_headings(&source) });
         cx.spawn(async move |app, cx| {
             let headings = task.await;

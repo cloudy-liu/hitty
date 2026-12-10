@@ -1,0 +1,56 @@
+{
+  "ready": true,
+  "title": "hitty document acceptance",
+  "os": "windows",
+  "scale_factor": 2.0,
+  "width": 1380.0,
+  "height": 760.0,
+  "dark": true,
+  "dock": false,
+  "right_panel": true,
+  "readme": false,
+  "history": false,
+  "history_width": null,
+  "history_height": null,
+  "history_profile": null,
+  "history_commits": null,
+  "files": [
+    "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-_euu5lbd\\project\\README.md"
+  ],
+  "active": "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-_euu5lbd\\project\\README.md",
+  "preview": true,
+  "open_files": 1,
+  "capture": "No GPU image requested",
+  "phase": "before",
+  "large": true,
+  "fixture": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-_euu5lbd",
+  "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+  "binary_sha256": "d3223a83ae4205218b7a47d50d9c18378ee879a9a606d452b39d5e75e54fb48f",
+  "captures": {
+    "top": {
+      "image": "before-dark-large-top.png",
+      "sha256": "6e635de70b2dfec85a432b2348f396ba6cfff7ffc7b3e4b3740ffb1031cc0222",
+      "capture": "hwnd=12453552 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=274657"
+    },
+    "clicked-section": {
+      "image": "before-dark-large-clicked-section.png",
+      "sha256": "d0788fc5312210901c975fe1e6728562168dc4c3329db509c3e8ddff150bc4f2",
+      "capture": "hwnd=12453552 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=285807"
+    },
+    "reading": {
+      "image": "before-dark-large-reading.png",
+      "sha256": "1b0408bca7118049d3062b791d9d0333fc0e46f8258ea09985f88db1e419c995",
+      "capture": "hwnd=12453552 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=270797"
+    },
+    "end": {
+      "image": "before-dark-large-end.png",
+      "sha256": "9a4b0a1e92c524442b31fb0f13935dd93c849ff362be3aa909c936f3a970d80f",
+      "capture": "hwnd=12453552 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=275943"
+    },
+    "home": {
+      "image": "before-dark-large-home.png",
+      "sha256": "577be07d7a4877d684512a49e35d16201650354a8aa78de59e82d69826f0b557",
+      "capture": "hwnd=12453552 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=275258"
+    }
+  }
+}

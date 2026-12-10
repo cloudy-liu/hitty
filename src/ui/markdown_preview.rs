@@ -788,6 +788,80 @@ impl MarkdownPreview {
         cx.notify();
     }
 
+    pub(crate) fn outline_heading(
+        &self,
+        headings: &[crate::ui::outline::Heading],
+        cx: &App,
+    ) -> Option<String> {
+        let text = self.text.read(cx);
+        let list = self.virtualized.then(|| text.list_state());
+        let (viewport, offset, max) = if let Some(list) = &list {
+            (
+                list.viewport_bounds(),
+                list.scroll_px_offset_for_scrollbar(),
+                list.max_offset_for_scrollbar(),
+            )
+        } else {
+            (
+                self.scroll.bounds(),
+                self.scroll.offset(),
+                self.scroll.max_offset(),
+            )
+        };
+        if viewport.size.height <= px(0.) || self.is_loading(cx) {
+            return None;
+        }
+        // Anchor navigation places headings 12px below the viewport top. Keep
+        // that same reading line, including a pixel for layout rounding.
+        let top = viewport.top() + px(13.);
+        // A virtual list's scrollbar maximum excludes its padding, so its
+        // actual end can lie beyond that maximum. Confirm the last item's
+        // bottom too: the maximum is frozen while dragging the scrollbar.
+        let at_end = max.y > px(0.)
+            && offset.y <= -max.y + px(1.)
+            && list.as_ref().is_none_or(|list| {
+                list.item_count()
+                    .checked_sub(1)
+                    .and_then(|index| list.bounds_for_item(index))
+                    .is_some_and(|bounds| {
+                        bounds.bottom() > viewport.top()
+                            && bounds.bottom() <= viewport.bottom() + px(1.)
+                    })
+            });
+        let mut first = None;
+        let mut active = None;
+        for heading in headings {
+            let Some(index) = text.anchor_index(&heading.anchor) else {
+                continue;
+            };
+            first.get_or_insert_with(|| heading.anchor.clone());
+            // Offscreen virtual blocks retain their last painted coordinates.
+            // Use logical order there; only visible blocks have fresh bounds.
+            let before = list
+                .as_ref()
+                .is_some_and(|list| index < list.logical_scroll_top().item_ix);
+            let visible = list
+                .as_ref()
+                .is_none_or(|list| list.item_is_below_viewport(index) == Some(false));
+            if at_end
+                || before
+                || visible
+                    && text
+                        .anchor_bounds(&heading.anchor)
+                        .is_some_and(|bounds| bounds.top() <= top)
+            {
+                active = Some(heading.anchor.clone());
+            }
+        }
+        active.or(first)
+    }
+
+    fn sync_outline_position(&self, cx: &mut Context<Self>) {
+        let _ = self.app.update(cx, |app, cx| {
+            app.sync_markdown_outline_position(self.source.entity_id(), self, cx)
+        });
+    }
+
     fn open_link(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         match markdown_document::resolve(&self.path, target, self.host.id().is_local()) {
             Ok(Target::Web(url)) => cx.open_url(&url),
@@ -1463,6 +1537,7 @@ impl Render for MarkdownPreview {
                                     return;
                                 }
                                 this.last_position = this.reading_position(cx);
+                                this.sync_outline_position(cx);
                                 return;
                             }
                             if let Some(anchor) = this.pending_anchor.take() {
@@ -1500,6 +1575,7 @@ impl Render for MarkdownPreview {
                                 }
                             }
                             this.last_position = this.text.read(cx).reading_position(bounds.top());
+                            this.sync_outline_position(cx);
                         });
                     },
                     |_, _, _, _| {},

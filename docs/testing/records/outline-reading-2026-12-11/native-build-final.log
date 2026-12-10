@@ -1,0 +1,241 @@
+cargo : warning: unused import: `Mutex`
+所在位置 行:2 字符: 18
++ ...  fmt --all; cargo build --locked --features markdown-visual-tests --b ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused import: `Mutex`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ --> crates\hitty-core\src\daemon\duplex.rs:2:22
+  |
+2 | use std::sync::{Arc, Mutex};
+  |                      ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Path`
+ --> crates\hitty-core\src\host\server.rs:3:17
+  |
+3 | use std::path::{Path, PathBuf};
+  |                 ^^^^
+
+warning: variable does not need to be mutable
+   --> crates\hitty-core\src\core\git\diff.rs:919:9
+    |
+919 |     let mut push_char = |bytes: &mut Vec<u8>, ch: char| {
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `parse_listen_addr` is never used
+   --> crates\hitty-core\src\daemon\procinfo.rs:470:4
+    |
+470 | fn parse_listen_addr(name: &str) -> Option<(&str, u16)> {
+    |    ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:204:15
+    |
+204 | pub(crate) fn foreground_argv(pid: i32) -> Option<Vec<String>> {
+    |               ^^^^^^^^^^^^^^^
+
+warning: function `platform_foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:294:4
+    |
+294 | fn platform_foreground_argv(_pid: i32) -> Option<Vec<String>> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `is_supported_shell` is never used
+    --> crates\hitty-core\src\daemon\spawn.rs:1120:4
+     |
+1120 | fn is_supported_shell(path: &Path) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^
+
+warning: `hitty-core` (lib) generated 7 warnings (run `cargo fix --lib -p hitty-core` to apply 3 suggestions)
+   Compiling hitty v0.5.5 (D:\gh-prj\hitty)
+warning: unused imports: `RegQueryInfoKeyW` and `RegQueryValueExW`
+   --> src\core\explorer_context_menu.rs:161:57
+    |
+161 |         RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
+    |                                                         ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variants `InstalledOffPath` and `Occupied` are never constructed
+  --> src\core\cli_install.rs:50:5
+   |
+37 | pub enum Outcome {
+   |          ------- variants in this enum
+...
+50 |     InstalledOffPath(PathBuf),
+   |     ^^^^^^^^^^^^^^^^
+...
+56 |     Occupied(PathBuf),
+   |     ^^^^^^^^
+   |
+   = note: `Outcome` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analy
+sis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: associated function `plain` is never used
+    --> src\core\update.rs:1898:8
+     |
+1897 | impl PackageOffer {
+     | ----------------- associated function in this implementation
+1898 |     fn plain(name: String) -> Self {
+     |        ^^^^^
+
+warning: methods `known_status` and `probed` are never used
+   --> src\terminal\git_data.rs:387:12
+    |
+373 | impl ScmData {
+    | ------------ methods in this implementation
+...
+387 |     pub fn known_status(
+    |            ^^^^^^^^^^^^
+...
+397 |     pub fn probed(&self, host: HostId, root: &Path) -> bool {
+    |            ^^^^^^
+
+warning: associated function `local` is never used
+   --> src\terminal\search.rs:751:12
+    |
+748 | impl LinkRoots {
+    | -------------- associated function in this implementation
+...
+751 |     pub fn local(dirs: Vec<PathBuf>) -> Self {
+    |            ^^^^^
+
+warning: variant `Delete` is never constructed
+    --> src\ui\file_tree.rs:1740:5
+     |
+1736 | enum TreeWrite {
+     |      --------- variant in this enum
+...
+1740 |     Delete,
+     |     ^^^^^^
+
+warning: multiple variants are never constructed
+    --> src\ui\i18n\mod.rs:79:5
+     |
+  62 |         pub enum L10nKey { $($key),* }
+     |                  ------- variants in this enum
+...
+  79 |     Search,
+     |     ^^^^^^
+...
+  94 |     TrayQuitStopServer,
+     |     ^^^^^^^^^^^^^^^^^^
+...
+ 306 |     SettingsNoneLower,
+     |     ^^^^^^^^^^^^^^^^^
+...
+ 452 |     SettingsAgentsIntro,
+     |     ^^^^^^^^^^^^^^^^^^^
+...
+ 625 |     SettingsDaemonStaleRestart,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 637 |     SettingsUpdateUnsupportedMacos,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 638 |     SettingsUpdateUnsupportedLinux,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 639 |     SettingsUpdateLinuxPackage,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 642 |     SettingsUpdateUnsupportedPlatform,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 680 |     SettingsSearchCommandLineToolTitle,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+ 743 |     OtherMachines,
+     |     ^^^^^^^^^^^^^
+...
+ 854 |     PanelChangesTitle,
+     |     ^^^^^^^^^^^^^^^^^
+...
+1011 |     DiffViewSplit,
+     |     ^^^^^^^^^^^^^
+1012 |     DiffViewUnified,
+     |     ^^^^^^^^^^^^^^^
+...
+1040 |     HomeTimeOverWeekAgo,
+     |     ^^^^^^^^^^^^^^^^^^^
+...
+1098 |     AppMenuEnterFullscreen,
+     |     ^^^^^^^^^^^^^^^^^^^^^^
+...
+1218 |     SwitcherConnectToUse,
+     |     ^^^^^^^^^^^^^^^^^^^^
+...
+1398 |     AppForkStillConnecting,
+     |     ^^^^^^^^^^^^^^^^^^^^^^
+...
+1442 |     AppAgentHooksOpFailed,
+     |     ^^^^^^^^^^^^^^^^^^^^^
+...
+1462 |     SwitcherStatusRestarting,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^
+1463 |     SwitcherStatusInstalling,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^
+1464 |     SwitcherStatusConnecting,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^
+1465 |     SwitcherStatusConnectFailed,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1466 |     SwitcherStatusNotConnected,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+1467 |     SwitcherStatusReconnecting,
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `L10nKey` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during
+ dead code analysis
+     = note: this warning originates in the macro `l10n_keys` (in Nightly builds, run with -Z macro-backtrace for more 
+info)
+
+warning: function `t_select` is never used
+    --> src\ui\i18n\mod.rs:1594:8
+     |
+1594 | pub fn t_select(key: L10nKey, branch: &'static str, args: &[(&str, &str)]) -> String {
+     |        ^^^^^^^^
+
+warning: method `profile_scroll_bounds` is never used
+   --> src\ui\markdown_preview.rs:985:19
+    |
+595 | impl MarkdownPreview {
+    | -------------------- method in this implementation
+...
+985 |     pub(crate) fn profile_scroll_bounds(&self, cx: &App) -> gpui::Bounds<Pixels> {
+    |                   ^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated function `new` is never used
+    --> src\ui\palette.rs:1107:12
+     |
+1106 | impl PaletteView {
+     | ---------------- associated function in this implementation
+1107 |     pub fn new(commands: Vec<Command>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+     |            ^^^
+
+warning: associated constant `ALL` is never used
+  --> src\ui\status_indicator.rs:29:15
+   |
+28 | impl StatusIndicator {
+   | -------------------- associated constant in this implementation
+29 |     pub const ALL: [StatusIndicator; 5] = [
+   |               ^^^
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_app.lib 和对象 D:\gh-prj\hitty\target\debug\deps\hit
+ty_app.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty` (bin "hitty-app") generated 12 warnings (run `cargo fix --bin "hitty-app" -p hitty` to apply 1 suggest
+ion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 58.54s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.
+1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibi
+lities --id 1`
