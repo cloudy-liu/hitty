@@ -1,7 +1,6 @@
 # Hitty release procedure
 
 Use `cloudy-liu/hitty` and Hitty tags.
-For `v0.5.4`, compare against `v0.5.3`, published on November 26, 2026.
 Always compare a later release against the immediately preceding published
 Hitty tag.
 
@@ -29,8 +28,9 @@ Hitty tag.
    `Full changelog` compare link to the previous Hitty tag. End each change with
    a qualified reference such as `cloudy-liu/hitty#34`; omit per-commit
    explanations, commit counts, and checksum detail. Keep logs and CI IDs in
-   verification records. The first release records its source snapshot; later
-   releases compare against the previous Hitty tag.
+   verification records. Keep each paragraph and list item on one source line.
+   The first release records its source snapshot; later releases compare
+   against the previous Hitty tag.
 7. Publish explicitly only after the platform acceptance gate is complete.
    Then verify the latest-release endpoint and application/server downloads.
    After publication, fix defects in a subsequent version; do not move the
