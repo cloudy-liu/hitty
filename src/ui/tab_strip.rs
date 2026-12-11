@@ -556,6 +556,27 @@ pub(crate) fn chrome_tile(button: Button, selected: bool, cx: &gpui::App) -> But
     chrome_tile_sized(button, TILE_SIZE, TILE_GLYPH, selected, cx)
 }
 
+/// How wide the three chrome tiles at the trailing end of the title bar are, with
+/// the padding around them.
+pub(crate) fn trailing_chrome_tiles_w() -> f32 {
+    let trailing_pad = if cfg!(target_os = "macos") {
+        tile_trailing_inset()
+    } else {
+        4.
+    };
+    trailing_pad + 3. * TILE_SIZE + 2. * 2.
+}
+
+/// The whole trailing cluster: those tiles and the OS window buttons beyond
+/// them.
+///
+/// Anything else drawn into that end of the title bar has to stop short of it —
+/// which for the hoisted document header means the case where the detail panel
+/// is closed and the document column runs to the window's right edge.
+pub(crate) fn trailing_chrome_w() -> f32 {
+    trailing_chrome_tiles_w() + crate::ui::app::WINDOW_CONTROLS_W
+}
+
 pub(crate) fn chrome_tile_sized(
     button: Button,
     tile: f32,
@@ -975,22 +996,6 @@ impl HittyApp {
             .into_any_element()
     }
 
-    /// Budget only the visible titlebar tiles, so docking or filling a document
-    /// cannot move the remaining controls into the absent Settings tile's space.
-    fn trailing_chrome_tiles_w(&self, cx: &gpui::App) -> f32 {
-        let trailing_pad = if cfg!(target_os = "macos") {
-            tile_trailing_inset()
-        } else {
-            4.
-        };
-        let tiles = if self.sidebar_open(cx) { 2. } else { 3. };
-        trailing_pad + tiles * TILE_SIZE + (tiles - 1.) * 2.
-    }
-
-    pub(crate) fn trailing_chrome_w(&self, cx: &gpui::App) -> f32 {
-        self.trailing_chrome_tiles_w(cx) + crate::ui::app::WINDOW_CONTROLS_W
-    }
-
     pub(crate) fn window_chrome(
         &self,
         _window: &Window,
@@ -1064,33 +1069,31 @@ impl HittyApp {
                         )),
                     ),
             )
-            .when(!self.sidebar_open(cx), |row| {
-                row.child(
-                    div()
-                        .id("titlebar-settings-tile")
-                        .role(gpui::Role::Button)
-                        .aria_label(t(L10nKey::AppMenuSettings))
-                        .debug_selector(|| "titlebar-settings".into())
-                        .occlude()
-                        .flex_shrink_0()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_settings(window, cx);
-                        }))
-                        .child(
-                            chrome_tile(
-                                Button::new("titlebar-settings").icon(IconName::Settings),
-                                false,
-                                cx,
-                            )
-                            .rounded_lg()
-                            .tooltip_element(chord_hint(
-                                t(L10nKey::AppMenuSettings),
-                                "OpenSettings",
-                                cx,
-                            )),
-                        ),
-                )
-            })
+            .child(
+                div()
+                    .id("titlebar-settings-tile")
+                    .role(gpui::Role::Button)
+                    .aria_label(t(L10nKey::AppMenuSettings))
+                    .debug_selector(|| "titlebar-settings".into())
+                    .occlude()
+                    .flex_shrink_0()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_settings(window, cx);
+                    }))
+                    .child(
+                        chrome_tile(
+                            Button::new("titlebar-settings").icon(IconName::Settings),
+                            false,
+                            cx,
+                        )
+                        .rounded_lg()
+                        .tooltip_element(chord_hint(
+                            t(L10nKey::AppMenuSettings),
+                            "OpenSettings",
+                            cx,
+                        )),
+                    ),
+            )
     }
 
     pub(crate) fn right_panel_tabs(&self, size: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1781,7 +1784,7 @@ impl HittyApp {
         let corner_w = if panel_w > 0. {
             0.
         } else {
-            chrome_band_w.unwrap_or_else(|| self.trailing_chrome_tiles_w(cx))
+            chrome_band_w.unwrap_or_else(trailing_chrome_tiles_w)
         } + if cfg!(target_os = "macos") {
             // Already taken out of `strip_w` above; charging it here too would
             // narrow the chips by a column's width twice over.

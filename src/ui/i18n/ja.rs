@@ -1949,7 +1949,6 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::AppMenuAbout => "Hitty について",
         L10nKey::AppMenuCheckForUpdates => "アップデートを確認…",
         L10nKey::AppMenuSettings => "設定…",
-        L10nKey::SidebarSettings => "設定",
         L10nKey::AppMenuServices => "サービス",
         L10nKey::AppMenuHideApp => "Hitty を非表示",
         L10nKey::AppMenuHideOthers => "ほかを非表示",
