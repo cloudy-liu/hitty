@@ -19,23 +19,34 @@ ROOT = Path(__file__).resolve().parents[1]
 FLAGS = subprocess.CREATE_NO_WINDOW
 
 
-def check_final_heading_highlight(path):
-    # In this pinned dark fixture, Section 36 is the last Outline row. Sample
-    # its empty right-hand padding, away from text, the scrollbar and border.
+def check_final_heading_highlight(path, hovered, scale):
+    # Sample the empty right-hand padding in the final two Outline rows.
     script = """
 Add-Type -AssemblyName System.Drawing
-$bitmap = [Drawing.Bitmap]::FromFile($env:HITTY_OUTLINE_IMAGE)
-$pixel = $bitmap.GetPixel($bitmap.Width - 55, $bitmap.Height - 30)
-@{r=$pixel.R; g=$pixel.G; b=$pixel.B} | ConvertTo-Json -Compress
-$bitmap.Dispose()
+$rest = [Drawing.Bitmap]::FromFile($env:HITTY_OUTLINE_IMAGE)
+$hover = [Drawing.Bitmap]::FromFile($env:HITTY_OUTLINE_HOVER_IMAGE)
+$x = $rest.Width - [int]$env:HITTY_OUTLINE_RIGHT_INSET
+$y = $rest.Height - [int]$env:HITTY_OUTLINE_BOTTOM_INSET
+$previousY = $y - [int]$env:HITTY_OUTLINE_ROW_STEP
+@{
+    current = $rest.GetPixel($x, $y).Name
+    resting = $rest.GetPixel($x, $previousY).Name
+    hovered = $hover.GetPixel($x, $previousY).Name
+} | ConvertTo-Json -Compress
+$rest.Dispose()
+$hover.Dispose()
 """
-    pixel = json.loads(subprocess.check_output([
+    pixels = json.loads(subprocess.check_output([
         "powershell", "-NoProfile", "-Command", script,
-    ], env=dict(os.environ, HITTY_OUTLINE_IMAGE=str(path)), text=True,
+    ], env=dict(os.environ, HITTY_OUTLINE_IMAGE=str(path),
+                HITTY_OUTLINE_HOVER_IMAGE=str(hovered),
+                HITTY_OUTLINE_RIGHT_INSET=str(round(27 * scale)),
+                HITTY_OUTLINE_BOTTOM_INSET=str(round(15 * scale)),
+                HITTY_OUTLINE_ROW_STEP=str(round(33 * scale))), text=True,
         creationflags=FLAGS, timeout=15))
-    assert pixel["r"] > 30 and max(pixel.values()) - min(pixel.values()) < 5, (
-        f"the final heading must have the selected-row background: {pixel}")
-    return pixel
+    assert pixels["current"] == pixels["hovered"] != pixels["resting"], (
+        f"the final heading must share the hover background: {pixels}")
+    return pixels
 
 
 def main():
@@ -105,19 +116,21 @@ def main():
             assert len(windows) == 1, windows
             hwnd = windows[0]
 
-            def capture(scene, click=None):
-                path = (fixture if click else output) / f"{prefix}-{scene}.png"
-                move = "1,1" if click is None else f"{int(click[0] * scale)},{int(click[1] * scale)}"
+            def capture(scene, click=None, *, hover=None):
+                point = click or hover
+                path = (fixture if point else output) / f"{prefix}-{scene}.png"
+                move = f"{int(point[0] * scale)},{int(point[1] * scale)}" if point else "1,1"
                 result = subprocess.run([
                     "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                     str(ROOT / "scripts/capture-native-window.ps1"), "-ProcId", str(app.pid),
                     "-Out", str(path), "-MoveTo", move, "-SettleMs", "700",
                     *(["-Click"] if click else []),
                 ], check=True, capture_output=True, text=True, creationflags=FLAGS, timeout=25)
-                if click is None:
+                if point is None:
                     captures[scene] = dict(image=path.name,
                                           sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                                           capture=result.stdout.strip())
+                return path
 
             def wheel(delta, x=700, y=280):
                 # WM_MOUSEWHEEL takes a screen position, unlike posted pointer moves.
@@ -136,10 +149,11 @@ def main():
             # Posted keyboard events depend on native activation. The document
             # scrollbar reaches the same edges without taking desktop focus.
             capture("scroll-to-end", click=(1061, 758))
-            capture("end")
+            end = capture("end")
             if args.phase == "after" and args.dark and args.large:
-                evidence["final_heading_selected_pixel"] = check_final_heading_highlight(
-                    output / f"{prefix}-end.png")
+                hovered = capture("previous-heading-hovered", hover=(options["width"] - 27, options["height"] - 48))
+                evidence["final_heading_backgrounds"] = check_final_heading_highlight(
+                    end, hovered, scale)
             capture("scroll-to-home", click=(1061, 66))
             capture("home")
             evidence.update(phase=args.phase, large=args.large, fixture=str(fixture),

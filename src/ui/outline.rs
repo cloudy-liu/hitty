@@ -371,6 +371,7 @@ impl HittyApp {
                                 .to_string(),
                         ),
                 );
+                let hover_background = cx.theme().secondary;
                 for heading in headings {
                     if !Self::markdown_heading_is_rendered(&front.reading, &heading, cx) {
                         continue;
@@ -394,10 +395,9 @@ impl HittyApp {
                             .rounded(px(5.))
                             .cursor_pointer()
                             .when(selected, |row| {
-                                row.bg(cx.theme().list_active)
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                row.bg(hover_background).font_weight(FontWeight::SEMIBOLD)
                             })
-                            .when(!selected, |row| row.hover(|s| s.bg(cx.theme().secondary)))
+                            .when(!selected, |row| row.hover(|s| s.bg(hover_background)))
                             .child(
                                 div()
                                     .flex_none()

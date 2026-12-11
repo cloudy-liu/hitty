@@ -1,0 +1,55 @@
+{
+  "baseline_revision": "488e46f5c8c6ca6bc90212e15acd209e87f2fbb7",
+  "platform": "Windows",
+  "comparisons": {
+    "light-small": {
+      "viewport_logical_px": [
+        1380.0,
+        760.0
+      ],
+      "display_scale": 2.0,
+      "outline_width_logical_px": 310,
+      "sidebar_width_logical_px": 210,
+      "source_sha256": "8baf6a4c90b4c99db987b9578f340b26f76b53cddbd54eaf6377ec42e2a6ebda",
+      "before": {
+        "image": "after-light-small-top.png",
+        "image_sha256": "a6999af267476c870aa7bb2a2e943900e1b4961e712b7a1004a9e9280a455dc1",
+        "binary_sha256": "a03c460c42f63732ec026ce9edb093046a4908bd937c2da5826c13a0c7a01f38",
+        "current_heading_fill": "#BCBCBC"
+      },
+      "after": {
+        "image": "hover-light-small-top.png",
+        "image_sha256": "983ac79c1f91e087b9460bb6626f8c4621326bee2a883f7c22fbb813b1582e41",
+        "binary_sha256": "01734b6860ea5a22f0ba9dd857435202619768c6a7bda5048c0da316b96d6b73",
+        "current_heading_fill": "#EAEAEA"
+      }
+    },
+    "dark-large": {
+      "viewport_logical_px": [
+        1380.0,
+        760.0
+      ],
+      "display_scale": 2.0,
+      "outline_width_logical_px": 310,
+      "sidebar_width_logical_px": 210,
+      "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+      "before": {
+        "image": "after-dark-large-end.png",
+        "image_sha256": "97012044c56c60993ff7e9847df7a171d7d343b12d5deaa9f96d78f74d5750a7",
+        "binary_sha256": "a03c460c42f63732ec026ce9edb093046a4908bd937c2da5826c13a0c7a01f38",
+        "current_heading_fill": "#3A3A3A"
+      },
+      "after": {
+        "image": "hover-dark-large-end.png",
+        "image_sha256": "e3f093a51aa9b07bc3d8abf3e130f61baed0de1fbed7965ac6cf855e51798f8e",
+        "binary_sha256": "01734b6860ea5a22f0ba9dd857435202619768c6a7bda5048c0da316b96d6b73",
+        "current_heading_fill": "#171717"
+      },
+      "final_heading_backgrounds": {
+        "current": "ff171717",
+        "resting": "ff080808",
+        "hovered": "ff171717"
+      }
+    }
+  }
+}
