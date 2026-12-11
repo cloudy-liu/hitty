@@ -1,0 +1,16 @@
+Final workspace run: cargo test --locked --workspace --features updater
+
+Running tests\crash_reporting.rs (D:/gh-prj/hitty/target\debug\deps\crash_reporting-b1cf11d613951ab4.exe)
+
+running 9 tests
+test crash_child ... ok
+test handled_windows_exceptions_do_not_write_crash_records ... ok
+test native_records_reuse_the_existing_log_size_limit ... ok
+test stack_overflow_is_recorded_without_using_the_panic_hook ... ok
+test unhandled_windows_exceptions_are_recorded_on_both_threads ... ok
+test a_native_exception_appends_after_a_caught_rust_panic ... ok
+test a_fresh_profile_records_panics_and_preserves_the_previous_hook ... ok
+test an_unavailable_log_directory_does_not_break_startup_or_panic_handling ... ok
+test normal_execution_does_not_write_log_records ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s

@@ -536,6 +536,12 @@ fn main() {
 
     apply_config_dir_arg(&args);
 
+    let daemon = args
+        .iter()
+        .any(|arg| arg == std::ffi::OsStr::new("--daemon"));
+    let role = if daemon { "daemon" } else { "gui" };
+    crate::core::crash::install(role);
+
     #[cfg(feature = "markdown-visual-tests")]
     if let Some(index) = args.iter().position(|arg| arg == "--terminal-startup") {
         terminal_startup::run(args.get(index + 1).expect("terminal startup options path"));
@@ -590,11 +596,6 @@ fn main() {
         return;
     }
 
-    let daemon = args
-        .iter()
-        .any(|arg| arg == std::ffi::OsStr::new("--daemon"));
-    let role = if daemon { "daemon" } else { "gui" };
-    crate::core::crash::install(role);
     crate::core::logfile::install(role);
 
     // The Windows installer owns the Explorer context menu: a task checkbox
