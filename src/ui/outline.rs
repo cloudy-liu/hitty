@@ -657,7 +657,6 @@ impl HittyApp {
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
             .items_center()
-            .gap_2()
             .pl(px(8. + f32::from(heading.depth.saturating_sub(1)) * 12.))
             .pr_2()
             .py_1()
@@ -670,13 +669,6 @@ impl HittyApp {
             .when(!selected, |row| {
                 row.hover(|style| style.bg(cx.theme().secondary))
             })
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(rems(10. / 16.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(format!("H{}", heading.depth)),
-            )
             .child(
                 div()
                     .min_w_0()
