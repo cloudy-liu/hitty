@@ -40,5 +40,21 @@ recorded in [verification.json](images/outline-titles/verification.json).
 The regression run exercises Outline clicks, wheel scrolling, Home/End,
 nested duplicate headings, reflow, document switching and manual panel
 scrolling. The dark final-heading capture also checks the selected-row
-background. This follow-up changes only row content; the performance
-measurements in `markdown-scroll.md` remain the measurements at `93aaac8`.
+background. The performance measurements in `markdown-scroll.md` were
+recorded at `93aaac8`.
+
+## Reading-position background
+
+The current Markdown heading uses the Outline's default hover background
+and semibold text. The captures compare the previous PR head, `b5fd153`,
+with the combined change. Each pair uses the same fixture, viewport,
+display scale and panel widths as the original comparison.
+
+| Before | After |
+| --- | --- |
+| <a href="images/outline-titles/after-light-small-top.png"><img src="images/outline-titles/after-light-small-top.png" width="360" alt="Light appearance with the previous current-heading background"></a> | <a href="images/outline-titles/hover-light-small-top.png"><img src="images/outline-titles/hover-light-small-top.png" width="360" alt="Light appearance with the default hover background on the current heading"></a> |
+| <a href="images/outline-titles/after-dark-large-end.png"><img src="images/outline-titles/after-dark-large-end.png" width="360" alt="Dark appearance with the previous background on the final heading"></a> | <a href="images/outline-titles/hover-dark-large-end.png"><img src="images/outline-titles/hover-dark-large-end.png" width="360" alt="Dark appearance with the default hover background on the final heading"></a> |
+
+The [capture record](images/outline-titles/hover-verification.json) records
+the binary and image hashes and compares the dark final row with an
+ordinary heading under the pointer.

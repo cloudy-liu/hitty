@@ -3,8 +3,8 @@
 Comparison baseline: `4acdea0f10ad8111b48bb807af0ba30f8e350353`.
 
 The previous Markdown Outline offered navigation but no indication of the
-section being read. It now highlights the current heading with the existing
-application selected-row background and semibold text.
+section being read. The current heading uses the same background as a
+hovered heading, with semibold text to identify the reading position.
 
 ## Reading behavior
 
@@ -62,8 +62,9 @@ Both versions use the same generated source, 1380 × 760 logical viewport,
 32 KiB virtualization threshold. JSON files beside the captures record the
 binary, source and image hashes and native capture dimensions.
 
-The first pair shows the initial reading position in light appearance; the
-second shows the end of a large document in dark appearance.
+These original captures show the introduction of the current-heading
+highlight. The first pair is in light appearance at the initial reading
+position. The second is in dark appearance at the end of a large document.
 
 | Before | After |
 | --- | --- |
@@ -73,9 +74,23 @@ second shows the end of a large document in dark appearance.
 The same capture series also records clicking a heading, scrolling and
 returning to the document start. Document-edge captures use the public
 scrollbar, because posted keyboard events depend on native window activation.
-The dark large-document capture also asserts that the final Outline row has
-the selected background. macOS and Linux native appearance have not been
-inspected locally.
+macOS and Linux native appearance have not been inspected locally.
+
+## Hover background comparison
+
+The original reading-position highlight used the popover cursor fill.
+This comparison starts from the preceding PR head, `488e46f`. Both sides
+use the same Markdown, a 1380 ? 760 logical viewport, 200% Windows scale,
+a 310 px Outline, and a 210 px sidebar. The native harness also compares
+the dark final heading's fill with the preceding row's actual hover fill.
+
+| Before | After |
+| --- | --- |
+| <a href="images/outline-reading/after-light-small-top.png"><img src="images/outline-reading/after-light-small-top.png" width="360" alt="Light appearance with the previous current-heading fill"></a> | <a href="images/outline-reading/hover-light-small-top.png"><img src="images/outline-reading/hover-light-small-top.png" width="360" alt="Light appearance with the current heading using the hover fill"></a> |
+| <a href="images/outline-reading/after-dark-large-end.png"><img src="images/outline-reading/after-dark-large-end.png" width="360" alt="Dark appearance with the previous fill on the final heading"></a> | <a href="images/outline-reading/hover-dark-large-end.png"><img src="images/outline-reading/hover-dark-large-end.png" width="360" alt="Dark appearance with the final heading using the hover fill"></a> |
+
+The [capture record](images/outline-reading/hover-verification.json) contains
+the binary and image hashes and the pixel comparison.
 
 ## Validation — 2026-12-11
 

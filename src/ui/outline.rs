@@ -653,6 +653,7 @@ impl HittyApp {
         let anchor = heading.anchor.clone();
         let selector = format!("outline-heading-{}", heading.anchor);
         let active_selector = format!("outline-active-heading-{}", heading.anchor);
+        let hover_background = cx.theme().secondary;
         h_flex()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
@@ -663,11 +664,10 @@ impl HittyApp {
             .rounded(px(5.))
             .cursor_pointer()
             .when(selected, |row| {
-                row.bg(cx.theme().list_active)
-                    .font_weight(FontWeight::SEMIBOLD)
+                row.bg(hover_background).font_weight(FontWeight::SEMIBOLD)
             })
             .when(!selected, |row| {
-                row.hover(|style| style.bg(cx.theme().secondary))
+                row.hover(|style| style.bg(hover_background))
             })
             .child(
                 div()
