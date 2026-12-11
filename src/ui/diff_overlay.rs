@@ -1269,9 +1269,8 @@ impl HittyApp {
             .when(
                 chrome.renders_own_header() && !self.right_panel_open(cx) && !below_chrome,
                 |row| {
-                    row.pr(px(
-                        crate::ui::app::tile_trailing_inset() + self.trailing_chrome_w(cx)
-                    ))
+                    row.pr(px(crate::ui::app::tile_trailing_inset()
+                        + crate::ui::tab_strip::trailing_chrome_w()))
                 },
             )
             .gap_2()

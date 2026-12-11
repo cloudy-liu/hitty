@@ -16,10 +16,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", choices=("before", "after"), required=True)
     parser.add_argument("--bin-dir", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, default=ROOT / "docs/testing/images/settings-titlebar")
     parser.add_argument("--scale", type=float, default=2.)
     parser.add_argument("--many-tabs", action="store_true", help="capture a scrolling 32-session sidebar")
+    parser.add_argument("--settings-in-footer", action="store_true", help="test a build with the Settings footer")
     args = parser.parse_args()
-    output = ROOT / "docs/testing/images/sidebar-settings" / args.stage
+    output = args.output_root / args.stage
     output.mkdir(parents=True, exist_ok=True)
     binary = (args.bin_dir / "hitty-app.exe").resolve(strict=True)
     executable = (args.bin_dir / "hitty.exe").resolve(strict=True)
@@ -102,10 +104,10 @@ def main():
                     if scene == "collapsed":
                         capture(scene, (201, 15), click=True)
                     capture(scene)
-                if args.stage == "after":
-                    target = (100, 678) if position == "left" and scene != "collapsed" else (982, 15)
-                    capture(f"{scene}-settings", target, click=True)
-                    capture(f"{scene}-settings")
+                footer = args.settings_in_footer and position == "left" and scene != "collapsed"
+                target = (100, 678) if footer else (982, 15)
+                capture(f"{scene}-settings", target, click=True)
+                capture(f"{scene}-settings")
             finally:
                 if process.poll() is None:
                     process.terminate()

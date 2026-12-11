@@ -1772,7 +1772,6 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::AppMenuAbout => "关于 Hitty",
         L10nKey::AppMenuCheckForUpdates => "检查更新…",
         L10nKey::AppMenuSettings => "设置…",
-        L10nKey::SidebarSettings => "设置",
         L10nKey::AppMenuServices => "服务",
         L10nKey::AppMenuHideApp => "隐藏 Hitty",
         L10nKey::AppMenuHideOthers => "隐藏其他",
