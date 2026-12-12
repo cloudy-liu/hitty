@@ -1,5 +1,8 @@
 # Markdown reading latency on Windows
 
+> These results cover the first SVG change at `255b987`. See the
+> [component fork follow-up](markdown-reader-fork.md) for the current build.
+
 ## First visit to a diagram
 
 The 101,027-byte navigation fixture stalls when an inline Mermaid diagram

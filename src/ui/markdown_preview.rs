@@ -658,8 +658,10 @@ impl MarkdownPreview {
                     .when(loading, |el| el.child("Mermaid diagram …"))
                     .children(viewer)
             });
-        let text = cx
-            .new(|cx| TextViewState::markdown_with_extensions("", reading_extensions.clone(), cx));
+        let text = cx.new(|cx| {
+            TextViewState::markdown_with_extensions("", reading_extensions.clone(), cx)
+                .background_code_highlighting()
+        });
         let subscriptions = vec![
             cx.observe_global::<Registry>(|_, cx| cx.notify()),
             cx.observe_global::<gpui_component::Theme>(|_, cx| cx.notify()),

@@ -3663,7 +3663,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.5.2"
-source = "git+https://github.com/cloudy-liu/gpui-component?rev=e7663b39f0be922d4f371b8e462a2d58eb342db4#e7663b39f0be922d4f371b8e462a2d58eb342db4"
+source = "git+https://github.com/cloudy-liu/gpui-component?rev=0756593f125882783edfff98c31ff2751209f11e#0756593f125882783edfff98c31ff2751209f11e"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3746,7 +3746,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-assets"
 version = "0.5.1"
-source = "git+https://github.com/cloudy-liu/gpui-component?rev=e7663b39f0be922d4f371b8e462a2d58eb342db4#e7663b39f0be922d4f371b8e462a2d58eb342db4"
+source = "git+https://github.com/cloudy-liu/gpui-component?rev=0756593f125882783edfff98c31ff2751209f11e#0756593f125882783edfff98c31ff2751209f11e"
 dependencies = [
  "anyhow",
  "gpui",
@@ -3760,7 +3760,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.5.1"
-source = "git+https://github.com/cloudy-liu/gpui-component?rev=e7663b39f0be922d4f371b8e462a2d58eb342db4#e7663b39f0be922d4f371b8e462a2d58eb342db4"
+source = "git+https://github.com/cloudy-liu/gpui-component?rev=0756593f125882783edfff98c31ff2751209f11e#0756593f125882783edfff98c31ff2751209f11e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3770,7 +3770,7 @@ dependencies = [
 [[package]]
 name = "gpui-wry"
 version = "0.5.0"
-source = "git+https://github.com/cloudy-liu/gpui-component?rev=e7663b39f0be922d4f371b8e462a2d58eb342db4#e7663b39f0be922d4f371b8e462a2d58eb342db4"
+source = "git+https://github.com/cloudy-liu/gpui-component?rev=0756593f125882783edfff98c31ff2751209f11e#0756593f125882783edfff98c31ff2751209f11e"
 dependencies = [
  "anyhow",
  "gpui",
@@ -11158,7 +11158,6 @@ dependencies = [
  "gpui-wry",
  "gpui_platform",
  "hound",
- "html5ever 0.27.0",
  "http_client_tls",
  "image",
  "jieba-rs",
@@ -11169,8 +11168,6 @@ dependencies = [
  "libpulse-binding",
  "libpulse-simple-binding",
  "log",
- "markdown",
- "markup5ever_rcdom",
  "mac-notification-sys",
  "merman",
  "merman-render",
