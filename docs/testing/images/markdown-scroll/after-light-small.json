@@ -1,0 +1,56 @@
+{
+  "ready": true,
+  "title": "hitty document acceptance",
+  "os": "windows",
+  "scale_factor": 2.0,
+  "width": 1380.0,
+  "height": 760.0,
+  "dark": false,
+  "dock": false,
+  "right_panel": true,
+  "readme": false,
+  "history": false,
+  "history_width": null,
+  "history_height": null,
+  "history_profile": null,
+  "history_commits": null,
+  "files": [
+    "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-gkaki6ub\\project\\README.md"
+  ],
+  "active": "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-gkaki6ub\\project\\README.md",
+  "preview": true,
+  "open_files": 1,
+  "capture": "No GPU image requested",
+  "phase": "after",
+  "large": false,
+  "fixture": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-gkaki6ub",
+  "source_sha256": "8baf6a4c90b4c99db987b9578f340b26f76b53cddbd54eaf6377ec42e2a6ebda",
+  "binary_sha256": "cc5db3fcff1100e770854b1a9c80850d05f8247250673f89f956579cbf335294",
+  "captures": {
+    "top": {
+      "image": "after-light-small-top.png",
+      "sha256": "c009bd5d11015fc80d24f782a83a188db1c6418db3505ecb1eec2467478feced",
+      "capture": "hwnd=21760904 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=236960"
+    },
+    "clicked-section": {
+      "image": "after-light-small-clicked-section.png",
+      "sha256": "b5b312951da9c683aae4b28f585912977f8df8dcab91d6920237e85450809152",
+      "capture": "hwnd=21760904 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=254604"
+    },
+    "reading": {
+      "image": "after-light-small-reading.png",
+      "sha256": "01f39d898d536b33d741f2f1748114185c5320bcf1f2c0c12c95e3fd30cc7905",
+      "capture": "hwnd=21760904 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=242107"
+    },
+    "end": {
+      "image": "after-light-small-end.png",
+      "sha256": "4c90ce57e1fca147b8a3a9434b38169f321676bab9a4584e70ada079090deb0f",
+      "capture": "hwnd=21760904 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=244408"
+    },
+    "home": {
+      "image": "after-light-small-home.png",
+      "sha256": "de9e77f9fa492b5ee9bd55338eeb4f63f18936215eab4d78fd4dc80b0f0ef8b6",
+      "capture": "hwnd=21760904 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=244043"
+    }
+  }
+}

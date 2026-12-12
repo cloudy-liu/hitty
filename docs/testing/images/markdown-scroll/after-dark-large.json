@@ -1,0 +1,61 @@
+{
+  "ready": true,
+  "title": "hitty document acceptance",
+  "os": "windows",
+  "scale_factor": 2.0,
+  "width": 1380.0,
+  "height": 760.0,
+  "dark": true,
+  "dock": false,
+  "right_panel": true,
+  "readme": false,
+  "history": false,
+  "history_width": null,
+  "history_height": null,
+  "history_profile": null,
+  "history_commits": null,
+  "files": [
+    "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-_dr4joey\\project\\README.md"
+  ],
+  "active": "\\\\?\\C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-_dr4joey\\project\\README.md",
+  "preview": true,
+  "open_files": 1,
+  "capture": "No GPU image requested",
+  "final_heading_selected_pixel": {
+    "g": 58,
+    "r": 58,
+    "b": 58
+  },
+  "phase": "after",
+  "large": true,
+  "fixture": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-outline-reading-_dr4joey",
+  "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+  "binary_sha256": "cc5db3fcff1100e770854b1a9c80850d05f8247250673f89f956579cbf335294",
+  "captures": {
+    "top": {
+      "image": "after-dark-large-top.png",
+      "sha256": "e401747d0fece8c6d4e6294a7bfeefb1ca0b2a501313b4927ffcd723f5601037",
+      "capture": "hwnd=9046926 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=275119"
+    },
+    "clicked-section": {
+      "image": "after-dark-large-clicked-section.png",
+      "sha256": "8d6ad14e521d5e8e4e32625add43de006f7778c14654e2cefcc963735357994e",
+      "capture": "hwnd=9046926 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=286495"
+    },
+    "reading": {
+      "image": "after-dark-large-reading.png",
+      "sha256": "b58398d7263be5f4bd61632e2d1d7fbbcfb752ad0f14a7a3d3d98c42101b2e9b",
+      "capture": "hwnd=9046926 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=271499"
+    },
+    "end": {
+      "image": "after-dark-large-end.png",
+      "sha256": "50afc1b791442781efde1df881a57835fe7fafbc5516f1e301df90f581d169d9",
+      "capture": "hwnd=9046926 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=283968"
+    },
+    "home": {
+      "image": "after-dark-large-home.png",
+      "sha256": "07d7ae9be389dd9024f4a47af3679b04678508861b5143e90528ab773932f50a",
+      "capture": "hwnd=9046926 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=282774"
+    }
+  }
+}

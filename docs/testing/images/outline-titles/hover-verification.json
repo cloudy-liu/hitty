@@ -1,0 +1,56 @@
+{
+  "baseline_revision": "b5fd15345cd1576a9b9e0d5575d3dedbd9bc5511",
+  "reading_position_revision": "0ee1feb0d55fc9e1adbdbcc55cf1cc0d7b534d0f",
+  "platform": "Windows",
+  "comparisons": {
+    "light-small": {
+      "viewport_logical_px": [
+        1380.0,
+        760.0
+      ],
+      "display_scale": 2.0,
+      "outline_width_logical_px": 310,
+      "sidebar_width_logical_px": 210,
+      "source_sha256": "8baf6a4c90b4c99db987b9578f340b26f76b53cddbd54eaf6377ec42e2a6ebda",
+      "before": {
+        "image": "after-light-small-top.png",
+        "image_sha256": "bb01dc43e4264581d4434f6c92fc50ba837d53c2534164a5a1257bc96471a7a9",
+        "binary_sha256": "f325a73ed2a02ba4f43a10a52942b77726921f35461952f7682dc776ebae1aaf",
+        "current_heading_fill": "#BCBCBC"
+      },
+      "after": {
+        "image": "hover-light-small-top.png",
+        "image_sha256": "29e0153683d6f33e784c7edc65f886de10c567f479df72e893b14b0f05ef4d75",
+        "binary_sha256": "25cff8b35c64ea76cf1fb88c05fd8d99a614e8fe197ef9cf090bafa63db987d9",
+        "current_heading_fill": "#EAEAEA"
+      }
+    },
+    "dark-large": {
+      "viewport_logical_px": [
+        1380.0,
+        760.0
+      ],
+      "display_scale": 2.0,
+      "outline_width_logical_px": 310,
+      "sidebar_width_logical_px": 210,
+      "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+      "before": {
+        "image": "after-dark-large-end.png",
+        "image_sha256": "f4321e32576445a9feca0d41fd7cbe450e5b611dc1897143e528dcf60f4f789d",
+        "binary_sha256": "f325a73ed2a02ba4f43a10a52942b77726921f35461952f7682dc776ebae1aaf",
+        "current_heading_fill": "#3A3A3A"
+      },
+      "after": {
+        "image": "hover-dark-large-end.png",
+        "image_sha256": "b54efef0bdf804d36f5cfb3ec8d7010258e10e130c444a1f1443807d593d7011",
+        "binary_sha256": "25cff8b35c64ea76cf1fb88c05fd8d99a614e8fe197ef9cf090bafa63db987d9",
+        "current_heading_fill": "#171717"
+      },
+      "final_heading_backgrounds": {
+        "current": "ff171717",
+        "resting": "ff080808",
+        "hovered": "ff171717"
+      }
+    }
+  }
+}

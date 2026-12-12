@@ -5,6 +5,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::core::config::RightPanelTab;
 use crate::ui::{
@@ -40,7 +41,9 @@ struct FrontMarkdown {
 #[derive(Default)]
 pub(crate) struct OutlineState {
     markdown: Option<(EntityId, SharedString)>,
-    headings: Vec<Heading>,
+    headings: Arc<Vec<(Heading, usize)>>,
+    list: Option<gpui::ListState>,
+    list_rem: Option<gpui::Pixels>,
     loading: bool,
     active_anchor: Option<String>,
     revealed_anchor: Option<String>,
@@ -339,6 +342,18 @@ fn markdown_headings(source: &str) -> Vec<Heading> {
 }
 
 impl HittyApp {
+    #[cfg(feature = "markdown-visual-tests")]
+    pub(crate) fn markdown_outline_for_profile(&self, cx: &gpui::App) -> Option<usize> {
+        let front = self.front_markdown_preview(cx)?;
+        let outline = &self.right_panel.outline;
+        (!outline.loading
+            && outline
+                .markdown
+                .as_ref()
+                .is_some_and(|(owner, source)| *owner == front.owner && *source == front.source))
+        .then_some(outline.headings.len())
+    }
+
     pub(crate) fn render_panel_outline(
         &mut self,
         window: &mut Window,
@@ -347,129 +362,132 @@ impl HittyApp {
         let title = self.panel_title(t(L10nKey::PanelOutlineTitle), None, None, window, cx);
         if self.document_front() == Some(crate::ui::app::OverlayTop::Code) {
             if let Some(front) = self.front_markdown_preview(cx) {
-                self.sync_markdown_outline(front.owner, front.source.clone(), cx);
-                let owner = front.owner;
+                self.sync_markdown_outline(front.owner, front.source.clone(), &front.reading, cx);
                 let headings = self.right_panel.outline.headings.clone();
                 let active = front.reading.read(cx).outline_heading(&headings, cx);
                 let reveal = active != self.right_panel.outline.revealed_anchor;
                 self.right_panel.outline.active_anchor = active.clone();
                 self.right_panel.outline.revealed_anchor = active.clone();
-                let mut body = v_flex().px_2().py_1().gap_1();
-                body = body.child(
-                    div()
+                let filename = front
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                if headings.is_empty() {
+                    let body = v_flex()
                         .px_2()
                         .py_1()
-                        .text_size(rems(12. / 16.))
-                        .text_color(cx.theme().muted_foreground)
-                        .truncate()
+                        .gap_1()
                         .child(
-                            front
-                                .path
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .to_string(),
-                        ),
-                );
-                let hover_background = cx.theme().secondary;
-                for heading in headings {
-                    if !Self::markdown_heading_is_rendered(&front.reading, &heading, cx) {
-                        continue;
+                            div()
+                                .px_2()
+                                .py_1()
+                                .text_size(rems(12. / 16.))
+                                .text_color(cx.theme().muted_foreground)
+                                .truncate()
+                                .child(filename),
+                        )
+                        .child(self.panel_empty(
+                            t(if self.right_panel.outline.loading {
+                                L10nKey::PanelLoading
+                            } else {
+                                L10nKey::PanelOutlineEmpty
+                            }),
+                            None,
+                            cx,
+                        ));
+                    return self.panel_scroll(body.into_any_element(), title);
+                }
+                let first_layout = self.right_panel.outline.list.is_none();
+                let count = headings.len() + 1;
+                let list = self
+                    .right_panel
+                    .outline
+                    .list
+                    .get_or_insert_with(|| {
+                        gpui::ListState::new(count, gpui::ListAlignment::Top, px(128.))
+                            .measure_all()
+                    })
+                    .clone();
+                if self.right_panel.outline.list_rem != Some(window.rem_size()) {
+                    self.right_panel.outline.list_rem = Some(window.rem_size());
+                    list.remeasure();
+                }
+                if reveal
+                    && let Some(index) = headings
+                        .iter()
+                        .position(|(heading, _)| Some(heading.anchor.as_str()) == active.as_deref())
+                {
+                    if first_layout {
+                        list.scroll_to(gpui::ListOffset {
+                            item_ix: if index == 0 { 0 } else { index + 1 },
+                            offset_in_item: px(0.),
+                        });
+                    } else {
+                        list.scroll_to_reveal_item(index + 1);
                     }
-                    let target = front.reading.clone();
-                    let anchor = heading.anchor.clone();
-                    let selected = active.as_deref() == Some(heading.anchor.as_str());
-                    let active_selector = format!("outline-active-heading-{}", heading.anchor);
-                    let scroll = self.right_panel.scroll.clone();
-                    let selector = format!("outline-heading-{}", heading.anchor);
-                    body = body.child(
-                        h_flex()
-                            .id(SharedString::from(selector.clone()))
-                            .debug_selector(move || selector.clone())
-                            .relative()
-                            .items_center()
-                            .gap_2()
-                            .pl(px(8. + f32::from(heading.depth.saturating_sub(1)) * 12.))
-                            .pr_2()
+                }
+                let owner = front.owner;
+                let reading = front.reading;
+                let app = cx.weak_entity();
+                let rows = gpui::list(list.clone(), move |index, _, cx| {
+                    let row = if index == 0 {
+                        div()
+                            .px_2()
                             .py_1()
-                            .rounded(px(5.))
-                            .cursor_pointer()
-                            .when(selected, |row| {
-                                row.bg(hover_background).font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .when(!selected, |row| row.hover(|s| s.bg(hover_background)))
+                            .text_size(rems(12. / 16.))
+                            .text_color(cx.theme().muted_foreground)
+                            .truncate()
+                            .child(filename.clone())
+                            .into_any_element()
+                    } else {
+                        let heading = headings[index - 1].0.clone();
+                        let selected = Some(heading.anchor.as_str()) == active.as_deref();
+                        app.update(cx, |_, cx| {
+                            Self::markdown_outline_row(
+                                heading,
+                                selected,
+                                owner,
+                                reading.clone(),
+                                cx,
+                            )
+                        })
+                        .unwrap_or_else(|_| div().into_any_element())
+                    };
+                    div().pb_1().child(row).into_any_element()
+                })
+                .size_full()
+                .pt_1();
+                let viewport = self.right_panel.scroll.clone();
+                viewport.set_offset(Default::default());
+                let scrollbar = gpui_component::scroll::Scrollbar::vertical(
+                    &super::markdown_preview::ListScrollHandle {
+                        list,
+                        viewport: viewport.clone(),
+                    },
+                );
+                return v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(title)
+                    .child(
+                        div()
+                            .id("right-panel-body")
+                            .flex_1()
+                            .min_h_0()
+                            .relative()
+                            .px_2()
+                            .track_scroll(&viewport)
+                            .child(rows)
                             .child(
                                 div()
-                                    .flex_none()
-                                    .text_size(rems(10. / 16.))
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(format!("H{}", heading.depth)),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(rems(13. / 16.))
-                                    .when(selected, |label| {
-                                        label.debug_selector(move || active_selector.clone())
-                                    })
-                                    .child(heading.text),
-                            )
-                            .when(selected && reveal, |row| {
-                                row.child(
-                                    gpui::canvas(
-                                        move |bounds, window, _| {
-                                            let viewport = scroll.bounds();
-                                            let delta = if bounds.top() < viewport.top() {
-                                                viewport.top() - bounds.top()
-                                            } else if bounds.bottom() > viewport.bottom() {
-                                                viewport.bottom() - bounds.bottom()
-                                            } else {
-                                                return;
-                                            };
-                                            let offset = scroll.offset();
-                                            scroll.set_offset(gpui::point(
-                                                offset.x,
-                                                (offset.y + delta)
-                                                    .clamp(-scroll.max_offset().y, px(0.)),
-                                            ));
-                                            window.refresh();
-                                        },
-                                        |_, _, _, _| {},
-                                    )
                                     .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .size_full(),
-                                )
-                            })
-                            .on_click(cx.listener(move |app, _, _, cx| {
-                                if app
-                                    .tab_code()
-                                    .and_then(|code| code.active_file())
-                                    .is_some_and(|file| {
-                                        file.input.entity_id() == owner && file.preview
-                                    })
-                                {
-                                    target.update(cx, |preview, cx| {
-                                        preview.navigate_anchor(anchor.clone(), cx)
-                                    });
-                                }
-                            })),
-                    );
-                }
-                if self.right_panel.outline.headings.is_empty() {
-                    body = body.child(self.panel_empty(
-                        t(if self.right_panel.outline.loading {
-                            L10nKey::PanelLoading
-                        } else {
-                            L10nKey::PanelOutlineEmpty
-                        }),
-                        None,
-                        cx,
-                    ));
-                }
-                return self.panel_scroll(body.into_any_element(), title);
+                                    .inset_0()
+                                    .child(scrollbar.id("right-panel-body-scrollbar")),
+                            ),
+                    )
+                    .into_any_element();
             }
             #[cfg(any(windows, target_os = "macos"))]
             if let Some(html) = self.editor.html.clone() {
@@ -625,6 +643,56 @@ impl HittyApp {
         self.panel_scroll(body, title)
     }
 
+    fn markdown_outline_row(
+        heading: Heading,
+        selected: bool,
+        owner: EntityId,
+        target: Entity<crate::ui::markdown_preview::MarkdownPreview>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let anchor = heading.anchor.clone();
+        let selector = format!("outline-heading-{}", heading.anchor);
+        let active_selector = format!("outline-active-heading-{}", heading.anchor);
+        let hover_background = cx.theme().secondary;
+        h_flex()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .items_center()
+            .pl(px(8. + f32::from(heading.depth.saturating_sub(1)) * 12.))
+            .pr_2()
+            .py_1()
+            .rounded(px(5.))
+            .cursor_pointer()
+            .when(selected, |row| {
+                row.bg(hover_background).font_weight(FontWeight::SEMIBOLD)
+            })
+            .when(!selected, |row| {
+                row.hover(|style| style.bg(hover_background))
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(rems(13. / 16.))
+                    .when(selected, |label| {
+                        label.debug_selector(move || active_selector.clone())
+                    })
+                    .child(heading.text),
+            )
+            .on_click(cx.listener(move |app, _, _, cx| {
+                if app
+                    .tab_code()
+                    .and_then(|code| code.active_file())
+                    .is_some_and(|file| file.input.entity_id() == owner && file.preview)
+                {
+                    target.update(cx, |preview, cx| {
+                        preview.navigate_anchor(anchor.clone(), cx)
+                    });
+                }
+            }))
+            .into_any_element()
+    }
+
     /// Decides, once a frame, whether the Outline is showing for the document
     /// in front of the reader.
     ///
@@ -640,12 +708,12 @@ impl HittyApp {
         if !self.outline_follow_declined()
             && let Some(front) = front.as_ref()
         {
-            self.sync_markdown_outline(front.owner, front.source.clone(), cx);
+            self.sync_markdown_outline(front.owner, front.source.clone(), &front.reading, cx);
         }
         let follow = if self.outline_follow_declined() || !self.right_panel_open(cx) {
             false
-        } else if let Some(front) = front.as_ref() {
-            match self.markdown_outline_len(front, cx) {
+        } else if front.is_some() {
+            match self.markdown_outline_len() {
                 Some(headings) => headings >= FOLLOW_MIN_HEADINGS,
                 // Still parsing. Hold what the reader is looking at rather
                 // than showing them their chosen tab for those frames.
@@ -733,11 +801,11 @@ impl HittyApp {
             && outline
                 .markdown
                 .as_ref()
-                .is_some_and(|(id, _)| *id == front.owner);
+                .is_some_and(|(id, source)| *id == front.owner && *source == front.source);
         if !parsed {
             return true;
         }
-        self.markdown_outline_len(&front, cx)
+        self.markdown_outline_len()
             .is_some_and(|headings| headings >= FOLLOW_MIN_HEADINGS)
     }
 
@@ -762,44 +830,17 @@ impl HittyApp {
         })
     }
 
-    /// Whether the preview rendered `heading`, so a row for it has somewhere
-    /// to go. The headings are parsed apart from the renderer, so each is
-    /// confirmed against what it drew before it becomes an entry.
-    fn markdown_heading_is_rendered(
-        reading: &Entity<crate::ui::markdown_preview::MarkdownPreview>,
-        heading: &Heading,
-        cx: &gpui::App,
-    ) -> bool {
-        reading
-            .read(cx)
-            .text
-            .read(cx)
-            .anchor_index(&heading.anchor)
-            .is_some()
-    }
-
     /// How many entries the Outline would draw for the document in front, or
     /// `None` while its headings are still being parsed.
-    fn markdown_outline_len(&self, front: &FrontMarkdown, cx: &gpui::App) -> Option<usize> {
-        match self.right_panel.outline.loading {
-            true => None,
-            false => Some(
-                self.right_panel
-                    .outline
-                    .headings
-                    .iter()
-                    .filter(|heading| {
-                        Self::markdown_heading_is_rendered(&front.reading, heading, cx)
-                    })
-                    .count(),
-            ),
-        }
+    fn markdown_outline_len(&self) -> Option<usize> {
+        (!self.right_panel.outline.loading).then_some(self.right_panel.outline.headings.len())
     }
 
     fn sync_markdown_outline(
         &mut self,
         owner: EntityId,
         source: SharedString,
+        reading: &Entity<crate::ui::markdown_preview::MarkdownPreview>,
         cx: &mut Context<Self>,
     ) {
         let key = (owner, source.clone());
@@ -807,18 +848,34 @@ impl HittyApp {
             return;
         }
         self.right_panel.outline.markdown = Some(key.clone());
-        self.right_panel.outline.headings.clear();
+        self.right_panel.outline.headings = Default::default();
+        self.right_panel.outline.list = None;
+        self.right_panel.outline.list_rem = None;
         self.right_panel.outline.loading = true;
         self.right_panel.outline.active_anchor = None;
         self.right_panel.outline.revealed_anchor = None;
         let task = cx.background_spawn(async move { markdown_headings(&source) });
+        let reading = reading.clone();
         cx.spawn(async move |app, cx| {
             let headings = task.await;
             let _ = app.update(cx, |app, cx| {
-                if app.right_panel.outline.markdown.as_ref() != Some(&key) {
+                if app.right_panel.outline.markdown.as_ref() != Some(&key)
+                    || reading.read(cx).text.read(cx).source() != key.1
+                {
                     return;
                 }
-                app.right_panel.outline.headings = headings;
+                // Resolve each anchor once per parsed document. Scrolling only
+                // needs the cached block index and current painted bounds.
+                let text = reading.read(cx).text.read(cx);
+                app.right_panel.outline.headings = Arc::new(
+                    headings
+                        .into_iter()
+                        .filter_map(|heading| {
+                            text.anchor_index(&heading.anchor)
+                                .map(|index| (heading, index))
+                        })
+                        .collect(),
+                );
                 app.right_panel.outline.loading = false;
                 cx.notify();
             });

@@ -536,12 +536,12 @@ fn align_one_light_code_background(
 }
 
 #[derive(Clone)]
-struct ReadingScrollHandle {
-    list: gpui::ListState,
-    viewport: ScrollHandle,
+pub(crate) struct ListScrollHandle {
+    pub(crate) list: gpui::ListState,
+    pub(crate) viewport: ScrollHandle,
 }
 
-impl ScrollbarHandle for ReadingScrollHandle {
+impl ScrollbarHandle for ListScrollHandle {
     fn offset(&self) -> gpui::Point<Pixels> {
         self.list.scroll_px_offset_for_scrollbar()
     }
@@ -702,7 +702,7 @@ impl MarkdownPreview {
             style: TextViewStyle::default(),
             available_fonts: None,
             mermaid_enabled,
-            virtualized: content.len() >= 32 * 1024,
+            virtualized: false,
             diagram_generation: 0,
             diagram_task: None,
             _subscriptions: subscriptions,
@@ -790,7 +790,7 @@ impl MarkdownPreview {
 
     pub(crate) fn outline_heading(
         &self,
-        headings: &[crate::ui::outline::Heading],
+        headings: &[(crate::ui::outline::Heading, usize)],
         cx: &App,
     ) -> Option<String> {
         let text = self.text.read(cx);
@@ -828,32 +828,36 @@ impl MarkdownPreview {
                             && bounds.bottom() <= viewport.bottom() + px(1.)
                     })
             });
-        let mut first = None;
-        let mut active = None;
-        for heading in headings {
-            let Some(index) = text.anchor_index(&heading.anchor) else {
-                continue;
-            };
-            first.get_or_insert_with(|| heading.anchor.clone());
-            // Offscreen virtual blocks retain their last painted coordinates.
-            // Use logical order there; only visible blocks have fresh bounds.
-            let before = list
-                .as_ref()
-                .is_some_and(|list| index < list.logical_scroll_top().item_ix);
-            let visible = list
-                .as_ref()
-                .is_none_or(|list| list.item_is_below_viewport(index) == Some(false));
-            if at_end
-                || before
-                || visible
-                    && text
-                        .anchor_bounds(&heading.anchor)
-                        .is_some_and(|bounds| bounds.top() <= top)
-            {
-                active = Some(heading.anchor.clone());
-            }
+        if at_end {
+            return headings.last().map(|(heading, _)| heading.anchor.clone());
         }
-        active.or(first)
+        let active = if let Some(list) = &list {
+            // Only headings in the current visible block need painted bounds.
+            // Earlier virtual blocks can retain stale coordinates after a jump.
+            let first_visible =
+                headings.partition_point(|(_, index)| *index < list.logical_scroll_top().item_ix);
+            let mut active = first_visible.checked_sub(1);
+            for (offset, (heading, index)) in headings[first_visible..].iter().enumerate() {
+                if list.item_is_below_viewport(*index) != Some(false) {
+                    break;
+                }
+                if let Some(bounds) = text.anchor_bounds(&heading.anchor) {
+                    if bounds.top() > top {
+                        break;
+                    }
+                    active = Some(first_visible + offset);
+                }
+            }
+            active.and_then(|index| headings.get(index))
+        } else {
+            headings.iter().rev().find(|(heading, _)| {
+                text.anchor_bounds(&heading.anchor)
+                    .is_some_and(|bounds| bounds.top() <= top)
+            })
+        };
+        active
+            .or_else(|| headings.first())
+            .map(|(heading, _)| heading.anchor.clone())
     }
 
     fn sync_outline_position(&self, cx: &mut Context<Self>) {
@@ -967,6 +971,11 @@ impl MarkdownPreview {
             list.reset(list.item_count());
             list.scroll_to(position);
         }
+    }
+
+    #[cfg(any(test, feature = "markdown-visual-tests"))]
+    pub(crate) fn profile_is_virtualized(&self) -> bool {
+        self.virtualized
     }
 
     #[cfg(any(test, feature = "markdown-visual-tests"))]
@@ -1104,7 +1113,7 @@ impl MarkdownPreview {
 
     fn start_diagrams(&mut self, content: String, cx: &mut Context<Self>) {
         self.restore_position = self.reading_position(cx).or(self.last_position);
-        self.virtualized = content.len() >= 32 * 1024;
+        self.virtualized = content.len() >= 8 * 1024;
         let content = markdown_frontmatter::preprocess(&content).into_owned();
         self.diagram_generation = self.diagram_generation.wrapping_add(1);
         self.diagram_task.take();
@@ -1586,7 +1595,7 @@ impl Render for MarkdownPreview {
                 .size(px(0.)),
             );
         let scrollbar = if self.virtualized {
-            Scrollbar::vertical(&ReadingScrollHandle {
+            Scrollbar::vertical(&ListScrollHandle {
                 list: self.text.read(cx).list_state(),
                 viewport: scroll.clone(),
             })
