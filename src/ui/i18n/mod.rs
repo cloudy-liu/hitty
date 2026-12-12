@@ -239,7 +239,6 @@ l10n_keys! {
     MarkdownImageZoomIn,
     MarkdownImageZoomOut,
     MarkdownImageResetZoom,
-    MarkdownImageViewerHint,
     ThemeDuplicateFailed,
     ThemeSaveFailed,
     OpenInFileManagerFailed,

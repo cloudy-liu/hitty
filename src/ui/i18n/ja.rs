@@ -231,7 +231,6 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::MarkdownImageZoomIn => "拡大",
         L10nKey::MarkdownImageZoomOut => "縮小",
         L10nKey::MarkdownImageResetZoom => "ズームをリセット",
-        L10nKey::MarkdownImageViewerHint => "ドラッグで移動 · ホイール／ダブルクリックで拡大・縮小",
         L10nKey::ThemeDuplicateFailed => "テーマを複製できませんでした",
         L10nKey::ThemeSaveFailed => "テーマを保存できませんでした",
         L10nKey::OpenInFileManagerFailed => "{path} を開けませんでした",

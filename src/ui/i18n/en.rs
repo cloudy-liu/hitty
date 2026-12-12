@@ -227,7 +227,6 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::MarkdownImageZoomIn => "Zoom in",
         L10nKey::MarkdownImageZoomOut => "Zoom out",
         L10nKey::MarkdownImageResetZoom => "Reset zoom",
-        L10nKey::MarkdownImageViewerHint => "Drag to move · Wheel or double-click to zoom",
         L10nKey::ThemeDuplicateFailed => "Could not duplicate the theme",
         L10nKey::ThemeSaveFailed => "Could not save the theme",
         L10nKey::OpenInFileManagerFailed => "Could not open {path}",

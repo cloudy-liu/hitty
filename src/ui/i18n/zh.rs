@@ -207,7 +207,6 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::MarkdownImageZoomIn => "放大",
         L10nKey::MarkdownImageZoomOut => "缩小",
         L10nKey::MarkdownImageResetZoom => "重置缩放",
-        L10nKey::MarkdownImageViewerHint => "拖拽移动 · 滚轮或双击缩放",
         L10nKey::ThemeDuplicateFailed => "无法复制主题",
         L10nKey::ThemeSaveFailed => "无法保存主题",
         L10nKey::OpenInFileManagerFailed => "无法打开 {path}",
