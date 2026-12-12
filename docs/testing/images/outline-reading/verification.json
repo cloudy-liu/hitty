@@ -1,0 +1,53 @@
+{
+  "baseline_commit": "4acdea0f10ad8111b48bb807af0ba30f8e350353",
+  "workspace_command": "cargo test --locked --workspace --features updater -- --test-threads=1",
+  "workspace_results": {
+    "passed": 3415,
+    "failed": 0,
+    "ignored": 14
+  },
+  "final_affected_command": "cargo test --locked -p hitty --features updater -- --test-threads=1",
+  "final_affected_results": {
+    "passed": 1957,
+    "failed": 0,
+    "ignored": 8
+  },
+  "native_command": "cargo build --locked --features markdown-visual-tests --bin hitty-app",
+  "log_directory": "../../records/outline-reading-2026-12-11",
+  "native_pairs": [
+    {
+      "series": "light-small",
+      "source_sha256": "8baf6a4c90b4c99db987b9578f340b26f76b53cddbd54eaf6377ec42e2a6ebda",
+      "width": 1380.0,
+      "height": 760.0,
+      "scale_factor": 2.0,
+      "scenes": [
+        "top",
+        "clicked-section",
+        "reading",
+        "end",
+        "home"
+      ]
+    },
+    {
+      "series": "dark-large",
+      "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+      "width": 1380.0,
+      "height": 760.0,
+      "scale_factor": 2.0,
+      "scenes": [
+        "top",
+        "clicked-section",
+        "reading",
+        "end",
+        "home"
+      ]
+    }
+  ],
+  "accepted_comparison_scenes": [
+    "light-small/top",
+    "dark-large/end"
+  ],
+  "limitation": "Native visual acceptance inspected on Windows only.",
+  "parallel_suite_note": "The first parallel run failed the existing file-tree deletion confirmation test at Config::load().confirm_file_delete. That test passed alone; the complete serial workspace run passed."
+}

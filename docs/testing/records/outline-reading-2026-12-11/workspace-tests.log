@@ -1,0 +1,2215 @@
+cargo : warning: unused import: `Mutex`
+所在位置 行:2 字符: 1
++ cargo test --locked --workspace --features updater *> target/outline- ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused import: `Mutex`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+ --> crates\hitty-core\src\daemon\duplex.rs:2:22
+  |
+2 | use std::sync::{Arc, Mutex};
+  |                      ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Path`
+ --> crates\hitty-core\src\host\server.rs:3:17
+  |
+3 | use std::path::{Path, PathBuf};
+  |                 ^^^^
+
+warning: variable does not need to be mutable
+   --> crates\hitty-core\src\core\git\diff.rs:919:9
+    |
+919 |     let mut push_char = |bytes: &mut Vec<u8>, ch: char| {
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `parse_listen_addr` is never used
+   --> crates\hitty-core\src\daemon\procinfo.rs:470:4
+    |
+470 | fn parse_listen_addr(name: &str) -> Option<(&str, u16)> {
+    |    ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:204:15
+    |
+204 | pub(crate) fn foreground_argv(pid: i32) -> Option<Vec<String>> {
+    |               ^^^^^^^^^^^^^^^
+
+warning: function `platform_foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:294:4
+    |
+294 | fn platform_foreground_argv(_pid: i32) -> Option<Vec<String>> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `is_supported_shell` is never used
+    --> crates\hitty-core\src\daemon\spawn.rs:1120:4
+     |
+1120 | fn is_supported_shell(path: &Path) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^
+
+warning: `hitty-core` (lib) generated 7 warnings (run `cargo fix --lib -p hitty-core` to apply 3 suggestions)
+   Compiling hitty-cli v0.5.5 (D:\gh-prj\hitty\crates\hitty-cli)
+   Compiling hitty-server v0.5.5 (D:\gh-prj\hitty\crates\hitty-server)
+   Compiling hitty-core v0.5.5 (D:\gh-prj\hitty\crates\hitty-core)
+   Compiling hitty v0.5.5 (D:\gh-prj\hitty)
+warning: function `may_start_daemon` is never used
+   --> crates\hitty-server\src\main.rs:235:4
+    |
+235 | fn may_start_daemon(args: &[String]) -> bool {
+    |    ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `log_stderr` is never used
+   --> crates\hitty-server\src\main.rs:253:4
+    |
+253 | fn log_stderr(args: std::fmt::Arguments<'_>) {
+    |    ^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `log_stderr` is never used
+   --> crates\hitty-server\src\main.rs:253:4
+    |
+253 | fn log_stderr(args: std::fmt::Arguments<'_>) {
+    |    ^^^^^^^^^^
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\pane_send_input-6c08f9108c8c6295.lib 和对象 D:\gh-prj\hitt
+y\target\debug\deps\pane_send_input-6c08f9108c8c6295.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\scrollback_restore-7619ab1b36b91769.lib 和对象 D:\gh-prj\h
+itty\target\debug\deps\scrollback_restore-7619ab1b36b91769.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-server` (test "pane_send_input") generated 1 warning
+warning: `hitty-server` (test "scrollback_restore") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\examples\bootstrap_remote_pane_smoke.lib 和对象 D:\gh-prj\hitty
+\target\debug\examples\bootstrap_remote_pane_smoke.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_server-7f776aa70c89f49d.lib 和对象 D:\gh-prj\hitty\t
+arget\debug\deps\hitty_server-7f776aa70c89f49d.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-core` (example "bootstrap-remote-pane-smoke") generated 1 warning
+warning: `hitty-server` (bin "hitty-server" test) generated 2 warnings
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\herdr_engine-b81de9d2f1117651.lib 和对象 D:\gh-prj\hitty\t
+arget\debug\deps\herdr_engine-b81de9d2f1117651.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-server` (test "herdr_engine") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\examples\measure_pane_startup.lib 和对象 D:\gh-prj\hitty\target
+\debug\examples\measure_pane_startup.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-core` (example "measure-pane-startup") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\examples\bootstrap_wsl_smoke.lib 和对象 D:\gh-prj\hitty\target\
+debug\examples\bootstrap_wsl_smoke.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-core` (example "bootstrap-wsl-smoke") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_server.lib 和对象 D:\gh-prj\hitty\target\debug\deps\
+hitty_server.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-server` (bin "hitty-server") generated 3 warnings
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\client_lib-80457ddc7d0836d7.lib 和对象 D:\gh-prj\hitty\tar
+get\debug\deps\client_lib-80457ddc7d0836d7.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-server` (test "client_lib") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\cli_e2e-f6102af58e41fd9d.lib 和对象 D:\gh-prj\hitty\target
+\debug\deps\cli_e2e-f6102af58e41fd9d.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-cli` (test "cli_e2e") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty.lib 和对象 D:\gh-prj\hitty\target\debug\deps\hitty.e
+xp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-cli` (bin "hitty") generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_updater-04fb1fe9dd392d37.lib 和对象 D:\gh-prj\hitty\
+target\debug\deps\hitty_updater-04fb1fe9dd392d37.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty` (bin "hitty-updater" test) generated 1 warning
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty-fadea9c56ba70c35.lib 和对象 D:\gh-prj\hitty\target\d
+ebug\deps\hitty-fadea9c56ba70c35.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-cli` (bin "hitty" test) generated 1 warning
+warning: unused import: `super::*`
+   --> crates\hitty-core\src\daemon\duplex.rs:175:9
+    |
+175 |     use super::*;
+    |         ^^^^^^^^
+
+warning: unused imports: `Read as _` and `Write as _`
+   --> crates\hitty-core\src\daemon\duplex.rs:176:19
+    |
+176 |     use std::io::{Read as _, Write as _};
+    |                   ^^^^^^^^^  ^^^^^^^^^^
+
+warning: function `foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:204:15
+    |
+204 | pub(crate) fn foreground_argv(pid: i32) -> Option<Vec<String>> {
+    |               ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `responder_lock` is never used
+   --> crates\hitty-core\src\daemon\router.rs:972:8
+    |
+972 |     fn responder_lock() -> std::sync::MutexGuard<'static, ()> {
+    |        ^^^^^^^^^^^^^^
+
+warning: function `reported_title` is never used
+    --> crates\hitty-core\src\daemon\shell_integration.rs:2363:8
+     |
+2363 |     fn reported_title(text: &str) -> String {
+     |        ^^^^^^^^^^^^^^
+
+warning: unused imports: `RegQueryInfoKeyW` and `RegQueryValueExW`
+   --> src\core\explorer_context_menu.rs:161:57
+    |
+161 |         RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
+    |                                                         ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_core-8c51913c0fe5c537.lib 和对象 D:\gh-prj\hitty\tar
+get\debug\deps\hitty_core-8c51913c0fe5c537.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-core` (lib test) generated 10 warnings (4 duplicates) (run `cargo fix --lib -p hitty-core --tests` to a
+pply 2 suggestions)
+warning: variants `InstalledOffPath` and `Occupied` are never constructed
+  --> src\core\cli_install.rs:50:5
+   |
+37 | pub enum Outcome {
+   |          ------- variants in this enum
+...
+50 |     InstalledOffPath(PathBuf),
+   |     ^^^^^^^^^^^^^^^^
+...
+56 |     Occupied(PathBuf),
+   |     ^^^^^^^^
+   |
+   = note: `Outcome` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analy
+sis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `probed` is never used
+   --> src\terminal\git_data.rs:397:12
+    |
+373 | impl ScmData {
+    | ------------ method in this implementation
+...
+397 |     pub fn probed(&self, host: HostId, root: &Path) -> bool {
+    |            ^^^^^^
+
+warning: function `t_select` is never used
+    --> src\ui\i18n\mod.rs:1594:8
+     |
+1594 | pub fn t_select(key: L10nKey, branch: &'static str, args: &[(&str, &str)]) -> String {
+     |        ^^^^^^^^
+
+warning: associated function `new` is never used
+    --> src\ui\palette.rs:1107:12
+     |
+1106 | impl PaletteView {
+     | ---------------- associated function in this implementation
+1107 |     pub fn new(commands: Vec<Command>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+     |            ^^^
+
+warning: function `chosen_name_for` is never used
+    --> src\ui\tree_sync.rs:1310:15
+     |
+1310 | pub(crate) fn chosen_name_for(cx: &mut App, client_ws: WorkspaceId) -> Option<String> {
+     |               ^^^^^^^^^^^^^^^
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_app-205fea48e867f419.lib 和对象 D:\gh-prj\hitty\targ
+et\debug\deps\hitty_app-205fea48e867f419.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty` (bin "hitty-app" test) generated 7 warnings (run `cargo fix --bin "hitty-app" -p hitty --tests` to app
+ly 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 13s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.
+1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibi
+lities --id 1`
+     Running unittests src\main.rs (target\debug\deps\hitty_app-205fea48e867f419.exe)
+
+running 1932 tests
+test argument_tests::a_pathless_forward_asks_the_gui_to_surface_and_exits_only_on_bool_true ... ok
+test argument_tests::early_dispatch_resolves_relative_paths_before_cross_process_delivery ... ok
+test argument_tests::explorer_menu_flags_are_distinguished_and_otherwise_absent ... ok
+test argument_tests::early_dispatch_exits_only_after_a_gui_accepts_the_path ... ok
+test argument_tests::config_dir_accepts_native_separate_and_equals_forms ... ok
+test argument_tests::open_path_accepts_separate_and_equals_forms ... ok
+test argument_tests::open_path_preserves_unpaired_utf16_from_windows_arguments ... ok
+test argument_tests::early_dispatch_is_skipped_when_the_recorded_daemon_is_dead ... ok
+test config_reload_tests::only_theme_files_beside_the_config_count_as_themes ... ok
+test config_reload_tests::markdown_watch_events_are_separate_from_application_changes ... ok
+test core::agent_prompt::tests::selection_prompt_embeds_the_text_and_cwd ... ok
+test core::agent_prompt::tests::diff_prompt_embeds_the_diff ... ok
+test core::agent_launcher::tests::effective_launch_command_prefers_trimmed_override_and_falls_back_to_default ... ok
+test core::agent_launcher::tests::infers_and_resolves_launcher_agent_overrides ... ok
+test core::agent_prompt::tests::oversized_context_is_truncated_with_a_note ... ok
+test core::agent_prompt::tests::submit_bytes_bracket_and_sanitize ... ok
+test core::aumid::tests::sends_a_branded_toast ... ignored, may touch the real Start Menu and pops a real toast
+test core::aumid::tests::cargo_layouts_are_recognized_as_build_output ... ok
+test core::aumid::tests::start_menu_shortcut_lives_under_programs ... ok
+test core::agent_launcher::tests::settings_launch_agents_includes_saved_overrides_for_undetected_agents ... ok
+test core::agent_launcher::tests::menu_and_editable_launchers_respect_auto_and_materialized_states ... ok
+test core::aumid::tests::same_path_ignores_case_for_paths_that_do_not_exist ... ok
+test core::aumid::tests::the_two_start_menu_roots_are_distinct ... ok
+test core::agent_launcher::tests::duplicate_scan_and_add_catalog_operations ... ok
+test core::aumid::tests::the_test_binary_counts_as_build_output ... ok
+test core::aumid::tests::aumid_matches_the_installer_shortcuts ... ok
+test core::cli_install::tests::a_build_tree_binary_is_recognised_under_both_profile_layouts ... ok
+test core::cli_install::tests::a_trailing_separator_does_not_become_an_empty_path_entry ... ok
+test core::config::tests::the_real_config_dir_is_the_only_one_the_guard_rejects ... ok
+test core::explorer_context_menu::tests::commands_quote_even_paths_without_spaces ... ok
+test core::cli_install::tests::the_user_path_gains_the_directory_once_and_losslessly ... ok
+test core::cli_install::tests::a_directory_already_on_path_is_not_prepended_twice ... ok
+test core::explorer_context_menu::tests::registration_replaces_the_owned_tree_before_writing ... ok
+test core::explorer_context_menu::tests::registration_targets_both_directory_surfaces ... ok
+test core::explorer_context_menu::tests::the_verb_labels_follow_the_ui_language ... ok
+test core::config::tests::font_features_match_gpui_byte_for_byte ... ok
+test core::aumid::tests::install_layouts_are_not_build_output ... ok
+test core::keychain::tests::in_memory_store_get_set_delete ... ok
+test core::keychain::tests::key_passphrase_helpers_use_the_key_service ... ok
+test core::markdown_document::tests::markdown_links_keep_the_document_directory_and_decode_fragments ... ok
+test core::markdown_document::tests::markdown_windows_relative_paths_are_resolved_on_the_owning_host ... ok
+test core::markdown_document::tests::markdown_links_only_use_the_browser_for_web_urls ... ok
+test core::config::tests::pinning_lands_outside_the_real_config_dir ... ok
+test core::markdown_frontmatter::tests::metadata_escapes_markup_and_preserves_literal_values ... ok
+test core::markdown_frontmatter::tests::metadata_accepts_a_bom_trailing_spaces_and_an_eof_delimiter ... ok
+test core::markdown_frontmatter::tests::invalid_or_nonleading_metadata_stays_unchanged ... ok
+test core::markdown_frontmatter::tests::metadata_folds_prose_and_keeps_multiline_and_nested_values_readable ... ok
+test core::markdown_frontmatter::tests::metadata_rows_keep_source_order_and_the_document_body ... ok
+test core::markdown_document::tests::markdown_svg_accepts_xml_prologs_and_rejects_other_xml ... ok
+test core::markdown_document::tests::markdown_svg_dimensions_bound_the_gpui_render_allocation ... ok
+test core::http::tests::gui_http_uses_configured_proxy ... ok
+test core::markdown_theme::github_tests::github_defaults_match_live_site_layout_and_link_behavior ... ok
+test config_reload_tests::a_save_that_moves_no_binding_leaves_the_keymap_alone ... ok
+test config_reload_tests::a_hand_edited_binding_fires_without_a_restart ... ok
+test config_reload_tests::a_broken_config_does_not_take_the_users_keys_away ... ok
+test core::markdown_theme::github_tests::github_selection_and_checked_controls_match_pinned_primer_tokens ... ok
+test core::markdown_theme::tests::github_is_the_only_builtin_and_missing_custom_themes_fall_back ... ok
+test core::agent_launcher::tests::uses_matched_secondary_alias_as_default_command ... ok
+test core::markdown_theme::tests::markdown_config_round_trip_keeps_selection_separate_from_application_theme ... ok
+test core::markdown_theme::tests::formerly_reserved_id_uses_missing_theme_fallback_and_recovers_when_installed ... ok
+test config_reload_tests::markdown_only_reload_keeps_the_current_application_theme_preview ... ok
+test core::markdown_theme::tests::markdown_missing_theme_reports_its_id_and_recovers ... ok
+test core::markdown_theme::tests::markdown_package_overrides_only_explicit_fields_without_inheriting_authorship ... ok
+test core::markdown_theme::tests::markdown_file_rename_and_metadata_edits_do_not_invalidate_rendering ... ok
+test core::markdown_theme::tests::markdown_hot_reload_retains_good_selection_and_recovers_without_reselecting ... ok
+test core::markdown_theme::tests::v2_arrays_replace_defaults_and_null_is_an_explicit_override ... ok
+test core::markdown_theme::tests::v2_empty_variants_use_the_complete_github_style ... ok
+test core::open_in::tests::every_app_id_round_trips ... ok
+test core::open_in::tests::format_and_normalize_ssh_authority_preserves_user_port_and_ipv6 ... ok
+test core::open_in::tests::launch_command_handles_local_ssh_wsl_and_rejects_invalid_remote ... ok
+test core::markdown_theme::github_tests::new_theme_fields_reject_invalid_input_and_only_the_builtin_id_is_reserved ... ok
+test core::open_in::tests::macos_app_bundle_capabilities_and_errors_stay_consistent ... ok
+test core::open_in::tests::resolve_primary_respects_preference_and_location_capabilities ... ok
+test core::open_in::tests::windows_editor_launch_requires_a_native_executable ... ok
+test core::rate_meter::tests::a_label_names_the_callsite_in_the_line ... ok
+test core::rate_meter::tests::a_sample_exactly_on_the_boundary_flushes ... ok
+test core::rate_meter::tests::crossing_the_window_flushes_and_resets ... ok
+test core::rate_meter::tests::flag_semantics_cover_unset_empty_zero_and_set ... ok
+test core::markdown_theme::tests::markdown_package_rejects_invalid_fields_and_values ... ok
+test core::rate_meter::tests::samples_below_the_window_accumulate_silently ... ok
+test core::session::tests::a_window_binds_to_exactly_one_machine ... ok
+test core::markdown_theme::tests::v1_packages_are_untouched_and_recover_when_the_author_upgrades ... ok
+test core::agent_launcher::tests::detects_agents_in_priority_order_with_windows_pathext ... ok
+test core::session::tests::claiming_a_background_restore_does_not_change_focus_recency ... ok
+test core::session::tests::host_ids_group_by_machine_not_by_workspace ... ok
+test core::open_in::tests::windows_editor_detection_resolves_native_executable_from_batch_launcher ... ok
+test core::shell_quote::tests::a_hand_typed_backslash_escape_is_honoured_only_where_it_is_one ... ok
+test core::shell_quote::tests::a_newline_survives_inside_the_quotes ... ok
+test core::shell_quote::tests::a_plain_path_is_left_alone ... ok
+test core::shell_quote::tests::a_tilde_stays_outside_the_quotes_so_the_shell_expands_it ... ok
+test core::shell_quote::tests::a_windows_path_keeps_its_separators ... ok
+test core::shell_quote::tests::an_unterminated_quote_still_unquotes ... ok
+test core::markdown_theme::tests::markdown_discovery_is_shallow_and_conflicts_exclude_all_sources ... ok
+test core::shell_quote::tests::cmd_exe_is_recognised_by_basename_on_either_separator ... ok
+test core::shell_quote::tests::posix_shells_get_single_quotes ... ok
+test core::shell_quote::tests::powershell_doubles_an_embedded_quote_where_posix_breaks_out ... ok
+test core::open_in::tests::jetbrains_detection_ignores_empty_dirs_and_picks_newest_version ... ok
+test core::shell_quote::tests::the_shell_decides_the_dialect ... ok
+test core::shell_quote::tests::unquoting_undoes_what_quoting_did_in_every_dialect ... ok
+test core::ssh_config::tests::a_wildcard_only_config_was_still_read ... ok
+test core::ssh_config::tests::a_parse_reports_every_file_it_read_not_just_how_many ... ok
+test core::ssh_config::tests::every_supported_keyword_is_kept ... ok
+test core::ssh_config::tests::glob_match_supports_star_and_question ... ok
+test core::session::tests::claim_remote_remembers_the_route_and_refreshes_it_while_the_profile_lives ... ok
+test core::session::tests::claiming_a_workspace_the_store_never_saw_keeps_the_id_it_was_given ... ok
+test core::ssh_config::tests::an_alias_added_to_an_included_file_is_seen_without_touching_the_root ... ok
+test core::ssh_config::tests::follows_includes_relative_to_config_file ... ok
+test core::ssh_config::tests::hash_only_comments_whole_lines_not_values ... ok
+test core::ssh_config::tests::hostname_percent_h_expands_to_the_alias ... ok
+test core::ssh_config::tests::import_resolves_common_fields_with_first_match_wins ... ok
+test core::ssh_config::tests::import_skips_match_blocks_and_negations ... ok
+test core::ssh_config::tests::merge_resolves_proxy_jump_to_profile_id ... ok
+test core::aumid::tests::a_written_shortcut_reads_back_as_ours ... ok
+test core::aumid::tests::writing_a_shortcut_preserves_the_created_entry ... ok
+test core::ssh_config::tests::parses_concrete_host_aliases_and_skips_patterns ... ok
+test core::ssh_config::tests::merge_upserts_by_name_preserving_user_fields_and_is_idempotent ... ok
+test core::update::tests::a_failure_lets_the_version_prompt_again ... ok
+test core::ssh_config::tests::report_says_when_the_root_config_could_not_be_read ... ok
+test core::update::tests::a_staged_plan_supplies_a_fresh_parent_pid ... ok
+test core::update::tests::a_trailing_backslash_does_not_escape_its_own_closing_quote ... ok
+test core::ssh_config::tests::report_groups_ignored_options_by_keyword_as_the_file_spells_them ... ok
+test core::update::tests::an_all_users_inno_install_is_never_updated_in_place ... ok
+test core::update::tests::an_elevated_plan_names_every_piece_the_chain_needs ... ok
+test core::update::tests::an_elevation_capable_updater_is_recognised_by_its_own_answer ... ok
+test core::ssh_config::tests::resolve_alias_drops_algorithm_modifier_syntax ... ok
+test core::markdown_theme::github_tests::github_reading_palette_and_typography_match_the_upstream_css_snapshot ... ok
+test core::ssh_config::tests::resolve_alias_maps_native_fields ... ok
+test core::ssh_config::tests::resolve_alias_proxy_jump_can_resolve_recursively ... ok
+test core::update::tests::custom_release_series_advances_without_falling_back_to_upstream ... ok
+test core::update::tests::detects_newer_versions ... ok
+test core::ssh_config::tests::resolve_alias_wildcard_only_and_unknown ... ok
+test core::update::tests::a_plan_from_another_protocol_version_is_not_usable ... ok
+test core::update::tests::ignores_same_or_older_versions ... ok
+test core::update::tests::later_defers_a_version_instead_of_retiring_it ... ok
+test core::update::tests::latest_redirect_location_yields_the_tag ... ok
+test core::session::tests::restore_one_keeps_one_window_and_reports_the_rest ... ok
+test core::update::tests::an_unwritable_portable_directory_is_not_offered_an_update ... ok
+test core::session::tests::connect_time_sync_mirrors_the_machines_listing ... ok
+test core::update::tests::only_our_own_staging_directories_are_swept ... ok
+test core::update::tests::an_all_users_inno_install_reports_the_elevation_hint ... ok
+test core::update::tests::parses_versions_with_and_without_prefix ... ok
+test core::update::tests::published_assets_are_github_download_urls ... ok
+test core::update::tests::release_asset_requires_the_platform_package_and_checksums ... ok
+test core::update::tests::release_without_checksums_is_never_installable ... ok
+test core::update::tests::release_without_the_exact_platform_package_is_never_guessed ... ok
+test core::update::tests::the_all_users_install_path_lookup_survives_this_machine ... ok
+test core::update::tests::the_elevated_command_line_quotes_every_argument ... ok
+test core::update::tests::unparseable_tag_never_prompts ... ok
+test core::update::tests::failed_verification_cleans_only_stopped_commands ... ok
+test core::update::tests::updater_tail_args_carry_config_and_outcome_as_arguments ... ok
+test core::update::tests::windows_layout_selects_the_matching_release_package ... ok
+test core::update::tests::portable_backup_scan_separates_interrupted_from_finished ... ok
+test core::update::tests::expired_stage_cleanup_preserves_pending_updates_and_recovery_files ... ok
+test core::update_download::tests::a_cancelled_attempt_makes_no_network_request ... ok
+test core::update::tests::windows_markers_distinguish_inno_portable_and_unknown_layouts ... ok
+test core::update_download::tests::an_unresolvable_bypassed_proxy_does_not_block_the_download ... ok
+test core::update_download::tests::a_redirect_can_switch_from_the_proxy_to_a_bypassed_host ... ok
+test core::http::tests::gui_http_loads_remote_images ... ok
+test core::update::tests::an_updater_outcome_is_absorbed_exactly_once ... ok
+test core::update::tests::completed_updates_clear_old_download_failures ... ok
+test core::update::tests::release_http_fixture_waits_for_request_headers ... ok
+test core::update_download::tests::an_unresolved_socks_proxy_never_falls_back_to_a_direct_request ... ok
+test core::update_download::tests::a_redirect_to_a_non_bypassed_host_requires_the_configured_proxy ... ok
+test core::update::tests::hydration_preserves_unresolved_update_failures ... ok
+test core::update::tests::update_state_round_trips_and_defaults ... ok
+test core::update_download::tests::cancellation_interrupts_a_stalled_asset_body ... ok
+test core::update_download::tests::cancellation_interrupts_stalled_checksums_before_headers ... ok
+test core::update_download::tests::cancellation_interrupts_stalled_checksums_body ... ok
+test core::update_download::tests::completed_downloads_preserve_bytes_and_report_asset_progress ... ok
+test core::update_process::tests::process_fixture ... ignored, child process fixture, invoked by the other tests
+test core::update::tests::official_release_offer_survives_repository_rename ... ok
+test core::update_download::tests::size_limits_apply_with_and_without_content_length ... ok
+test core::window_state::tests::round_trips_through_bounds ... ok
+test core::update_process::tests::cancelled_commands_never_start ... ok
+test terminal::adaptive_colors::tests::saturated_fills_stay_in_gamut_and_readable_ink_stays_literal ... ok
+test terminal::agent_marks::tests::a_cut_lands_one_past_its_sequence ... ok
+test terminal::agent_marks::tests::a_prompt_and_its_stop_are_one_turn ... ok
+test core::update_stage::tests::ordinary_and_already_removed_stages_can_be_cleaned ... ok
+test core::update_stage::tests::cleanup_keeps_each_recovery_backup ... ok
+test core::update_download::tests::cancellation_interrupts_the_tls_handshake ... ok
+test terminal::adaptive_colors::tests::arbitrary_soft_fills_follow_any_canvas_without_rgb_matching ... ok
+test terminal::agent_marks::tests::a_session_start_drops_the_previous_conversation ... ok
+test terminal::agent_marks::tests::a_prompt_is_found_a_few_rows_off_its_anchor ... ok
+test terminal::agent_marks::tests::a_turn_anchors_to_the_row_the_prompt_arrived_on ... ok
+test terminal::agent_marks::tests::a_turn_announced_twice_is_still_one_turn ... ok
+test terminal::agent_marks::tests::a_turn_on_the_alt_screen_has_no_row_to_return_to ... ok
+test terminal::agent_marks::tests::a_prompt_far_from_its_anchor_is_still_found ... ok
+test terminal::agent_marks::tests::a_row_that_is_the_prompt_beats_a_nearer_row_that_merely_mentions_it ... ok
+test terminal::agent_marks::tests::a_prompt_that_was_never_drawn_leaves_the_anchor_alone ... ok
+test terminal::agent_marks::tests::an_event_split_across_reads_still_arrives ... ok
+test terminal::agent_marks::tests::events_that_only_move_the_status_dot_are_not_turns ... ok
+test terminal::agent_marks::tests::other_osc_777_notifications_are_left_alone ... ok
+test terminal::agent_marks::tests::recentring_moves_the_anchor_by_id_not_by_position ... ok
+test terminal::agent_marks::tests::a_two_letter_prompt_still_lands_on_its_own_row ... ok
+test terminal::agent_marks::tests::the_first_anchor_of_a_repeated_announcement_is_the_one_kept ... ok
+test terminal::agent_marks::tests::the_same_prompt_asked_again_after_an_answer_is_a_new_turn ... ok
+test terminal::agent_marks::tests::a_wide_glyph_prompt_survives_the_spacer_cells ... ok
+test terminal::agent_marks::tests::turns_are_capped_from_the_front ... ok
+test terminal::agent_marks::tests::an_anchor_counts_from_the_oldest_line_still_held ... ok
+test terminal::agent_marks::tests::text_too_short_to_be_distinctive_leaves_the_anchor_alone ... ok
+test core::update_download::tests::relative_redirect_loops_stop_at_the_limit ... ok
+test terminal::agent_marks::tests::the_same_prompt_twice_resolves_to_the_one_that_was_clicked ... ok
+test terminal::boxdraw::tests::arms_reach_their_edges ... ok
+test terminal::boxdraw::tests::blocks_cover_their_nominal_area ... ok
+test terminal::boxdraw::tests::double_cross_keeps_its_open_centre ... ok
+test terminal::boxdraw::tests::doubles_rounded_and_diagonals_reach_their_edges ... ok
+test terminal::boxdraw::tests::ink_stays_inside_the_cell ... ok
+test terminal::boxdraw::tests::integer_scales_keep_their_previous_thickness ... ok
+test terminal::boxdraw::tests::straight_strokes_snap_to_device_pixels ... ok
+test terminal::boxdraw::tests::stroke_weight_is_uniform_across_cells_at_any_scale ... ok
+test terminal::boxdraw::tests::stroke_weights_are_ordered_and_visible ... ok
+test terminal::boxdraw::tests::the_whole_range_is_covered ... ok
+test terminal::cmd_editor::tests::backspace_and_delete ... ok
+test terminal::cmd_editor::tests::character_deletes_leave_the_kill_buffer_alone ... ok
+test terminal::cmd_editor::tests::clear_resets_line_cursor_and_undo_history ... ok
+test terminal::cmd_editor::tests::cursor_motion_bounds ... ok
+test terminal::cmd_editor::tests::delete_to_start_and_end ... ok
+test terminal::cmd_editor::tests::delete_word_right_removes_following_word ... ok
+test terminal::cmd_editor::tests::deletions_before_a_selection_keep_it_on_the_same_text ... ok
+test terminal::cmd_editor::tests::extend_to_keeps_anchor ... ok
+test terminal::cmd_editor::tests::extend_word_to_grows_by_whole_words_both_directions ... ok
+test terminal::cmd_editor::tests::forward_word_delete_preserves_a_selection_it_did_not_touch ... ok
+test terminal::cmd_editor::tests::forward_word_delete_with_selection_leaves_no_out_of_range_slice ... ok
+test terminal::cmd_editor::tests::home_end_are_logical_line_relative_in_a_multiline_buffer ... ok
+test terminal::cmd_editor::tests::insert_and_text ... ok
+test terminal::cmd_editor::tests::insert_mid_line ... ok
+test terminal::cmd_editor::tests::kills_fill_the_kill_buffer_and_yank_puts_it_back ... ok
+test terminal::cmd_editor::tests::mid_buffer_word_delete_shifts_the_anchor_instead_of_faking_a_selection ... ok
+test terminal::cmd_editor::tests::multibyte_byte_offset ... ok
+test terminal::cmd_editor::tests::no_op_edit_between_real_edits_is_not_a_dead_undo_step ... ok
+test terminal::cmd_editor::tests::no_op_edit_does_not_swallow_the_first_undo ... ok
+test terminal::cmd_editor::tests::path_component_delete_matches_word_delete_on_plain_words ... ok
+test terminal::cmd_editor::tests::path_component_delete_walks_a_path_one_segment_at_a_time ... ok
+test terminal::cmd_editor::tests::prepend_str_keeps_caret_and_selection_on_their_chars ... ok
+test terminal::cmd_editor::tests::select_word_and_all ... ok
+test terminal::cmd_editor::tests::select_word_at_snaps_left_from_whitespace_and_clamps ... ok
+test terminal::cmd_editor::tests::select_word_keeps_windows_paths_together ... ok
+test terminal::cmd_editor::tests::select_word_stops_at_separators ... ok
+test terminal::cmd_editor::tests::selection_basics_and_delete ... ok
+test terminal::cmd_editor::tests::set_cursor_clamps ... ok
+test terminal::cmd_editor::tests::set_replaces_and_puts_cursor_at_end ... ok
+test terminal::cmd_editor::tests::set_with_cursor_sets_line_and_clamps ... ok
+test terminal::cmd_editor::tests::typing_replaces_selection ... ok
+test terminal::cmd_editor::tests::undo_redo_steps_through_edits ... ok
+test terminal::agent_marks::tests::the_marker_a_tui_draws_in_front_does_not_hide_the_prompt ... ok
+test terminal::cmd_editor::tests::undo_restores_the_pre_edit_cursor_position ... ok
+test terminal::cmd_editor::tests::word_motion_and_delete ... ok
+test terminal::cmd_editor::tests::yank_without_a_kill_does_nothing ... ok
+test terminal::completion::tests::a_command_position_never_asks_the_remote_for_a_listing ... ok
+test terminal::command_marks::tests::command_entries_retire_when_scrollback_or_geometry_cannot_preserve_anchors ... ok
+test terminal::completion::tests::a_metacharacter_inside_quotes_does_not_start_a_new_command ... ok
+test terminal::completion::tests::a_remote_pane_completes_commands_but_never_local_paths ... ok
+test terminal::completion::tests::a_foreign_pane_lists_paths_but_never_runs_this_machine ... ok
+test terminal::agent_restore::tests::an_obsolete_history_check_cannot_start_an_agent ... ok
+test terminal::completion::tests::a_remote_pane_offers_builtins_but_never_this_machines_binaries ... ok
+test terminal::completion::tests::a_remote_pane_still_gets_a_signatures_static_candidates ... ok
+test terminal::completion::tests::an_absolute_word_stays_inside_the_wsl_share ... ok
+test terminal::completion::tests::a_remote_pane_never_runs_a_generator ... ok
+test terminal::completion::tests::an_argument_after_a_pipe_still_completes_as_a_path ... ok
+test terminal::completion::tests::common_prefix_spans_the_filtered_candidates ... ok
+test terminal::completion::tests::candidates_ordered_by_closeness_then_alpha ... ok
+test terminal::completion::tests::completion_reenters_a_directory_inserted_with_an_escaped_space ... ok
+test terminal::completion::tests::generator_arg_pends_scripts_and_suppresses_path_fallback ... ok
+test terminal::completion::tests::generator_script_tokens_join_with_single_spaces ... ok
+test terminal::completion::tests::dir_only_commands_complete_only_directories ... ok
+test terminal::completion::tests::merge_dedupes_resorts_and_refilters_to_live_word ... ok
+test terminal::completion::tests::merge_preserves_a_surviving_highlight ... ok
+test terminal::completion::tests::hidden_files_only_with_dot_prefix ... ok
+test terminal::completion::tests::mid_line_cursor_completes_only_the_word_before_it ... ok
+test terminal::completion::tests::no_candidates_returns_none ... ok
+test terminal::completion::tests::path_completion_keeps_dir_prefix_in_candidate ... ok
+test terminal::completion::tests::refilter_falls_back_to_the_top_when_the_highlight_is_filtered_away ... ok
+test terminal::completion::tests::refilter_narrows_keeps_surviving_highlight_and_closes_when_stale ... ok
+test terminal::completion::tests::remote_path_candidates_mirror_the_local_path_rules ... ok
+test terminal::completion::tests::remote_path_request_declines_where_a_listing_cannot_help ... ok
+test terminal::completion::tests::remote_path_request_splits_the_word_and_resolves_against_the_remote_cwd ... ok
+test terminal::completion::tests::path_completion_matches_prefix_and_flags_dirs ... ok
+test terminal::completion::tests::replacement_clamps_out_of_range_offsets_without_panicking ... ok
+test terminal::completion::tests::replacement_splices_over_the_char_range ... ok
+test terminal::completion::tests::resolve_dir_expands_tilde_to_home ... ok
+test terminal::completion::tests::resolve_dir_handles_empty_absolute_and_relative ... ok
+test terminal::completion::tests::select_moves_the_highlight_and_wraps_without_touching_candidates ... ok
+test terminal::completion::tests::signature_narrows_subcommands_by_prefix ... ok
+test terminal::completion::tests::signature_offers_flags_for_the_active_subcommand ... ok
+test terminal::completion::tests::signature_offers_subcommands_after_command ... ok
+test terminal::completion::tests::sort_by_closeness_orders_by_length_then_alpha ... ok
+test core::markdown_svg::tests::markdown_svg_preserves_static_images_and_bounds_animation ... ok
+test terminal::agent_restore::tests::native_ssh_known_sessions_use_the_daemon_queue ... ok
+test terminal::completion::tests::unknown_command_falls_back_to_paths ... ok
+test terminal::element::tests::a_block_cursor_turns_its_cell_into_reverse_video ... ok
+test terminal::element::tests::a_cursor_parked_on_a_wide_char_inverts_the_half_that_holds_the_glyph ... ok
+test terminal::element::tests::a_regional_indicator_pair_reaches_segment_row_as_two_plain_columns ... ok
+test terminal::element::tests::an_emoji_only_shrinks_where_the_face_is_narrow_and_the_next_cell_is_taken ... ok
+test terminal::element::tests::blend_toward_mixes_in_rgb_space_and_keeps_alpha ... ok
+test terminal::element::tests::bold_italic_flag_sets_both_emphases ... ok
+test terminal::element::tests::build_font_disables_ligatures_unless_features_are_configured ... ok
+test core::markdown_svg::tests::markdown_svg_interpolates_numbers_colors_and_existing_attributes ... ok
+test terminal::element::tests::build_font_sets_weight_and_style ... ok
+test terminal::completion::tests::signature_resolves_nested_subcommands ... ok
+test terminal::element::tests::caret_ink_takes_whichever_of_the_two_reads_on_the_caret ... ok
+test terminal::element::tests::cell_rect_maps_grid_to_pixels ... ok
+test terminal::element::tests::char_string_memoizes_per_char ... ok
+test terminal::element::tests::cached_terminal_fills_follow_theme_without_an_agent ... ok
+test terminal::element::tests::dim_cell_blends_truecolor_cells_toward_the_under ... ok
+test terminal::agent_restore::tests::missing_aider_history_leaves_a_shell_and_valid_history_resumes ... ok
+test terminal::element::tests::dim_flag_reduces_foreground_intensity ... ok
+test terminal::element::tests::dimming_a_stacked_fill_stays_continuous_with_its_segment ... ok
+test terminal::element::tests::drag_overshoot_signed_by_edge_and_zero_inside ... ok
+test terminal::element::tests::fill_under_maps_preset_fills_to_their_premultiplied_under ... ok
+test terminal::element::tests::fit_scale_only_shrinks_glyphs_that_overflow_their_budget ... ok
+test terminal::element::tests::hidden_paints_the_foreground_as_the_background ... ok
+test terminal::element::tests::inverse_swaps_colors_and_always_paints_the_background ... ok
+test terminal::element::tests::native_cells_keep_only_decorations_that_need_glyph_shaping ... ok
+test terminal::element::tests::natively_drawn_cells_keep_decorations_owned_by_text_shaping ... ok
+test terminal::element::tests::only_a_plain_blank_cell_counts_as_room ... ok
+test terminal::element::tests::only_real_combining_marks_set_marks ... ok
+test terminal::element::tests::paint_colors_dimmed_keeps_translucent_tint_alphas ... ok
+test terminal::element::tests::pos_to_cell_clamps_and_detects_halves ... ok
+test terminal::element::tests::powerline_path_fills_exactly_one_cell ... ok
+test terminal::element::tests::powerline_shape_maps_only_the_solid_separators ... ok
+test terminal::element::tests::powerline_solid_edge_covers_only_the_fractional_device_pixel ... ok
+test terminal::element::tests::powerline_solid_edge_sanitizes_invalid_scale ... ok
+test terminal::element::tests::powerline_solid_edge_skips_device_aligned_edges ... ok
+test terminal::element::tests::powerline_solid_edge_skips_translucent_separators ... ok
+test terminal::element::tests::premultiplied_under_scales_rgb_by_the_window_opacity_and_stays_opaque ... ok
+test terminal::element::tests::resolve_covers_every_color_slot ... ok
+test terminal::element::tests::seg_budget_frees_solo_symbols_and_lends_a_cell_only_when_one_is_free ... ok
+test terminal::element::tests::segment_row_absorbs_sara_am_into_its_base ... ok
+test terminal::element::tests::segment_row_batches_uniform_ascii ... ok
+test terminal::completion::tests::command_position_offers_builtins_with_word_range ... ok
+test terminal::element::tests::segment_row_ends_underlined_runs_at_blanks ... ok
+test terminal::element::tests::segment_row_gives_each_wide_glyph_its_own_segment ... ok
+test terminal::element::tests::segment_row_ignores_blank_rows ... ok
+test terminal::element::tests::block_fills_follow_theme_and_literal_mode_while_text_stays_readable ... ok
+test terminal::element::tests::segment_row_isolates_narrow_fullwidth_punctuation ... ok
+test terminal::element::tests::segment_row_isolates_non_ascii ... ok
+test terminal::element::tests::segment_row_joins_a_regional_indicator_pair ... ok
+test terminal::element::tests::segment_row_joins_plain_runs_across_gaps_but_trims_edges ... ok
+test terminal::element::tests::segment_row_keeps_a_blank_that_carries_marks ... ok
+test terminal::element::tests::segment_row_keeps_decorated_blank_runs ... ok
+test core::markdown_svg::tests::markdown_svg_typing_renders_changing_pixels ... ok
+test core::markdown_svg::tests::markdown_svg_embedded_font_matches_explicit_font_pixels ... ok
+test terminal::element::tests::segment_row_keeps_powerline_separators_solo ... ok
+test terminal::element::tests::segment_row_leaves_a_baseless_sara_am_alone ... ok
+test terminal::element::tests::segment_row_leaves_an_unpaired_regional_indicator_alone ... ok
+test terminal::element::tests::segment_row_leaves_spacerless_wide_char_solo ... ok
+test terminal::element::tests::segment_row_never_batches_a_marked_cell ... ok
+test terminal::element::tests::segment_row_shapes_combining_marks_with_their_base ... ok
+test terminal::element::tests::segment_row_splits_on_style_changes ... ok
+test terminal::element::tests::segment_row_tracks_wide_columns_across_styles_and_gaps ... ok
+test terminal::element::tests::selected_cells_keep_their_own_colors_for_the_translucent_wash ... ok
+test terminal::element::tests::sgr58_underline_color_resolves_through_the_palette ... ok
+test terminal::element::tests::special_underlines_are_not_overpainted_by_link_hover ... ok
+test terminal::element::tests::special_underlines_have_distinct_device_pixel_geometry ... ok
+test terminal::element::tests::strikeout_flag_maps_to_a_text_decoration ... ok
+test terminal::element::tests::terminal_cursor_shape_maps_to_painted_cursor_style ... ok
+test terminal::element::tests::theme_under_premultiplies_by_the_theme_background_alpha ... ok
+test terminal::element::tests::to_hsla_normalizes_channels_and_alpha ... ok
+test terminal::element::tests::underline_flag_bits_map_to_their_variants ... ok
+test terminal::element::tests::wide_char_spacers_defer_to_the_leading_cell ... ok
+test terminal::fps::tests::the_line_reads_as_frames_and_paint_time ... ok
+test terminal::fuzzy::tests::blank_query_is_no_match ... ok
+test terminal::fuzzy::tests::consecutive_run_beats_scattered_letters ... ok
+test terminal::element::tests::cursor_prompt_half_blocks_match_the_input_fill ... ok
+test terminal::fuzzy::tests::gaps_are_penalized_by_length ... ok
+test terminal::fuzzy::tests::matching_is_case_insensitive ... ok
+test terminal::fuzzy::tests::non_subsequence_is_no_match ... ok
+test terminal::fuzzy::tests::multi_term_queries_must_all_match_and_merge_positions ... ok
+test terminal::fuzzy::tests::positions_pick_the_best_alignment ... ok
+test terminal::fuzzy::tests::unicode_haystacks_match_by_char ... ok
+test terminal::fuzzy::tests::word_boundary_beats_mid_word ... ok
+test terminal::generator::tests::apt_takes_name_before_slash ... ok
+test terminal::generator::tests::cargo_features_reads_feature_keys ... ok
+test terminal::generator::tests::cargo_packages_dedupes_by_name ... ok
+test terminal::generator::tests::colon_kv_serves_stash_tmux_and_gh_alias ... ok
+test terminal::generator::tests::conda_pkg_and_env_skip_comment_headers ... ok
+test terminal::generator::tests::default_parser_splits_lines_trims_and_skips_blanks ... ok
+test terminal::generator::tests::docker_image_cols_joins_repo_tag_drops_none ... ok
+test terminal::generator::tests::docker_image_json_joins_repo_tag_drops_none ... ok
+test terminal::generator::tests::docker_names_extracts_names_or_name ... ok
+test terminal::generator::tests::gh_pr_uses_number_and_title ... ok
+test terminal::generator::tests::gh_repos_reads_name_with_owner_per_line ... ok
+test terminal::generator::tests::git_alias_strips_prefix_keeps_expansion ... ok
+test terminal::generator::tests::git_branch_all_strips_remotes_prefix_and_drops_head_symref ... ok
+test terminal::generator::tests::git_branch_registry_strips_markers_and_drops_detached ... ok
+test terminal::generator::tests::git_branch_remote_drops_head_symref ... ok
+test terminal::generator::tests::git_config_keeps_multiword_and_empty_values ... ok
+test terminal::generator::tests::git_remote_dedupes_fetch_push_pairs ... ok
+test terminal::generator::tests::git_status_takes_path_and_rename_target ... ok
+test terminal::generator::tests::kube_table_skips_header ... ok
+test terminal::generator::tests::oneline_splits_hash_and_subject ... ok
+test terminal::generator::tests::pip_skips_header_and_underline ... ok
+test terminal::generator::tests::package_scripts_reads_scripts_map ... ok
+test terminal::generator::tests::rustup_target_notes_installed ... ok
+test terminal::generator::tests::registry_has_no_duplicate_keys ... ok
+test terminal::generator::tests::rustup_toolchain_strips_marker_to_description ... ok
+test terminal::element::tests::codex_surfaces_preserve_native_fills_across_theme_switches ... ok
+test terminal::generator::tests::ssh_host_labels_each_line ... ok
+test terminal::generator::tests::suppress_returns_nothing ... ok
+test terminal::generator::tests::terraform_workspace_strips_active_marker ... ok
+test terminal::generator::tests::turbo_tasks_reads_tasks_then_pipeline ... ok
+test terminal::git_data::tests::a_bump_makes_a_fresh_read_stale_again ... ok
+test terminal::git_data::tests::a_burst_inside_the_window_costs_one_probe ... ok
+test terminal::git_data::tests::a_directory_that_is_not_a_repository_is_only_asked_once ... ok
+test terminal::git_data::tests::a_linked_worktree_watches_both_of_its_directories ... ok
+test terminal::git_data::tests::a_network_slot_comes_back_however_the_operation_ends ... ok
+test terminal::git_data::tests::a_new_burst_gets_a_new_sequence_so_the_old_timer_stops ... ok
+test terminal::git_data::tests::a_plain_repository_watches_its_git_dir_and_the_three_ref_roots ... ok
+test terminal::git_data::tests::a_repository_nobody_has_read_counts_as_stale ... ok
+test terminal::git_data::tests::a_windows_host_gets_its_own_separator ... ok
+test terminal::git_data::tests::a_repository_that_goes_away_stops_being_reported_as_one ... ok
+test terminal::git_data::tests::an_app_with_nothing_open_does_not_touch_the_global ... ok
+test terminal::git_data::tests::a_write_and_the_watcher_event_it_causes_probe_once ... ok
+test terminal::git_data::tests::an_unending_burst_still_fires_at_the_ceiling ... ok
+test terminal::git_data::tests::an_unsubscribed_repository_costs_nothing_but_an_epoch ... ok
+test terminal::git_data::tests::clearing_a_host_forgets_what_it_looked_like ... ok
+test terminal::git_data::tests::clearing_a_host_takes_the_watch_and_the_subscription_with_it ... ok
+test terminal::element::tests::terminal_color_correction_can_be_disabled_and_preserves_cell_semantics ... ok
+test terminal::git_data::tests::declaring_the_same_target_twice_does_not_count_twice ... ok
+test terminal::git_data::tests::dropping_a_watch_forgets_the_burst_with_it ... ok
+test terminal::git_data::tests::epochs_do_not_leak_between_hosts ... ok
+test terminal::git_data::tests::moving_a_subscriber_to_another_repository_releases_the_first ... ok
+test terminal::git_data::tests::network_slots_are_counted_per_repository_and_per_host ... ok
+test terminal::git_data::tests::releasing_a_repository_nobody_holds_does_not_underflow ... ok
+test terminal::git_data::tests::only_repositories_without_a_watch_are_asked_for_one ... ok
+test terminal::git_data::tests::shell_quote_does_not_leave_an_empty_argument_bare ... ok
+test terminal::git_data::tests::shell_quote_leaves_a_plain_argv_alone ... ok
+test terminal::git_data::tests::shell_quote_survives_a_round_trip_through_a_shell ... ok
+test terminal::git_data::tests::the_last_holder_out_moves_the_generation ... ok
+test terminal::git_data::tests::the_tracked_host_list_is_what_the_sweep_looks_at ... ok
+test terminal::git_data::tests::too_many_branch_namespaces_are_dropped_rather_than_watched ... ok
+test terminal::git_status::tests::a_diff_for_a_repo_nobody_probed_is_dropped ... ok
+test terminal::git_status::tests::a_diff_of_something_other_than_head_leaves_the_counts_alone ... ok
+test terminal::git_status::tests::a_diff_read_corrects_the_counts ... ok
+test terminal::git_status::tests::a_diff_read_settles_a_branch_the_cache_has_stale ... ok
+test terminal::git_status::tests::a_failed_probe_keeps_the_previous_repository_mapping ... ok
+test terminal::git_status::tests::a_failed_probe_stays_unanswered_and_retries_after_the_throttle ... ok
+test terminal::git_status::tests::a_linked_worktrees_root_is_not_its_home ... ok
+test terminal::git_status::tests::a_negative_probe_can_recover_without_a_cwd_change ... ok
+test terminal::git_status::tests::clearing_a_host_leaves_the_others_alone ... ok
+test terminal::git_status::tests::concurrent_triggers_fold_into_one_probe_then_rerun ... ok
+test terminal::git_status::tests::cwds_in_one_repo_share_a_snapshot ... ok
+test terminal::git_status::tests::failed_diff_keeps_previous_counts ... ok
+test terminal::git_status::tests::non_repo_cwd_clears_only_itself ... ok
+test terminal::git_status::tests::known_repo_for_is_three_valued ... ok
+test terminal::git_status::tests::throttle_collapses_subdirectories_of_one_repo ... ok
+test terminal::git_status::tests::one_path_on_two_machines_is_two_entries ... ok
+test terminal::git_status::tests::throttled_probes_decline_instead_of_queueing ... ok
+test terminal::git_status::tests::worktrees_share_a_repo_but_not_a_status ... ok
+test terminal::highlight::tests::command_position_wins_over_flag_and_path_shapes ... ok
+test terminal::highlight::tests::command_args_flags_strings ... ok
+test terminal::element::tests::terminal_theme_round_trips_cover_rgb_indexed_dim_and_syntax ... ok
+test terminal::highlight::tests::command_resets_after_pipe_and_operators ... ok
+test terminal::highlight::tests::leading_operator_and_quoted_first_word ... ok
+test terminal::highlight::tests::double_operator_runs ... ok
+test terminal::highlight::tests::multibyte_text_tiles_exactly ... ok
+test terminal::highlight::tests::paths_and_comments ... ok
+test terminal::highlight::tests::unterminated_quote_consumes_rest ... ok
+test terminal::history::tests::a_label_that_is_not_a_filename_still_gets_its_own_file ... ok
+test terminal::history::tests::a_multiline_fish_command_is_skipped_not_half_recalled ... ok
+test terminal::history::tests::a_remote_fish_history_is_read_as_fish_not_as_bash_lines ... ok
+test terminal::history::tests::an_empty_label_falls_back_to_local_rather_than_a_nameless_file ... ok
+test terminal::history::tests::a_remote_scope_reads_the_far_end_s_own_shell_history ... ok
+test terminal::history::tests::append_rejects_a_cwd_that_would_break_the_line_format ... ok
+test terminal::history::tests::append_then_load_recovers_the_command_and_metadata ... ok
+test terminal::history::tests::a_remote_scope_never_serves_the_local_machine_s_history ... ok
+test terminal::history::tests::bash_timestamp_recognizes_only_all_digit_comments ... ok
+test terminal::history::tests::bash_timestamp_comments_stamp_the_next_command ... ok
+test terminal::history::tests::clink_history_skips_metadata_and_deleted_entries ... ok
+test terminal::history::tests::fish_escapes_only_backslash_and_newline ... ok
+test terminal::history::tests::fish_history_entries_carry_cmd_and_timestamp ... ok
+test terminal::history::tests::fish_history_garbage_is_skipped ... ok
+test terminal::history::tests::fish_history_missing_or_quoted_when_is_tolerated ... ok
+test terminal::history::tests::fish_paths_and_stray_lines_never_become_commands ... ok
+test terminal::history::tests::fish_writes_commands_unquoted_so_yaml_punctuation_is_just_text ... ok
+test terminal::history::tests::format_ago_picks_readable_units ... ok
+test terminal::history::tests::frecency_favours_commands_run_in_the_current_directory ... ok
+test terminal::history::tests::frecency_scores_align_with_the_ranking ... ok
+test terminal::history::tests::frecency_ranks_frequent_over_merely_recent ... ok
+test terminal::history::tests::looks_absolute_recognizes_unix_and_windows_roots ... ok
+test terminal::history::tests::multiline_commands_are_split_not_joined ... ok
+test terminal::history::tests::normalize_collects_directories_per_command ... ok
+test terminal::history::tests::normalize_dedups_keeping_latest_and_drops_blanks ... ok
+test terminal::history::tests::normalize_keeps_the_most_recent_runs_metadata ... ok
+test terminal::history::tests::parse_own_line_reads_all_generations ... ok
+test terminal::history::tests::plain_bash_lines ... ok
+test terminal::history::tests::psreadline_multiline_records_do_not_become_partial_commands ... ok
+test terminal::history::tests::start_of_command_strips_prefixes_and_keeps_timestamps ... ok
+test terminal::history::tests::the_fish_history_path_is_spelled_the_same_way_everywhere ... ok
+test terminal::history::tests::two_remotes_keep_their_own_stores ... ok
+test terminal::history::tests::windows_history_paths_cover_psreadline_and_clink ... ok
+test terminal::history::tests::zsh_extended_prefix_is_stripped_and_timestamp_kept ... ok
+test terminal::hold::tests::backspace_folds_for_the_editor_but_dumps_verbatim ... ok
+test terminal::hold::tests::engage_inside_the_window_cancels_the_pending_dump ... ok
+test terminal::history::tests::normalize_dedups_counts_and_caps_entries ... ok
+test terminal::hold::tests::fast_command_gap_replays_into_the_editor_and_never_touches_the_pty ... ok
+test terminal::hold::tests::timeout_dumps_typed_bytes_once_and_goes_passthrough ... ok
+test terminal::hold::tests::unreconstructable_input_releases_the_hold_in_typed_order ... ok
+test terminal::images::tests::anonymous_images_coexist ... ok
+test terminal::images::tests::decodes_rgba_and_swaps_to_bgra ... ok
+test terminal::images::tests::delete_all_clears_everything ... ok
+test terminal::images::tests::delete_by_id_leaves_others ... ok
+test terminal::images::tests::delete_all_cancels_an_anonymous_frame_already_being_decoded ... ok
+test terminal::images::tests::deletes_and_clear_retire_render_images ... ok
+test terminal::images::tests::delete_cancels_a_frame_already_being_decoded ... ok
+test terminal::images::tests::release_drains_retired_and_current_atlas_images ... ok
+test terminal::images::tests::overflow_drops_the_oldest ... ok
+test terminal::images::tests::replacing_a_frame_retires_the_old_render_image ... ok
+test terminal::images::tests::retransmit_after_delete_wins_over_the_old_in_flight_frame ... ok
+test terminal::images::tests::same_id_replaces_in_place ... ok
+test terminal::images::tests::stale_snapshot_cannot_be_claimed_after_replacement ... ok
+test terminal::images::tests::unknown_selector_is_a_no_op ... ok
+test terminal::images::tests::same_id_burst_is_bounded_before_decoder_can_drain ... ok
+test terminal::images::tests::unpainted_replacements_do_not_accumulate_retired_pixels ... ok
+test terminal::images::tests::worker_decodes_and_places_off_thread ... ok
+test terminal::images::tests::worker_coalesces_a_same_id_burst_to_one_placement ... ok
+test terminal::input::tests::app_cursor_mode_leaves_modified_arrows_and_tilde_keys_alone ... ok
+test terminal::images::tests::worker_keeps_distinct_ids ... ok
+test terminal::input::tests::app_cursor_mode_leaves_the_function_keys_alone ... ok
+test terminal::input::tests::app_cursor_mode_switches_the_arrow_keys_to_ss3 ... ok
+test terminal::input::tests::cmd_does_not_modify_a_function_key ... ok
+test terminal::input::tests::keystroke_to_bytes_covers_the_named_key_table ... ok
+test terminal::input::tests::keystroke_to_bytes_alt_prefixes_printable_and_ignores_empty_char ... ok
+test terminal::input::tests::keystroke_to_bytes_ctrl_alt_letter_prefixes_meta_escape ... ok
+test terminal::input::tests::keystroke_to_bytes_emits_multibyte_utf8_char ... ok
+test terminal::input::tests::keystroke_to_bytes_ctrl_plus_cmd_is_not_a_c0_byte ... ok
+test terminal::input::tests::keystroke_to_bytes_emits_printable_text_but_not_under_cmd ... ok
+test terminal::input::tests::keystroke_to_bytes_encodes_f1_through_f12_like_terminfo ... ok
+test terminal::input::tests::keystroke_to_bytes_encodes_modified_named_keys_like_xterm ... ok
+test terminal::input::tests::keystroke_to_bytes_ignores_cmd_when_encoding_named_keys ... ok
+test terminal::input::tests::keystroke_to_bytes_maps_control_letters ... ok
+test terminal::input::tests::keystroke_to_bytes_maps_control_symbols_and_digit_two ... ok
+test terminal::input::tests::keystroke_to_bytes_maps_the_whole_vt220_control_table ... ok
+test terminal::input::tests::keystroke_to_bytes_maps_named_keys_and_alt_prefix ... ok
+test terminal::input::tests::keystroke_to_bytes_modifies_function_keys_like_terminfo ... ok
+test terminal::input::tests::kitty_associated_text_drops_del_and_c1_controls ... ok
+test terminal::input::tests::kitty_defers_plain_text_to_legacy ... ok
+test terminal::input::tests::kitty_disambiguate_keeps_plain_enter_tab_backspace_legacy ... ok
+test terminal::input::tests::kitty_disambiguates_special_keys_and_ctrl_i_vs_tab ... ok
+test terminal::input::tests::kitty_encodes_function_keys_like_the_legacy_path ... ok
+test terminal::input::tests::kitty_encodes_functional_keys_with_modifiers ... ok
+test terminal::input::tests::kitty_escapes_ctrl_and_alt_text_chords ... ok
+test terminal::input::tests::kitty_never_encodes_cmd_chords ... ok
+test terminal::input::tests::kitty_off_is_byte_identical_to_legacy ... ok
+test terminal::input::tests::kitty_report_all_keys_escapes_plain_text_with_associated_text ... ok
+test terminal::input::tests::kitty_spells_f3_thirteen_because_csi_r_is_a_cursor_report ... ok
+test terminal::input::tests::kitty_wins_over_win32_for_shift_enter ... ok
+test terminal::input::tests::meta_chords_skip_the_ime_only_when_option_is_meta ... ok
+test terminal::input::tests::non_text_keys_never_defer_to_the_ime ... ok
+test terminal::input::tests::kitty_report_all_keys_escapes_plain_enter_tab_backspace ... ok
+test terminal::input::tests::option_as_alt_off_sends_composed_text_bare ... ok
+test terminal::input::tests::option_reshape_composes_with_the_kitty_encoder ... ok
+test terminal::input::tests::option_as_alt_on_sends_esc_plus_base_key ... ok
+test terminal::input::tests::option_reshape_leaves_named_keys_and_ctrl_chords_alone ... ok
+test terminal::input::tests::plain_text_defers_to_the_ime_unless_kitty_wants_every_key ... ok
+test terminal::input::tests::shifted_text_follows_the_same_ime_rule ... ok
+test terminal::input::tests::tab_bytes_follows_the_disambiguate_rule ... ok
+test terminal::input::tests::terminfo_stops_at_f12_and_kitty_carries_on_to_f24 ... ok
+test terminal::input::tests::win32_mode_encodes_escape_as_a_complete_key_event ... ok
+test terminal::link_probe::tests::a_directory_cannot_answer_a_token_carrying_a_line_number ... ok
+test terminal::input::tests::win32_mode_encodes_shift_enter_as_a_key_event ... ok
+test terminal::link_probe::tests::an_unknown_path_is_asked_for_once ... ok
+test terminal::link_probe::tests::a_miss_is_an_answer_and_is_not_asked_for_again ... ok
+test terminal::link_probe::tests::landing_reports_only_answers_that_change_something ... ok
+test terminal::link_probe::tests::answers_do_not_survive_a_change_of_host ... ok
+test terminal::loopback::tests::detects_loopback_url_span_in_text ... ok
+test terminal::loopback::tests::parses_bare_loopback_hosts_as_http ... ok
+test terminal::loopback::tests::parses_scheme_loopback_urls ... ok
+test terminal::palette::tests::build_lays_out_the_256_color_cube_and_ramp ... ok
+test terminal::palette::tests::hsla_to_rgb_round_trips_a_known_color ... ok
+test terminal::loopback::tests::rejects_non_loopback_or_ambiguous_tokens ... ok
+test terminal::pane_liveness::tests::a_workspace_with_no_claimed_panes_is_never_alive ... ok
+test terminal::pane_liveness::tests::freshness_is_per_machine ... ok
+test terminal::completion::tests::the_word_after_a_pipe_completes_as_a_command ... ok
+test terminal::pane_liveness::tests::local_never_renders_as_unknown ... ok
+test terminal::pane_liveness::tests::one_machines_answer_never_speaks_for_another ... ok
+test terminal::pane_liveness::tests::probes_are_deduplicated_and_then_throttled_by_the_ttl ... ok
+test terminal::pane_liveness::tests::the_three_states_come_from_three_different_situations ... ok
+test terminal::history::tests::concurrent_appends_never_interleave_records ... ok
+test terminal::pane_liveness::tests::ttls_are_ordered_by_what_the_query_costs ... ok
+test terminal::remote::agent_resume_tests::resume_sends_one_ordered_request_and_falls_back_for_older_servers ... ok
+test terminal::remote::agent_resume_tests::resumed_identity_tracks_daemon_updates ... ok
+test terminal::remote::agent_resume_tests::unanswered_spawn_times_out_without_becoming_a_disconnect_retry ... ok
+test terminal::remote::config_tests::windows_panes_opt_into_conpty_resize_semantics ... ok
+test terminal::remote::cursor_tests::a_conpty_frame_keeps_the_cursor_where_the_erase_left_it ... ok
+test terminal::remote::cursor_tests::a_conpty_frame_that_moves_the_cursor_before_showing_it_is_obeyed ... ok
+test core::update_process::tests::large_output_does_not_block_command_completion ... ok
+test terminal::remote::cursor_tests::a_local_windows_ssh_vim_repaint_preserves_the_command_line ... ok
+test core::update_process::tests::cancellation_stops_the_entire_command_tree ... ok
+test terminal::remote::notification_tests::sanitizing_clamps_by_chars_not_bytes ... ok
+test terminal::remote::notification_tests::sanitizing_drops_control_bytes_but_keeps_line_breaks ... ok
+test core::markdown_svg::tests::markdown_svg_fonts_are_document_scoped_and_ignore_external_urls ... ok
+test terminal::remote::notification_tests::xml_escaping_covers_every_entity_once ... ok
+test core::update::tests::official_release_discovery_rejects_invalid_responses ... ok
+test terminal::remote::osc_tests::osc777_notify_title_and_body ... ok
+test terminal::remote::osc_tests::conemu_osc9_subcommands_are_not_notifications ... ok
+test terminal::remote::osc_tests::osc9_bel_and_st_terminators ... ok
+test terminal::remote::osc_tests::parse_rejects_empty_and_unrelated ... ok
+test terminal::remote::osc_tests::resyncs_on_new_osc_after_an_unterminated_one ... ok
+test terminal::remote::osc_tests::split_across_reads_is_reassembled ... ok
+test terminal::remote::cursor_tests::a_raw_pty_repaint_keeps_the_cursor_the_frame_left_so_the_echo_lands_on_it ... ok
+test terminal::remote::cursor_tests::a_repaint_on_the_primary_screen_also_keeps_its_text_position ... ok
+test terminal::remote::osc_tests::uninteresting_osc_is_ignored_cheaply ... ok
+test terminal::remote::windows_tests::a_restored_screen_leaves_the_new_shell_the_viewport_conpty_thinks_it_has ... ok
+test terminal::reverse_search::tests::ctrl_j_and_ctrl_m_accept_like_enter ... ok
+test terminal::reverse_search::tests::ctrl_r_and_arrows_step_through_matches_and_stick_at_the_ends ... ok
+test terminal::remote::osc_tests::relink_preserves_progress_replayed_before_a_changed_agent ... ok
+test terminal::remote::osc_tests::command_outline_uses_stream_boundaries_and_completion ... ok
+test terminal::reverse_search::tests::empty_query_lists_everything_newest_first_under_flat_frecency ... ok
+test terminal::reverse_search::tests::duplicates_collapse_to_their_most_recent_occurrence ... ok
+test terminal::reverse_search::tests::frecency_outranks_recency_between_equal_text_matches ... ok
+test terminal::reverse_search::tests::enter_accepts_and_cmd_enter_runs_the_selection ... ok
+test terminal::reverse_search::tests::fuzzy_matching_spans_words ... ok
+test terminal::reverse_search::tests::handle_key_cancel_keys ... ok
+test terminal::reverse_search::tests::handle_key_backspace_pops_query_and_re_ranks ... ok
+test terminal::reverse_search::tests::handle_key_other_keys_are_ignored_with_redraw ... ok
+test terminal::reverse_search::tests::query_ranks_the_most_recent_equal_match_first ... ok
+test terminal::screen_status::tests::a_quiet_screen_mid_turn_must_repeat_before_it_ends_the_turn ... ok
+test terminal::screen_status::tests::a_screen_the_manifest_calls_unknown_defers_to_the_hooks ... ok
+test terminal::screen_status::tests::agents_herdr_has_no_manifest_for_read_nothing ... ok
+test terminal::screen_status::tests::a_rule_on_a_region_herdr_does_not_know_fails_the_manifest ... ok
+test terminal::screen_status::tests::an_unchanged_screen_is_not_read_twice ... ok
+test terminal::screen_status::tests::antigravity_reads_its_permission_prompt_and_its_spinner ... ok
+test terminal::screen_status::tests::antigravity_freeform_live_spinner_is_working ... ok
+test terminal::screen_status::tests::a_qoder_turn_is_done_once_its_status_line_goes ... ok
+test terminal::remote::agent_resume_tests::a_failed_resume_keeps_the_initial_prompt_but_clears_on_return_to_shell ... ok
+test terminal::screen_status::tests::codebuddy_status_comes_from_its_hooks ... ok
+test terminal::remote::agent_resume_tests::every_resumable_agent_keeps_its_id_for_the_same_captured_command ... ok
+test terminal::screen_status::tests::codex_incomplete_prompt_remains_unknown ... ok
+test terminal::screen_status::tests::codex_ready_footer_does_not_override_work_or_approval ... ok
+test terminal::screen_status::tests::codex_159_visible_prompt_is_idle_and_finishes_work ... ok
+test terminal::screen_status::tests::codex_static_title_marks_a_draft_idle ... ok
+test terminal::screen_status::tests::codex_static_title_idle_yields_to_work_and_blocked_rules ... ok
+test terminal::screen_status::tests::codex_without_evidence_is_unknown_rather_than_idle ... ok
+test terminal::screen_status::tests::codex_tool_timeout_stays_working_above_prompt_border ... ok
+test core::update_process::tests::cancellation_stops_nested_command_supervisors ... ok
+test terminal::screen_status::tests::claude_reads_its_title_spinner ... ok
+test terminal::screen_status::tests::claude_named_session_question_is_blocked ... ok
+test terminal::screen_status::tests::detection_text_ends_at_the_live_bottom ... ok
+test terminal::screen_status::tests::detection_text_skips_the_spacer_after_a_wide_glyph ... ok
+test terminal::screen_status::tests::claude_named_session_question_survives_terminal_padding ... ok
+test terminal::screen_status::tests::idle_after_work_is_a_finished_turn ... ok
+test terminal::screen_status::tests::manifests_requiring_a_newer_engine_are_rejected ... ok
+test terminal::screen_status::tests::only_idle_after_work_finishes_a_turn_not_unknown ... ok
+test terminal::screen_status::tests::cursor_reads_its_stop_hint_and_its_approval_prompt ... ok
+test terminal::screen_status::tests::cursor_running_inside_herdr_reaches_the_sidebar_as_working ... ok
+test terminal::screen_status::tests::cursor_nested_approval_takes_priority_over_a_running_spinner ... ok
+test terminal::screen_status::tests::regions_follow_herdr ... ok
+test terminal::screen_status::tests::screen_evidence_outranks_hooks_that_can_miss_a_prompt ... ok
+test terminal::screen_status::tests::cursor_nested_spinner_requires_a_pane_boundary_and_live_footer ... ok
+test terminal::screen_status::tests::with_no_hooks_the_screen_is_all_there_is ... ok
+test terminal::scrollbar::tests::a_drag_past_either_end_lands_on_it ... ok
+test terminal::scrollbar::tests::a_drag_that_lands_on_the_row_it_started_on_asks_for_nothing ... ok
+test terminal::scrollbar::tests::dragging_the_thumb_asks_the_pane_for_a_row ... ok
+test terminal::scrollbar::tests::everything_other_than_growth_at_the_live_edge_is_reported ... ok
+test terminal::scrollbar::tests::output_at_the_live_edge_does_not_move_the_bar ... ok
+test terminal::scrollbar::tests::the_thumb_sits_at_the_bottom_at_the_live_edge_and_at_the_top_of_the_scrollback ... ok
+test terminal::search::tests::a_capped_match_count_says_it_is_capped ... ok
+test terminal::search::tests::a_match_under_the_bar_counts_as_off_screen ... ok
+test terminal::search::tests::a_path_shaped_token_is_kept_apart_from_a_bare_word ... ok
+test terminal::search::tests::a_relative_candidate_has_no_paths_without_a_root ... ok
+test terminal::screen_status::tests::qoder_reads_its_turn_and_its_confirmation_prompt ... ok
+test terminal::search::tests::an_absolute_candidate_ignores_the_roots_entirely ... ok
+test terminal::search::tests::a_relative_path_falls_back_to_the_repository_root ... ok
+test terminal::search::tests::an_unanswered_probe_resolves_to_nothing_and_asks_about_every_root ... ok
+test terminal::search::tests::link_at_detects_absolute_file_paths_and_single_line_suffix ... ok
+test terminal::search::tests::link_at_detects_directory_paths ... ok
+test terminal::search::tests::link_at_keeps_url_detection_ahead_of_file_detection ... ok
+test terminal::search::tests::link_at_detects_relative_file_paths_from_cwd ... ok
+test terminal::search::tests::link_at_rejects_missing_files_and_file_detection_can_be_disabled ... ok
+test terminal::search::tests::link_at_requires_a_file_when_a_line_suffix_is_present ... ok
+test terminal::search::tests::regex_escape_neutralizes_metacharacters ... ok
+test terminal::search::tests::scrolled_back_into_history_the_readable_band_moves_with_it ... ok
+test terminal::search::tests::the_bar_hides_whole_rows_however_tall_they_are ... ok
+test terminal::search::tests::link_at_trims_wrappers_and_trailing_punctuation_around_file_paths ... ok
+test terminal::search::tests::url_at_detects_http_and_strips_trailing_punct ... ok
+test terminal::search::tests::url_at_detects_url_glued_to_cjk_prefix ... ok
+test terminal::search::tests::url_at_ignores_hover_on_cjk_prefix_before_url ... ok
+test terminal::screen_status::tests::progress_changes_are_observed_without_a_screen_or_title_change ... ok
+test terminal::search::tests::url_at_keeps_ascii_parens_inside_a_url ... ok
+test terminal::search::tests::the_nearer_root_wins_when_both_hold_the_name ... ok
+test terminal::search::tests::url_at_promotes_bare_www_and_ignores_plain_words ... ok
+test terminal::search::tests::url_at_stops_at_full_width_open_bracket_glued_after_url ... ok
+test terminal::search::tests::url_at_stops_at_unbalanced_close_paren_glued_after_url ... ok
+test terminal::search::tests::url_at_strips_full_width_trailing_punctuation ... ok
+test terminal::search::tests::url_span_at_accepts_file_and_ftp_schemes ... ok
+test terminal::screen_status::tests::upstream_rules_handle_current_prompts_and_background_work ... ok
+test terminal::search::tests::url_span_at_rejects_www_without_a_dot_and_empty_tokens ... ok
+test terminal::search::tests::url_span_at_reports_inclusive_columns_without_trailing_punct ... ok
+test terminal::search::tests::url_span_at_reports_trimmed_span_after_stripping_both_ends ... ok
+test terminal::search::tests::url_span_at_strips_leading_wrappers ... ok
+test terminal::search::tests::url_span_at_strips_various_trailing_punctuation ... ok
+test terminal::search::tests::without_a_bar_nothing_on_screen_is_moved ... ok
+test terminal::signature::tests::docker_loadspec_grafted_compose ... ok
+test terminal::signature::tests::git_commit_message_option_takes_arg ... ok
+test terminal::signature::tests::git_signature_parses_and_memoizes ... ok
+test terminal::smart_select::tests::a_hard_break_before_userinfo_is_never_bridged ... ok
+test terminal::signature::tests::unknown_command_has_no_signature ... ok
+test terminal::signature::tests::raw_spec_rejects_path_traversal ... ok
+test terminal::smart_select::tests::a_soft_wrap_before_userinfo_still_stitches ... ok
+test terminal::smart_select::tests::angle_brackets_pair_only_when_they_hug_their_contents ... ok
+test terminal::smart_select::tests::bracket_forward_and_backward_with_nesting ... ok
+test terminal::remote::windows_tests::detach_link_returns_promptly_when_the_peer_stays_silent ... ok
+test terminal::screen_status::tests::osc_progress_rules_receive_their_dedicated_input ... ok
+test terminal::smart_select::tests::click_outside_the_grid_rows_yields_no_range ... ok
+test terminal::smart_select::tests::contraction_apostrophes_do_not_pair ... ok
+test terminal::smart_select::tests::click_past_the_last_column_yields_no_range ... ok
+test terminal::smart_select::tests::contractions_do_not_skew_a_real_quote ... ok
+test terminal::smart_select::tests::directional_cjk_quotes_pair_like_brackets ... ok
+test terminal::smart_select::tests::email_only_fires_when_it_extends_the_word ... ok
+test terminal::smart_select::tests::fullwidth_brackets_pair ... ok
+test terminal::smart_select::tests::hard_wrapped_url_is_bridged_only_for_links ... ok
+test terminal::smart_select::tests::identifier_with_custom_separators ... ok
+test terminal::smart_select::tests::is_cjk_covers_han_kana_hangul_fullwidth ... ok
+test terminal::smart_select::tests::latin_word_glued_directly_to_han_narrows_without_punctuation ... ok
+test terminal::smart_select::tests::latin_word_glued_to_cjk_narrows_to_the_latin_run ... ok
+test terminal::smart_select::tests::osc8_hyperlink_follows_a_soft_wrap ... ok
+test terminal::smart_select::tests::osc8_hyperlink_selects_the_declared_extent_not_the_visible_word ... ok
+test terminal::smart_select::tests::path_across_quote_boundary_stays_plain ... ok
+test terminal::smart_select::tests::path_glued_to_colon_expands ... ok
+test terminal::smart_select::tests::plain_word_yields_none ... ok
+test terminal::smart_select::tests::scientific_notation_with_custom_separators ... ok
+test terminal::smart_select::tests::soft_wrapped_url_is_stitched_back_into_one_selection ... ok
+test terminal::smart_select::tests::symmetric_quotes_pair_by_parity ... ok
+test terminal::smart_select::tests::trailing_apostrophe_still_closes ... ok
+test terminal::smart_select::tests::unmatched_bracket_yields_none ... ok
+test terminal::smart_select::tests::url_expands_past_scheme_colon ... ok
+test terminal::smart_select::tests::url_trailing_comma_excluded ... ok
+test terminal::smart_select::tests::whitespace_click_yields_none ... ok
+test core::update_process::tests::a_hung_command_tree_times_out ... ok
+test terminal::screen_status::tests::every_manifest_parses_and_compiles ... ok
+test terminal::smart_select::tests::windows_paths_expand_past_drive_and_backslash_boundaries ... ok
+test terminal::smart_select::tests::windows_paths_in_the_prompt_select_as_one_grid_range ... ok
+test terminal::typeahead::tests::alt_screen_input_does_not_taint_later_shell_input ... ok
+test terminal::typeahead::tests::alt_screen_input_is_discarded_without_a_shell_gap ... ok
+test terminal::typeahead::tests::backspace_does_not_cross_a_submit_boundary ... ok
+test terminal::typeahead::tests::backspace_edits_the_record ... ok
+test terminal::typeahead::tests::backspace_on_empty_record_is_noop_but_still_flushes_nothing ... ok
+test terminal::typeahead::tests::control_chars_in_committed_text_taint ... ok
+test terminal::typeahead::tests::discarding_a_tainted_record_starts_a_fresh_gap_without_a_shell_wipe ... ok
+test terminal::typeahead::tests::drained_record_reconstructs_each_gap_independently ... ok
+test terminal::typeahead::tests::enter_marks_a_submit_boundary ... ok
+test terminal::typeahead::tests::exactly_at_the_cap_still_reconstructs ... ok
+test terminal::typeahead::tests::fully_submitted_input_wipes_but_seeds_nothing ... ok
+test terminal::typeahead::tests::interrupt_discards_a_gap_even_without_alt_screen ... ok
+test terminal::typeahead::tests::overflowing_the_cap_taints_instead_of_truncating ... ok
+test terminal::typeahead::tests::raw_keys_map_to_boundary_erase_or_taint ... ok
+test terminal::typeahead::tests::taint_survives_later_clean_typing ... ok
+test terminal::typeahead::tests::typed_text_is_wiped_and_seeded ... ok
+test terminal::typeahead::tests::unreconstructable_input_taints_wipe_without_seed ... ok
+test terminal::typeahead::tests::untouched_record_flushes_to_none ... ok
+test terminal::signature::tests::every_shipped_spec_parses ... ok
+test terminal::git_data::tests::a_linked_worktree_resolves_to_both_of_its_real_directories ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_initial_done_and_idle_do_not_alert ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_initial_waiting_is_a_silent_baseline ... ok
+test terminal::generator::tests::every_registry_key_exists_in_corpus ... ok
+test terminal::remote::windows_tests::adopt_relink_swaps_links_promptly_when_the_old_peer_stays_silent ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_osc_progress_drives_live_and_replayed_status ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_new_session_does_not_finish_previous_work ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_process_exit_does_not_repeat_a_completed_turn ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_screen_turns_alert_without_rich_hooks ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_reconnect_baselines_old_done_and_waiting ... ok
+test terminal::view::agent_notification_tests::a_background_windows_selected_pane_keeps_its_result_unread_until_viewed ... ok
+test terminal::view::agent_notification_tests::a_completed_result_is_read_on_activation_without_a_pane_focus_callback ... ok
+test terminal::view::agent_lifecycle_tests::agent_notifications_name_the_source_task ... ok
+test terminal::view::agent_lifecycle_tests::returning_to_another_tab_clears_the_app_badge_but_keeps_the_result_unread ... ok
+test terminal::view::agent_lifecycle_tests::agent_lifecycle_waiting_rearms_only_after_real_work ... ok
+test terminal::view::agent_notification_tests::a_foreground_windows_selected_pane_reads_its_completed_result ... ok
+test terminal::view::agent_notification_tests::a_manually_unread_result_survives_menu_refocus_until_the_next_visit ... ok
+test terminal::view::agent_notification_tests::agent_alerts_are_suppressed_while_another_settings_window_is_active ... ok
+test terminal::view::agent_notification_tests::agent_alerts_recheck_changed_policies_before_deferred_delivery ... ok
+test terminal::view::agent_notification_tests::agent_alerts_recheck_focus_before_deferred_delivery_and_do_not_replay ... ok
+test terminal::view::native_history_gpui_tests::a_later_background_query_keeps_the_answer_codex_started_with ... ok
+test terminal::view::agent_notification_tests::dense_agent_events_share_sound_but_keep_individual_silent_toasts ... ok
+test terminal::view::native_history_gpui_tests::cmd_up_hands_the_line_to_cmd_for_native_history ... ok
+test terminal::remote::agent_resume_tests::spawn_reply_accepts_cold_start_beyond_local_attach_deadline ... ok
+test terminal::view::agent_notification_tests::live_agent_sound_is_independent_of_desktop_notifications ... ok
+test terminal::view::native_history_gpui_tests::posix_up_hands_the_line_to_the_shell_for_native_history ... ok
+test terminal::view::native_history_gpui_tests::powershell_up_and_down_stay_with_psreadline_after_handoff ... ok
+test terminal::view::native_history_gpui_tests::codex_escape_uses_win32_after_shift_enter ... ok
+test terminal::view::native_history_gpui_tests::preloaded_history_is_complete_when_the_pane_is_created ... ok
+test terminal::view::native_history_gpui_tests::restored_pane_without_shell_identity_still_uses_native_history ... ok
+test terminal::git_refresh_tests::tests::sidebar_refreshes_a_linked_worktree_independently ... ok
+test terminal::view::native_ssh_git_tests::native_ssh_does_not_guess_remote_git_from_a_parent_directory ... ok
+test terminal::view::native_ssh_git_tests::managed_ssh_uses_remote_git_without_changing_workspace_identity ... ok
+test terminal::view::tests::a_budget_with_no_room_to_say_anything_says_nothing ... ok
+test terminal::view::tests::a_busy_command_name_stays_short_enough_to_read ... ok
+test terminal::view::tests::a_busy_command_name_undoes_the_shell_escaping ... ok
+test terminal::view::tests::a_description_that_fits_is_left_alone ... ok
+test terminal::view::tests::a_failed_staging_preparation_is_retried_rather_than_latched ... ok
+test terminal::view::tests::a_file_command_that_cannot_spawn_comes_back_as_an_error ... ok
+test terminal::view::tests::a_focused_input_caret_keeps_its_configured_shape_and_blink_phase ... ok
+test terminal::view::tests::a_macos_tiff_screenshot_is_staged_as_png ... ok
+test terminal::view::tests::a_multiline_entry_draws_on_one_menu_row ... ok
+test terminal::view::tests::a_notification_title_keeps_at_most_two_segments ... ok
+test terminal::view::tests::a_panes_host_is_its_workspaces_machine ... ok
+test terminal::view::tests::a_remote_hosts_wsl_exe_pane_leaves_tab_to_the_shell ... ok
+test terminal::view::tests::a_remote_pane_stages_its_clipboard_image_on_every_platform ... ok
+test terminal::view::tests::a_staging_dir_is_only_safe_when_it_is_a_private_directory_we_own ... ok
+test terminal::view::tests::a_title_the_tab_already_shows_drops_the_one_that_was_waiting ... ok
+test terminal::view::tests::a_wsl_cwd_gets_a_windows_spelling_the_completion_engine_can_list ... ok
+test terminal::view::tests::a_wsl_exe_pane_on_this_machine_completes_over_its_own_share ... ok
+test terminal::view::tests::a_wsl_pane_gets_the_automount_path_not_the_windows_one ... ok
+test terminal::view::tests::a_wsl_workspace_pane_completes_over_the_share_its_target_names ... ok
+test terminal::view::tests::agent_interrupt_discards_typeahead_without_an_alt_screen_transition ... ok
+test terminal::view::tests::alt_screen_exit_discards_the_boundary_input_before_recording_shell_text ... ok
+test terminal::view::tests::an_overlong_description_ends_in_an_ellipsis_inside_its_budget ... ok
+test terminal::view::tests::an_unfocused_input_caret_is_always_a_steady_outline ... ok
+test terminal::view::tests::clipboard_image_transcodes_bmp_to_png_and_passes_png_through ... ok
+test terminal::view::tests::clipboard_paste_text_quotes_and_space_joins_files ... ok
+test terminal::view::tests::context_menu_and_mouse_report_never_fire_for_the_same_click ... ok
+test terminal::view::tests::copy_on_select_copies_the_buffer_the_gesture_touched ... ok
+test terminal::view::native_ssh_git_tests::reattached_native_ssh_registers_its_pane_git_host ... ok
+test terminal::view::tests::display_width_cjk_and_kana_are_wide ... ok
+test terminal::view::tests::display_width_ascii_and_control_are_narrow ... ok
+test terminal::view::tests::display_width_combining_marks_take_no_column ... ok
+test terminal::view::tests::display_width_covers_wide_chars_outside_the_main_emoji_blocks ... ok
+test terminal::view::tests::display_width_emoji_are_wide ... ok
+test terminal::view::tests::display_width_latin_accents_stay_narrow ... ok
+test terminal::view::tests::fallback_chain_appends_platform_stock_faces ... ok
+test terminal::view::tests::drag_scroll_step_scales_with_overshoot_and_caps ... ok
+test terminal::view::tests::fallback_chain_pins_bundled_hack_last ... ok
+test terminal::view::tests::fig_icon_emoji_takes_bare_emoji_and_template_badge_only ... ok
+test terminal::view::tests::fig_icon_glyph_maps_known_types_and_falls_back_otherwise ... ok
+test terminal::view::tests::file_command_template_keeps_path_only_token_and_unknown_placeholder ... ok
+test terminal::view::tests::file_command_template_substitutes_path_line_and_column ... ok
+test terminal::view::tests::focus_reports_only_when_the_app_opted_in ... ok
+test terminal::view::tests::highlight_runs_alternate_on_the_matched_characters ... ok
+test terminal::view::tests::input_cells_give_a_stranded_combining_mark_a_column ... ok
+test terminal::view::tests::file_command_template_drops_tokens_for_absent_values ... ok
+test terminal::view::tests::input_cells_keep_a_combining_mark_with_its_base ... ok
+test terminal::view::tests::input_cells_split_a_zwj_sequence_the_way_the_grid_does ... ok
+test terminal::view::tests::input_cells_widen_an_emoji_presentation_sequence ... ok
+test terminal::view::tests::input_char_positions_agree_with_the_cells_the_bar_draws ... ok
+test terminal::view::tests::input_char_positions_give_a_stranded_combining_mark_a_column ... ok
+test terminal::view::tests::input_char_positions_reserve_two_columns_for_an_emoji_presentation_sequence ... ok
+test terminal::view::tests::input_char_positions_reserve_two_columns_for_wide_chars ... ok
+test terminal::view::tests::input_char_positions_wrap_a_cell_without_splitting_it ... ok
+test terminal::view::tests::input_overflow_shift_keeps_the_tail_and_caret_visible ... ok
+test terminal::view::tests::input_overlay_rows_counts_wraps_slot_marked_and_newlines ... ok
+test terminal::view::tests::known_agent_input_is_discarded_at_both_ownership_boundaries ... ok
+test terminal::view::tests::local_pane_opens_localhost_directly ... ok
+test terminal::view::tests::local_pane_pastes_the_local_image_path ... ok
+test terminal::view::tests::menu_layout_budgets_the_overflow_footers ... ok
+test terminal::view::tests::menu_layout_caps_rows_and_windows_around_the_selection ... ok
+test terminal::view::tests::menu_layout_prefers_below_and_flips_above_when_cramped ... ok
+test terminal::view::tests::only_a_matching_host_may_answer_for_a_panes_paths ... ok
+test terminal::view::tests::only_plain_ctrl_c_is_a_typeahead_interrupt ... ok
+test terminal::view::tests::paste_bytes_folds_crlf_so_a_windows_clipboard_pastes_like_any_other ... ok
+test terminal::view::tests::panes_with_no_distro_of_their_own_have_no_share ... ok
+test terminal::view::tests::paste_bytes_normalizes_newlines_to_cr_without_bracketed_paste ... ok
+test terminal::view::tests::paste_bytes_strips_esc_to_prevent_bracketed_paste_escape ... ok
+test terminal::view::tests::right_click_belongs_to_the_app_while_mouse_reporting_is_active ... ok
+test terminal::view::tests::remote_workspace_pane_forwards_on_the_workspace ... ok
+test terminal::view::tests::right_click_opens_the_host_menu_when_the_app_is_not_reporting_mouse ... ok
+test terminal::view::tests::scroll_anim_step_converges_and_lands ... ok
+test terminal::view::tests::scroll_anim_step_covers_dropped_frames ... ok
+test terminal::view::tests::scroll_anim_step_lands_on_a_negligible_remainder ... ok
+test terminal::view::tests::sgr_mouse_has_no_coordinate_cap ... ok
+test terminal::view::tests::sgr_mouse_reports_one_based_decimal_with_modifier_bits ... ok
+test terminal::view::tests::shift_right_click_stays_the_escape_hatch_in_mouse_mode ... ok
+test terminal::view::tests::shift_wheel_always_scrolls_the_local_scrollback ... ok
+test terminal::view::tests::smooth_scroll_step_accumulates_and_clamps ... ok
+test terminal::view::tests::ssh_pane_forwards_on_the_pane ... ok
+test terminal::view::tests::staged_images_land_under_the_remote_users_own_home ... ok
+test terminal::view::tests::ssh_workspace_panes_upload_images_for_the_ssh_user ... ok
+test terminal::view::tests::standalone_ssh_panes_upload_images_for_the_ssh_user ... ok
+test terminal::view::tests::submit_bytes_falls_back_to_per_line_cr_without_bracketed_paste ... ok
+test terminal::view::tests::submit_bytes_normalizes_line_breaks_inside_the_paste ... ok
+test terminal::view::tests::submit_bytes_sends_a_multi_line_command_as_one_bracketed_paste ... ok
+test terminal::view::tests::submit_bytes_strips_esc_and_skips_markers_on_an_empty_line ... ok
+test terminal::view::tests::the_description_budget_is_what_the_name_leaves_of_the_menu ... ok
+test terminal::view::tests::the_off_switch_disables_every_route ... ok
+test terminal::view::tests::trim_trailing_spaces_strips_per_line_and_preserves_structure ... ok
+test terminal::view::tests::wheel_ignores_alternate_scroll_outside_the_alt_screen ... ok
+test terminal::view::tests::wheel_routes_by_negotiated_mode_with_reporting_first ... ok
+test terminal::view::tests::workspace_without_a_spec_does_not_forward ... ok
+test terminal::view::tests::the_pasted_image_name_stands_alone_as_a_remote_path_component ... ok
+test terminal::view::tests::wrapped_click_index_covers_the_wrapped_caret_slot ... ok
+test terminal::view::tests::wrapped_click_index_hits_both_halves_of_a_wide_char ... ok
+test terminal::view::tests::wrapped_click_index_hits_chars_on_the_first_row ... ok
+test terminal::view::tests::wrapped_click_index_lands_on_the_base_not_its_combining_mark ... ok
+test terminal::view::tests::wrapped_click_index_leaves_the_prompt_prefix_to_the_grid ... ok
+test terminal::view::tests::wrapped_click_index_maps_wrapped_rows ... ok
+test terminal::view::tests::wrapped_click_index_respects_wide_chars ... ok
+test terminal::view::tests::wrapped_click_index_rows_past_the_input_need_clamp ... ok
+test terminal::view::tests::wrapped_click_index_treats_newlines_as_hard_breaks ... ok
+test terminal::view::tests::wsl_and_specless_workspaces_keep_the_local_image_path ... ok
+test terminal::view::tests::wsl_workspace_needs_no_forward ... ok
+test terminal::view::tests::x10_mouse_drops_out_of_range_coordinates_whole ... ok
+test terminal::view::tests::x10_mouse_packs_bytes_and_drops_button_on_release ... ok
+test terminal::win32_input::tests::ctrl_enter_uses_left_ctrl ... ok
+test terminal::win32_input::tests::decset_param_split_requires_the_question_mark ... ok
+test terminal::win32_input::tests::ignores_osc_payloads_that_happen_to_contain_the_digits ... ok
+test terminal::win32_input::tests::latches_on_the_conpty_handshake ... ok
+test terminal::win32_input::tests::shift_enter_is_vk_return_with_shift_pressed ... ok
+test terminal::win32_input::tests::survives_a_split_sequence ... ok
+test ui::app::group_rename_gpui_tests::a_group_rename_lands_in_the_config_and_an_empty_one_reverts ... ok
+test terminal::view::agent_notification_tests::live_agent_channels_follow_current_settings_and_focus ... ok
+test terminal::view::native_ssh_diff_tests::sidebar_click_reads_the_owning_ssh_repository_and_untracked_file ... ok
+test ui::app::cursor_blink_gpui_tests::only_the_focused_pane_advances_its_blink_phase ... ok
+test ui::app::keybinding_gpui_tests::escape_cancels_capture_without_writing ... ok
+test ui::app::pending_spawn_gpui_tests::pending_spawn_failure_preserves_slot_and_queued_command_for_retry ... ok
+test ui::app::pending_spawn_gpui_tests::pending_spawn_holds_split_tree_until_every_leaf_has_a_daemon_id ... ok
+test terminal::smart_select::tests::japanese_is_not_shredded_into_single_kana ... ok
+test terminal::smart_select::tests::cjk_punctuation_is_its_own_token ... ok
+test terminal::smart_select::tests::cjk_segmentation_selects_a_dictionary_word_not_the_whole_run ... ok
+test terminal::smart_select::tests::wide_glyph_wrapping_to_the_next_row_keeps_its_word_intact ... ok
+test terminal::smart_select::tests::cjk_segmentation_survives_surrogate_pairs_before_the_click ... ok
+test terminal::smart_select::tests::wide_glyph_and_its_spacer_resolve_to_the_same_word ... ok
+test ui::app::restart_server_gpui_tests::settling_after_a_restart_does_not_lease_the_window_twice ... ok
+test terminal::agent_restore::tests::exact_ids_are_saved_before_native_agents_receive_the_resume_command ... ok
+test ui::app::pending_spawn_gpui_tests::pending_spawn_lands_with_focus_owner_and_one_queued_command ... ok
+test ui::app::pending_spawn_gpui_tests::reattached_ssh_pane_keeps_its_connection_for_the_next_reconnect ... ok
+test ui::app::shell_menu_gpui_tests::a_local_window_lists_this_computers_shells ... ok
+test terminal::view::native_history_gpui_tests::herdr_enter_chords_follow_host_keyboard_protocol ... ok
+test ui::app::shell_menu_gpui_tests::an_unreachable_remote_window_offers_no_local_shells ... ok
+test ui::app::sidebar_new_tab_gpui_tests::a_hidden_left_rail_is_shown_without_saving_that ... ok
+test ui::app::sidebar_new_tab_gpui_tests::a_settled_path_open_does_not_unfold_a_later_group ... ok
+test ui::app::keybinding_gpui_tests::recording_a_shortcut_writes_the_override_and_ends_capture ... ok
+test ui::app::sidebar_new_tab_gpui_tests::a_spent_scratch_scroll_restarts_when_the_probe_lands_elsewhere ... ok
+test ui::app::sidebar_new_tab_gpui_tests::a_top_tab_bar_stays_put_while_the_group_unfolds ... ok
+test ui::app::keybinding_gpui_tests::recording_a_two_chord_sequence_writes_the_full_spec ... ok
+test ui::app::sidebar_new_tab_gpui_tests::a_top_tab_bar_unfolds_the_repo_a_late_probe_finds ... ok
+test ui::app::sidebar_new_tab_gpui_tests::an_ordinary_placed_tab_does_not_unfold_when_its_group_resolves ... ok
+test ui::app::sidebar_new_tab_gpui_tests::flat_grouping_shows_a_hidden_rail_without_unfolding ... ok
+test ui::app::keybinding_gpui_tests::recording_an_extra_default_chord_displaces_its_owner ... ok
+test ui::app::sidebar_new_tab_gpui_tests::path_open_scroll_budget_ends_without_painted_bounds ... ok
+test ui::app::sidebar_new_tab_gpui_tests::path_open_keeps_the_tab_the_user_activated ... ok
+test ui::app::sidebar_new_tab_gpui_tests::path_open_unfolds_only_the_known_target_group ... ok
+test ui::app::sidebar_new_tab_gpui_tests::path_reveal_scroll_stops_when_the_painted_row_has_bounds ... ok
+test ui::app::sidebar_new_tab_gpui_tests::path_open_unfolds_a_plain_folder_when_grouping_by_repo_or_folder ... ok
+test ui::app::sidebar_new_tab_gpui_tests::path_open_unfolds_scratch_then_the_repo_the_probe_finds ... ok
+test ui::app::tests::a_client_side_frame_pulls_the_drop_band_in_by_the_shadow_on_both_sides ... ok
+test ui::app::tests::a_connecting_pane_saves_the_agent_it_is_rebuilding ... ok
+test ui::app::tests::a_dead_pane_keeps_its_id_so_its_screen_can_be_asked_for ... ok
+test ui::app::sidebar_new_tab_gpui_tests::placing_a_tab_unfolds_only_its_known_group ... ok
+test ui::app::tests::a_docked_document_is_reserved_by_the_panels_too ... ok
+test ui::app::tests::a_drop_band_narrower_than_its_frame_collapses_instead_of_inverting ... ok
+test ui::app::tests::a_fork_needs_a_command_an_id_and_a_local_pane ... ok
+test ui::app::tests::a_layout_that_came_back_short_says_how_short ... ok
+test ui::app::tests::a_native_ssh_leaf_in_a_remote_window_is_not_looked_up_in_the_remote_daemon ... ok
+test ui::app::tests::a_native_ssh_pane_the_server_no_longer_has_is_dialled_again ... ok
+test ui::app::tests::a_start_in_path_saves_only_when_it_names_a_real_directory ... ok
+test ui::app::tests::a_wide_window_still_stops_a_panel_at_half_of_it ... ok
+test ui::app::tests::a_window_too_narrow_for_all_three_falls_back_to_the_floors ... ok
+test ui::app::tests::an_undecorated_frame_leaves_the_strips_drop_band_where_it_was ... ok
+test ui::app::tests::explicit_flags_override_target_userhost ... ok
+test ui::app::sidebar_new_tab_gpui_tests::two_path_opens_each_unfold_their_own_group ... ok
+test ui::app::ssh_tab_gpui_tests::remote_workspace_titles_keep_the_machine_and_wsl_keeps_local_naming ... ok
+test ui::app::tests::mru_leads_with_the_active_tab_even_before_its_stamp_lands ... ok
+test ui::app::tests::mru_of_a_windowless_workspace_is_empty ... ok
+test ui::app::tests::mru_puts_the_active_tab_first_and_the_last_one_used_behind_it ... ok
+test ui::app::tests::mru_trails_never_activated_tabs_in_strip_order ... ok
+test ui::app::tests::non_windows_reset_preserves_the_synced_windows_backdrop ... ok
+test ui::app::tests::parses_ssh_option_words_with_quotes ... ok
+test ui::app::tests::parses_typed_connect_flags_and_jump ... ok
+test ui::app::tests::parses_typed_connect_into_native_profile ... ok
+test ui::app::tests::rejects_bad_typed_connect_lines ... ok
+test ui::app::tests::rejects_unclosed_ssh_option_quote ... ok
+test ui::app::tests::restore_only_attaches_panes_the_workspace_owns_or_nobody_claims ... ok
+test ui::app::tests::shell_arguments_round_trip_between_field_text_and_argv ... ok
+test ui::app::tests::shell_arguments_split_the_way_the_field_promises ... ok
+test ui::app::tests::tab_chrome_agent_badges_follow_the_focused_split ... ok
+test ui::app::tests::the_agent_icon_and_status_come_from_the_same_most_urgent_pane ... ok
+test ui::app::tests::the_close_question_names_what_it_is_about_to_end ... ok
+test ui::app::tests::the_terminal_is_spoken_for_before_either_panel_is ... ok
+test ui::app::tests::unbalanced_quotes_are_refused_not_shredded ... ok
+test ui::app::ssh_tab_gpui_tests::ssh_tab_identity_follows_the_remembered_split_and_clears_on_exit ... ok
+test ui::app::run_badge_gpui_tests::marking_a_tab_unread_restores_menu_focus_without_swallowing_the_next_visit ... ok
+test terminal::git_refresh_tests::tests::sidebar_refreshes_shared_sessions_and_keeps_partial_commit_changes ... ok
+test ui::app::tests::widened_panels_still_leave_the_terminal_its_floor ... ok
+test ui::app::tests::windows_reset_clears_the_local_backdrop_override ... ok
+test ui::app::run_badge_gpui_tests::visible_working_badge_refreshes_once_per_step ... ok
+test ui::app::tests::unknown_agent_sessions_restore_to_a_plain_shell ... ok
+test ui::app::titlebar_action_tests::sidebar_settings_stays_pinned_when_sessions_scroll_or_filter_out ... ok
+test ui::app::titlebar_action_tests::titlebar_gear_opens_settings_and_preserves_keyboard_access ... ok
+test ui::app::window_drag_tests::a_handle_without_a_blocking_hitbox_hands_the_press_to_the_row - should panic ... ok
+test ui::app::titlebar_action_tests::titlebar_search_opens_the_palette_and_restores_home_focus ... ok
+test ui::app::window_drag_tests::a_press_alone_does_not_move_the_window ... ok
+test ui::app::window_drag_tests::a_per_frame_cell_loses_the_arm_to_the_same_repaint ... ok
+test ui::app::window_drag_tests::a_press_on_a_resize_handle_does_not_move_the_window ... ok
+test ui::app::window_drag_tests::the_arm_survives_a_repaint_between_press_and_move - should panic ... ok
+test ui::app::tests::missing_session_metadata_can_recover_an_explicit_resume ... ok
+test ui::app::window_drag_tests::a_release_disarms_so_a_later_hover_does_not_drag ... ok
+test ui::assets::tests::every_git_icon_resolves ... ok
+test ui::assets::tests::every_status_indicator_resolves ... ok
+test ui::app::window_drag_tests::two_rows_on_screen_keep_separate_arms ... ok
+test ui::assets::tests::mermaid_control_icons_resolve_to_svg_artwork ... ok
+test ui::assets::tests::pane_toolbar_split_icons_resolve_to_svg_artwork ... ok
+test ui::app::run_badge_gpui_tests::several_working_badges_share_the_windows_refresh_rate ... ok
+test ui::assets::tests::stock_prefix_bypasses_the_overrides ... ok
+test ui::assets::tests::the_plus_is_drawn_on_the_bound_the_rest_of_the_set_uses ... ok
+test ui::assets::tests::every_agent_icon_resolves ... ok
+test ui::assets::tests::stock_prefix_works_for_unoverridden_glyphs ... ok
+test ui::code_editor::tests::a_landed_save_only_cleans_a_buffer_that_did_not_move ... ok
+test ui::app::tests::ineligible_native_ssh_agent_restores_leave_an_interactive_shell ... ok
+test ui::assets::tests::herdr_avatar_keeps_its_dark_and_lavender_colors ... ok
+test ui::code_editor::tests::binary_sniff_flags_nul_bytes_only ... ok
+test ui::app::run_badge_gpui_tests::filtering_and_collapsing_the_sidebar_stop_hidden_badges ... ok
+test terminal::git_refresh_tests::tests::sidebar_refresh_survives_the_observing_window_leaving_and_closing ... ok
+test ui::code_editor::tests::a_closed_right_panel_opens_on_what_the_reader_asked_for ... ok
+test ui::app::run_badge_gpui_tests::top_bar_working_badges_keep_animating_when_the_window_loses_focus ... ok
+test ui::code_editor::tests::commit_changes_is_a_separate_document_tab_beside_open_files ... ok
+test ui::code_editor::tests::a_short_document_does_not_hold_the_next_one_back ... ok
+test ui::code_editor::tests::document_tabs_close_after_their_parent_folder_is_deleted ... ok
+test ui::code_editor::tests::a_mode_the_reader_asks_for_belongs_to_the_session_that_asked ... ok
+test ui::code_editor::tests::a_mode_the_reader_asks_for_holds_until_the_documents_close ... ok
+test ui::code_editor::tests::document_header_shows_project_paths_after_opening_local_files ... ok
+test ui::app::run_badge_gpui_tests::a_working_badge_clipped_by_sidebar_scroll_stops_until_visible ... ok
+test ui::code_editor::tests::document_tabs_open_in_order_switch_and_close_independently ... ok
+test ui::app::tests::unknown_agents_leave_plain_shells_across_two_saves ... ok
+test ui::code_editor::tests::document_tabs_reopen_canonical_local_paths_without_duplicates ... ok
+test ui::code_editor::tests::document_tabs_edit_the_owning_session_when_paths_match ... ok
+test ui::code_editor::tests::document_tabs_show_typical_filenames_when_the_header_has_room ... ok
+test ui::app::run_badge_gpui_tests::status_reports_stop_rotation_and_working_resumes_it ... ok
+test ui::app::tests::a_resumed_pane_saves_its_session_before_any_daemon_report ... ok
+test ui::code_editor::tests::editor_long_lines_scroll_with_the_horizontal_track ... ok
+test ui::code_editor::tests::editor_search_highlights_follow_the_resolved_editor_palette ... ok
+test ui::code_editor::tests::document_tabs_reveal_opened_files_when_the_strip_overflows ... ok
+test ui::code_editor::tests::editor_binary_notice_can_be_muted_without_hiding_open_errors ... ok
+test terminal::view::native_ssh_diff_tests::active_ssh_diff_refreshes_external_edits_with_unchanged_line_counts ... ok
+test ui::code_editor::tests::editor_theme_control_colors_match_the_authored_sources ... ok
+test ui::code_editor::tests::editor_theme_preserves_exact_capture_styles_and_base_fallbacks ... ok
+test ui::code_editor::tests::document_tabs_sit_inset_in_the_rail_and_reveal_on_scroll ... ok
+test ui::code_editor::tests::editor_theme_python_variables_match_the_palette_foreground ... ok
+test ui::code_editor::tests::editor_theme_and_typography_are_independent_and_keep_the_buffer ... ok
+test ui::code_editor::tests::editor_theme_tracks_preview_cancel_and_config_reload ... ok
+test ui::code_editor::tests::external_changes_are_told_apart_from_our_own_saves ... ok
+test ui::code_editor::tests::editor_theme_background_follows_presets_and_preserves_edits ... ok
+test ui::code_editor::tests::editor_theme_colors_rust_bindings_without_recoloring_module_paths ... ok
+test ui::code_editor::tests::html_browser_opens_the_requested_file_instead_of_the_active_editor ... ok
+test ui::code_editor::tests::html_browser_protects_unsaved_target_in_another_tab ... ok
+test ui::code_editor::tests::html_preview_column_only_link_opens_source ... ok
+test ui::code_editor::tests::html_preview_default_keeps_explicit_source_navigation_and_mode_switching ... ok
+test ui::code_editor::tests::html_preview_failure_only_resets_the_active_file ... ok
+test ui::code_editor::tests::hiding_the_document_column_keeps_the_readers_mode ... ok
+test ui::app::tests::unstarted_agents_reopen_and_keep_their_state_across_two_saves ... ok
+test ui::code_editor::tests::language_map_covers_common_extensions ... ok
+test ui::code_editor::tests::html_preview_release_preserves_each_files_selected_mode ... ok
+test ui::code_editor::tests::html_preview_is_default_and_source_edits_require_saving ... ok
+test ui::code_editor::tests::deleted_document_keeps_real_edits_and_can_be_discarded ... ok
+test ui::code_editor::tests::markdown_large_document_frame_profile ... ignored, manual fixed-document frame benchmark; run with --ignored --nocapture
+test ui::code_editor::tests::html_preview_pending_open_preserves_new_unsaved_edits ... ok
+test ui::code_editor::tests::document_header_places_the_file_icon_before_its_name ... ok
+test ui::code_editor::tests::markdown_open_profile ... ignored, manual Markdown opening and switching profile; run with --ignored --nocapture
+test ui::code_editor::tests::document_paths_start_at_the_matching_project_without_absolute_prefixes ... ok
+test ui::code_editor::tests::markdown_opening_keeps_an_anchor_while_its_background_parse_is_pending ... ok
+test ui::code_editor::tests::document_icon_controls_fit_and_work_with_long_paths ... ok
+test ui::code_editor::tests::markdown_link_click_survives_a_frame_between_press_and_release ... ok
+test ui::code_editor::tests::markdown_platform_keys_scroll_without_changing_source ... ok
+test ui::code_editor::tests::markdown_preview_takes_the_open_right_panel_for_its_outline ... ok
+test ui::code_editor::tests::markdown_reactivation_keeps_mode_but_explicit_line_navigation_opens_source ... ok
+test ui::code_editor::tests::editor_palette_dismiss_restores_source_and_reading_focus ... ok
+test ui::app::titlebar_action_tests::titlebar_actions_fit_and_work_across_tab_layouts ... ok
+test ui::code_editor::tests::editor_theme_highlights_cross_language_samples ... ok
+test ui::code_editor::tests::one_heading_markdown_leaves_the_right_panel_alone ... ok
+test ui::code_editor::tests::markdown_theme_reload_preserves_document_selection_and_scroll ... ok
+test ui::code_editor::tests::right_panel_outline_preserves_document_and_session ... ok
+test ui::code_editor::tests::right_panel_markdown_headings_navigate_current_document ... ok
+test ui::diff_context::tests::revealing_context_keeps_distant_changes_and_deletions ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_can_be_reached_and_activated_from_the_keyboard ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_collapses_a_mixed_list_then_expands_every_file ... ok
+test ui::code_editor::tests::selected_commit_tab_is_revealed_after_many_open_files ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_explicitly_opens_large_files_without_changing_the_initial_default ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_is_hidden_without_eligible_cards_and_in_single_file_focus ... ok
+test ui::code_editor::tests::repository_readme_opens_and_draws_in_preview ... ok
+test ui::code_editor::tests::markdown_outline_highlights_reading_position_and_reveals_the_current_heading ... ok
+test ui::code_editor::tests::markdown_newer_source_request_supersedes_an_inflight_anchor ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_remembers_the_reader_when_collapsed_files_fit_the_viewport ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_keeps_the_file_being_read_visible_in_both_layouts ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_character_selection_copies_partial_lines_in_both_views ... ok
+test ui::code_editor::tests::markdown_failed_anchor_does_not_override_later_source_navigation ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_character_selection_copies_unicode_across_lines_and_backwards ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_character_selection_tracks_horizontal_scroll_and_edge_drag ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_file_names_support_selection_and_copy ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_many_files_frame_profile ... ignored, manual diff frame benchmark; run with --ignored --nocapture
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_expands_oversized_and_truncated_cards_within_the_existing_file_limit ... ok
+test ui::code_editor::tests::markdown_document_links_scroll_to_the_requested_heading_and_keep_reading_position ... ok
+test ui::diff_overlay::github_theme_gpui_tests::expanding_file_context_keeps_the_full_diff_list ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_selection_spans_rows_that_scroll_out_of_view ... ok
+test ui::diff_overlay::commit::tests::focused_commit_controls_work_in_narrow_windows ... ok
+test ui::diff_overlay::github_theme_gpui_tests::gap_context_controls_stack_in_the_hunk_gutter ... ok
+test ui::diff_overlay::github_theme_gpui_tests::horizontal_diff_viewports_leave_vertical_wheel_to_the_file_list ... ok
+test ui::code_editor::tests::markdown_opens_in_preview_and_preserves_edit_undo_save_and_focus ... ok
+test ui::diff_overlay::github_theme_gpui_tests::rendered_changes_use_github_colors_in_both_modes ... ok
+test ui::diff_overlay::github_theme_gpui_tests::rendered_context_and_file_cards_share_the_application_surface ... ok
+test ui::diff_overlay::github_theme_gpui_tests::selecting_a_diff_file_name_preserves_expansion ... ok
+test ui::diff_overlay::github_theme_gpui_tests::short_context_gap_uses_one_full_width_hunk_row ... ok
+test ui::diff_overlay::github_theme_gpui_tests::long_diff_lines_can_scroll_to_the_end_in_both_views ... ok
+test ui::diff_overlay::tests::a_focused_untracked_file_asks_for_a_preview_not_the_list ... ok
+test ui::diff_overlay::tests::a_huge_untracked_list_does_not_collapse_the_diff ... ok
+test ui::diff_overlay::tests::an_empty_snapshot_reads_as_clean_only_when_the_probe_worked ... ok
+test ui::diff_overlay::tests::an_ordinary_busy_tree_is_not_oversized ... ok
+test ui::diff_overlay::tests::a_labelled_commit_says_what_it_was_about ... ok
+test ui::diff_overlay::tests::bench_snapshot_share ... ignored, measurement, not an assertion
+test ui::diff_overlay::tests::each_source_names_itself_in_the_header ... ok
+test ui::diff_overlay::tests::every_file_status_lands_on_a_shared_decoration ... ok
+test ui::diff_overlay::tests::explicit_choices_survive_an_oversized_transition ... ok
+test ui::diff_overlay::tests::file_cards_are_capped ... ok
+test ui::diff_overlay::tests::full_window_diff_background_is_opaque_with_or_without_a_preset ... ok
+test ui::diff_overlay::tests::per_file_collapse_is_unchanged_below_the_repo_threshold ... ok
+test ui::diff_overlay::tests::repo_wide_collapse_overrides_the_per_file_default ... ok
+test ui::diff_overlay::github_theme_gpui_tests::short_hunks_keep_the_full_column_width_after_horizontal_scroll ... ok
+test ui::diff_overlay::tests::the_banner_names_the_budget_when_context_outweighs_the_changes ... ok
+test ui::diff_overlay::tests::the_banner_names_the_per_file_cap_when_context_outweighs_the_changes ... ok
+test ui::diff_overlay::tests::the_byline_drops_the_separator_along_with_the_half_it_joined ... ok
+test ui::diff_overlay::tests::the_change_column_uses_the_typographic_minus ... ok
+test ui::diff_overlay::tests::the_header_shortens_an_object_id_and_nothing_else ... ok
+test ui::diff_overlay::tests::the_probe_key_separates_the_sources_over_one_directory ... ok
+test ui::diff_overlay::tests::untracked_count_falls_back_to_the_retained_length ... ok
+test ui::diff_overlay::tests::untracked_rows_are_capped_but_the_count_stays_true ... ok
+test ui::diff_overlay::tests::many_medium_files_are_oversized_and_build_no_rows ... ok
+test ui::diff_rows::tests::both_views_render_every_line_exactly_once ... ok
+test ui::diff_rows::tests::expand_tabs_is_a_fixed_width_substitution ... ok
+test ui::diff_rows::tests::expands_tabs_in_cell_text ... ok
+test ui::diff_rows::tests::pairs_removed_and_added_side_by_side ... ok
+test ui::diff_rows::tests::unified_expands_tabs_the_same_way_split_does ... ok
+test ui::diff_rows::tests::unified_keeps_gits_own_order ... ok
+test ui::diff_rows::tests::unified_numbers_each_column_from_the_side_it_belongs_to ... ok
+test ui::diff_selection::tests::cancelling_a_hidden_drag_keeps_the_selection ... ok
+test ui::diff_selection::tests::display_offsets_keep_tabs_and_combining_graphemes_atomic ... ok
+test ui::diff_selection::tests::partial_multiline_selection_preserves_original_unicode_and_tabs ... ok
+test ui::diff_overlay::github_theme_gpui_tests::full_file_controls_preserve_change_position_and_layout ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_only_shapes_visible_rows_and_reaches_the_last_file ... ok
+test ui::code_editor::tests::document_tabs_keep_modes_edits_and_protect_dirty_closes ... ok
+test ui::diff_overlay::commit::tests::commit_toolbar_stays_fixed_and_bulk_folding_keeps_the_reader ... ok
+test ui::document_column::gpui_tests::closing_the_surface_gives_the_width_back ... ok
+test ui::document_column::gpui_tests::compact_diff_button_preserves_the_focused_patch_and_switches_both_ways ... ok
+test ui::document_column::gpui_tests::a_narrow_window_falls_back_without_saving_it ... ok
+test ui::diff_overlay::github_theme_gpui_tests::diff_horizontal_offset_survives_scrolling_past_the_file ... ok
+test ui::document_column::gpui_tests::asking_to_fill_is_kept_and_a_named_width_docks_again ... ok
+test ui::document_column::gpui_tests::opening_the_code_panel_docks_a_column_beside_the_terminal ... ok
+test ui::document_column::gpui_tests::document_controls_remain_clickable_in_narrow_windows ... ok
+test ui::document_column::gpui_tests::one_tabs_fill_leaves_the_other_docked ... ok
+test ui::document_column::tests::a_dragged_width_is_one_the_config_can_keep ... ok
+test ui::document_column::tests::a_thin_share_still_gets_the_documents_floor ... ok
+test ui::document_column::tests::a_window_too_narrow_for_both_has_no_docked_width ... ok
+test ui::document_column::gpui_tests::the_palette_offers_the_active_tabs_layout_not_the_configs ... ok
+test ui::document_column::tests::half_of_the_body_is_half_of_the_body ... ok
+test ui::document_column::tests::the_terminal_keeps_its_floor_at_every_share ... ok
+test ui::document_column::tests::two_thirds_is_two_thirds_until_the_terminal_floor_says_otherwise ... ok
+test ui::document_column::tests::the_divider_cycles_the_named_widths ... ok
+test ui::file_copy::tests::a_drag_abandoned_on_the_folder_it_started_from_says_nothing ... ok
+test ui::file_copy::tests::a_dropped_file_lands_in_the_directory_it_was_dropped_on ... ok
+test ui::file_copy::tests::a_dropped_folder_brings_everything_under_it ... ok
+test ui::document_column::gpui_tests::github_diff_mode_switch_keeps_the_open_patch_and_reading_position ... ok
+test ui::file_copy::tests::a_folder_cannot_be_copied_into_itself ... ok
+test ui::file_copy::tests::a_finished_replacement_leaves_no_working_files_behind ... ok
+test ui::file_copy::tests::a_name_already_there_is_reported_and_nothing_is_written ... ok
+test ui::file_copy::tests::an_executable_stays_executable ... ok
+test ui::file_copy::tests::a_path_that_is_not_on_this_machine_is_refused_rather_than_guessed_at ... ok
+test ui::file_copy::tests::a_row_dropped_back_on_its_own_folder_does_nothing ... ok
+test ui::file_copy::tests::the_pass_that_carries_the_answer_does_not_ask_again ... ok
+test ui::file_copy::tests::two_dropped_items_of_the_same_name_do_not_land_on_top_of_each_other ... ok
+test ui::file_icons::tests::every_theme_reference_resolves_to_an_embedded_svg ... ok
+test ui::file_icons::tests::icons_keep_their_colour_at_the_device_size ... ok
+test ui::file_icons::tests::this_repo_gets_its_own_icons ... ok
+test ui::file_tree::tests::a_directorys_own_event_does_not_relist_it ... ok
+test ui::file_tree::tests::a_failed_search_says_so_instead_of_drawing_no_rows ... ok
+test ui::file_tree::tests::a_folder_is_only_ever_changed_or_conflicted_and_never_lettered ... ok
+test ui::file_copy::tests::replacing_a_folder_leaves_what_was_dropped_and_not_the_union ... ok
+test ui::document_column::gpui_tests::the_tab_chips_stop_where_the_document_column_starts ... ok
+test ui::file_tree::tests::a_gitignored_row_is_left_with_the_styling_it_already_had ... ok
+test ui::file_tree::tests::a_listing_superseded_in_flight_is_still_shown ... ok
+test ui::file_tree::tests::a_row_is_keyed_by_where_it_sits_below_the_repository_root ... ok
+test ui::file_tree::tests::a_search_that_failed_is_not_a_search_with_no_hits ... ok
+test ui::file_tree::tests::a_rejected_write_drops_the_row_it_guessed ... ok
+test ui::file_tree::tests::a_windows_path_is_keyed_with_forward_slashes ... ok
+test ui::file_tree::tests::an_expanded_directory_says_why_it_has_no_children ... ok
+test ui::file_tree::tests::an_outdated_listing_stays_on_screen_until_its_replacement_lands ... ok
+test ui::file_tree::tests::an_unshown_dot_file_does_not_trigger_a_relist ... ok
+test ui::document_column::gpui_tests::the_existing_panel_entry_remains_clickable_while_documents_fill ... ok
+test ui::file_tree::tests::dropping_the_file_map_leaves_the_folders_decorated ... ok
+test ui::file_tree::tests::every_status_gets_its_letter_and_its_own_name_shape ... ok
+test ui::file_tree::tests::a_missing_delete_target_reports_failure_without_confirmation ... ok
+test ui::file_tree::tests::directory_links_stay_identifiable_in_listings_search_and_rename ... ok
+test ui::file_tree::tests::hidden_nested_root_reopens_for_creation_and_reveal ... ok
+test ui::file_tree::tests::files_created_before_watch_registration_reach_cached_listings ... ok
+test ui::file_tree::tests::delete_confirmation_saves_opt_out_only_after_accepting ... FAILED
+test ui::file_tree::tests::delete_key_reports_each_failed_item_without_losing_selection ... ok
+test ui::file_tree::tests::nested_root_keyboard_keeps_the_heading_selected ... ok
+test ui::file_tree::tests::filtering_drops_hidden_selection ... ok
+test ui::file_tree::tests::root_folds_preserve_children_and_reopen_for_reveal_and_creation ... ok
+test ui::file_tree::tests::search_retarget_spawns_once_per_query_and_older_walks_lose ... ok
+test ui::file_tree::tests::shell_quote_for_picks_double_quotes_only_for_cmd ... ok
+test ui::file_tree::tests::shell_quote_leaves_safe_paths_and_quotes_the_rest ... ok
+test ui::document_column::gpui_tests::visible_fill_buttons_preserve_sidebars_and_restore_width ... ok
+test ui::file_tree::tests::sort_puts_dirs_first_then_case_insensitive_names ... ok
+test ui::document_column::gpui_tests::diff_character_selection_works_in_the_docked_and_full_window ... ok
+test ui::file_tree::tests::the_innermost_repository_answers_for_its_own_rows ... ok
+test ui::file_tree::tests::the_tree_reads_the_same_listing_out_of_the_host ... ok
+test ui::forwards::tests::a_half_typed_rule_is_not_a_rule ... ok
+test ui::forwards::tests::a_complete_local_rule_is_collected ... ok
+test ui::forwards::tests::a_rule_survives_the_round_trip_through_a_live_forward ... ok
+test ui::file_tree::tests::keyboard_shift_range_keeps_its_anchor ... ok
+test ui::forwards::tests::a_socks_proxy_needs_nothing_but_a_port_to_listen_on ... ok
+test ui::forwards::tests::an_untouched_form_is_blank_and_a_touched_one_is_not ... ok
+test ui::forwards::tests::port_zero_is_refused_rather_than_quietly_ephemeral ... ok
+test ui::forwards::tests::the_entry_an_add_appended_is_the_one_that_was_not_there_before ... ok
+test ui::file_tree::tests::mouse_selection_in_a_folder_rename_input_can_be_copied ... ok
+test ui::hints::tests::tab_badge_label_is_the_bare_digit ... ok
+test ui::home::tests::a_path_that_is_one_huge_name_keeps_what_it_can ... ok
+test ui::file_tree::tests::mouse_ranges_and_context_menu_preserve_the_group ... ok
+test ui::home::tests::closed_tab_label_clamps_runaway_names ... ok
+test ui::home::tests::closed_tab_label_falls_back_to_the_first_leaf_cwd_dir_name ... ok
+test ui::home::tests::closed_tab_label_is_none_when_nothing_is_known ... ok
+test ui::home::tests::closed_tab_label_prefers_the_user_set_name ... ok
+test ui::home::tests::closed_tab_label_searches_splits_for_the_first_cwd ... ok
+test ui::home::tests::display_path_collapses_home_and_elides_from_the_front ... ok
+test ui::home::tests::logo_rows_never_exceed_the_first_row_width ... ok
+test ui::home::tests::display_path_does_not_measure_another_machine_by_this_one ... ok
+test ui::home::tests::every_home_shortcut_ships_with_a_chord_to_show ... ok
+test ui::home::tests::the_home_list_leaves_out_what_an_empty_window_cannot_do ... ok
+test ui::host_ops::blocking::tests::a_job_that_landed_during_the_timeout_keeps_the_worker_alive ... ok
+test ui::home::tests::relative_time_never_counts_down_to_zero_between_ranges ... ok
+test ui::host_ops::blocking::tests::a_worker_retires_only_on_a_timeout_with_nothing_queued ... ok
+test ui::home::tests::relative_time_never_renders_a_negative_age ... ok
+test ui::home::tests::relative_time_reads_coarsely_across_the_ranges ... ok
+test ui::host_ops::blocking::tests::an_idle_thread_is_preferred_over_a_new_one ... ok
+test ui::host_ops::blocking::tests::the_first_job_starts_the_first_thread ... ok
+test ui::host_ops::blocking::tests::the_pool_stops_growing_at_its_ceiling ... ok
+test ui::host_ops::tests::by_host_keys_by_machine_as_well_as_path ... ok
+test ui::host_ops::tests::in_flight_tracks_supersession ... ok
+test ui::host_ops::tests::invalidate_all_covers_everything_in_flight ... ok
+test ui::host_ops::tests::lookups_borrow_the_key_rather_than_cloning_it ... ok
+test ui::host_registry::tests::a_default_registry_already_holds_the_local_host ... ok
+test ui::host_ops::tests::the_failures_people_can_act_on_get_a_sentence ... ok
+test ui::host_registry::tests::remote_hosts_come_and_go_but_local_stays ... ok
+test ui::i18n::en::tests::english_is_the_complete_table ... ok
+test ui::i18n::ja::tests::japanese_covers_every_key ... ok
+test ui::i18n::tests::every_key_is_translated_in_every_locale ... ok
+test ui::i18n::tests::explicit_languages_select_the_right_locale ... ok
+test ui::i18n::tests::plural_and_select_branches_are_translated ... ok
+test ui::i18n::zh::tests::chinese_covers_every_key ... ok
+test ui::i18n::tests::wording_that_names_a_platform_names_this_one ... ok
+test ui::keymap::gpui_tests::a_rebuild_keeps_the_bindings_hitty_did_not_install ... ok
+test ui::keymap::gpui_tests::repeated_rebinds_do_not_grow_the_keymap ... ok
+test ui::keymap::gpui_tests::init_then_rebind_installs_the_merged_table ... ok
+test ui::keymap::tests::each_binding_lands_in_the_context_its_action_is_scoped_to ... ok
+test ui::keymap::tests::action_context_matches_the_scope_make_binding_installs ... ok
+test ui::keymap::tests::every_action_has_a_binding_arm ... ok
+test ui::keymap::gpui_tests::the_keybinding_triple_only_moves_when_a_binding_does ... ok
+test ui::keymap::tests::every_default_chord_is_claimed_by_exactly_one_action ... ok
+test ui::keymap::tests::every_action_has_an_authored_name ... ok
+test ui::keymap::tests::every_default_action_has_a_binding_builder_or_is_unbound ... ok
+test ui::keymap::tests::every_dispatchable_action_has_a_slot_to_bind_it_in ... ok
+test ui::keymap::tests::f11_is_the_only_default_on_a_bare_function_key ... ok
+test ui::keymap::tests::key_chords_splits_a_sequence_into_keycap_groups ... ok
+test ui::keymap::tests::key_tokens_keeps_the_minus_key_as_the_final_token ... ok
+test ui::keymap::tests::key_tokens_maps_modifiers_to_glyphs ... ok
+test ui::keymap::tests::no_default_binding_sits_on_a_terminal_control_code ... ok
+test ui::keymap::tests::insert_newline_ships_both_default_chords ... ok
+test ui::keymap::tests::rebinding_insert_newline_retires_both_default_chords ... ok
+test ui::keymap::tests::secondary_enter_chords_are_distinct_from_insert_newline ... ok
+test ui::keymap::tests::shift_enter_fallback_retires_with_an_insert_newline_rebind ... ok
+test ui::keymap::tests::spec_from_keystroke_ignores_a_lone_modifier ... ok
+test ui::keymap::tests::shift_enter_prefix_binding_still_waits_for_its_second_key ... ok
+test ui::keymap::tests::spec_from_keystroke_round_trips_through_parse ... ok
+test ui::keymap::tests::the_commit_key_only_fires_inside_the_commit_box ... ok
+test ui::keymap::tests::the_control_code_rule_knows_what_the_shell_needs ... ok
+test ui::keymap::tests::the_page_speaks_the_same_words_as_the_rest_of_the_app ... ok
+test ui::keymap::tests::paste_ships_both_terminal_chords_off_macos_and_retires_together ... ok
+test ui::local_link::schedule_tests::a_later_attempt_with_nothing_scheduled_gets_scheduled ... ok
+test ui::keymap::tests::tmux_preset_keystrokes_all_parse_and_map_to_actions ... ok
+test ui::local_link::schedule_tests::a_scheduled_attempt_in_the_future_waits ... ok
+test ui::local_link::schedule_tests::a_scheduled_attempt_that_has_come_due_fires ... ok
+test ui::local_link::schedule_tests::the_very_first_attempt_goes_out_immediately ... ok
+test ui::local_link::schedule_tests::ticking_repeatedly_does_not_move_a_pending_deadline ... ok
+test ui::machine_mirror::tests::a_delta_about_a_tab_the_mirror_never_saw_asks_for_a_repull ... ok
+test ui::machine_mirror::tests::a_pull_already_on_its_way_lands_under_what_the_window_pushed ... ok
+test ui::machine_mirror::tests::a_named_workspace_reads_the_same_before_and_after_a_full_pull ... ok
+test ui::machine_mirror::tests::a_seed_fills_only_the_records_the_mirror_lacks ... ok
+test ui::machine_mirror::tests::a_tab_created_delta_that_straddled_a_pull_lands_once ... ok
+test ui::machine_mirror::tests::a_seeded_pane_reads_the_same_before_and_after_a_full_pull ... ok
+test ui::machine_mirror::tests::a_workspace_created_delta_lands_whole_and_a_deleted_one_removes_it ... ok
+test ui::machine_mirror::tests::an_unpulled_machine_falls_back_to_the_stamped_label ... ok
+test ui::machine_mirror::tests::a_workspace_the_store_never_saw_is_still_listed_and_still_readable ... ok
+test ui::machine_mirror::tests::display_names_derive_from_the_tree_with_the_session_precedence ... ok
+test ui::machine_mirror::tests::pane_facts_upsert_the_registry_even_for_a_pane_born_elsewhere ... ok
+test ui::machine_mirror::tests::structural_deltas_advance_the_mirrored_tree ... ok
+test ui::markdown_mermaid::tests::color_to_hex_formats_opaque_and_translucent ... ok
+test ui::diff_overlay::bulk_fold_gpui_tests::bulk_fold_keeps_the_current_reader_after_switching_layout ... ok
+test ui::file_tree::tests::right_panel_file_actions_preserve_owning_session ... ok
+test ui::host_ops::gpui_tests::a_detached_result_lands_after_its_view_is_dropped ... ok
+test ui::markdown_mermaid::tests::diagram_labels_are_portable_to_the_native_svg_renderer ... ok
+test ui::markdown_mermaid::tests::expanded_zoom_preserves_the_vertical_reading_anchor ... ok
+test ui::markdown_mermaid::tests::fitted_inline_diagrams_can_be_dragged ... ok
+test ui::markdown_mermaid::tests::builtin_mermaid_matches_live_github_canvas_padding ... ok
+test ui::hints::gpui_tests::deactivation_dismisses_visible_badges ... ok
+test terminal::view::native_history_gpui_tests::agent_ctrl_v_pastes_text_and_alt_v_reaches_the_agent ... ok
+test ui::hints::gpui_tests::deactivation_cancels_a_pending_reveal ... ok
+test ui::markdown_mermaid::tests::zoom_preserves_the_diagram_point_under_the_pointer ... ok
+test ui::markdown_mermaid::tests::diagram_canvas_matches_the_builtin_and_custom_background_contract ... ok
+test ui::markdown_preview::tests::github_code_background_is_inset_only_for_one_light ... ok
+test ui::markdown_preview::tests::github_dark_neutral_text_can_follow_the_application_foreground ... ok
+test ui::markdown_preview::tests::github_dark_foreground_alignment_leaves_custom_themes_untouched ... ok
+test ui::markdown_mermaid::tests::mermaid_node_labels_stay_inside_their_shapes ... ok
+test ui::markdown_preview::tests::fill_and_restore_preserve_a_partial_markdown_selection ... ok
+test ui::markdown_preview::tests::github_dark_preview_tracks_the_terminal_foreground_after_theme_changes ... ok
+test ui::markdown_mermaid::tests::mermaid_svg_raster_size_tracks_the_display_scale_factor ... ok
+test ui::markdown_preview::tests::markdown_heading_fonts_are_optional_and_independent_of_body_and_code ... ok
+test ui::markdown_preview::tests::markdown_mermaid_crlf_fences_reach_the_renderer ... ok
+test ui::markdown_preview::tests::markdown_mermaid_invalid_crlf_source_remains_a_code_block ... ok
+test ui::markdown_mermaid::tests::expanded_tall_diagram_opens_at_readable_size_and_scrolls_to_its_end ... ok
+test ui::markdown_mermaid::tests::expanded_keyboard_navigation_reaches_horizontal_overflow ... ok
+test ui::markdown_preview::tests::github_dark_rust_types_follow_neutral_text_without_changing_keywords ... ok
+test ui::markdown_preview::tests::markdown_remote_svg_uses_the_same_animation_pipeline_as_host_images ... ok
+test ui::markdown_preview::tests::markdown_remote_image_rejects_http_errors_and_large_bodies ... ok
+test ui::markdown_preview::tests::markdown_resources_use_the_owning_host_and_ignore_closed_document_completions ... ok
+test ui::markdown_preview::tests::markdown_skill_frontmatter_is_a_metadata_table ... ok
+test ui::markdown_preview::tests::markdown_mermaid_theme_switch_replaces_svg_without_reparsing_or_losing_selection ... ok
+test ui::markdown_preview::tests::minimal_v2_has_github_reading_style_at_all_scales_and_modes ... ok
+test ui::markdown_preview::tests::native_github_cjk_uses_noto_at_body_and_heading_weights ... ignored, requires the native Windows font collection with Noto Sans SC
+test ui::markdown_preview::tests::markdown_table_text_can_be_selected_with_the_mouse ... ok
+test ui::open_in_icons::tests::every_editor_icon_rasterizes_non_empty_in_both_polarities ... ok
+test ui::outline::tests::command_outline_click_scrolls_without_switching_sessions ... ok
+test ui::outline::tests::markdown_outline_handles_nested_unicode_duplicates_and_code_fences ... ok
+test ui::palette::gpui_tests::every_palette_command_has_a_stable_id ... ok
+test ui::palette::gpui_tests::the_git_group_is_its_own_section ... ok
+test ui::palette::tests::a_translated_command_is_still_found_by_its_english_name ... ok
+test ui::palette::tests::bare_word_gets_no_quick_connect_rows ... ok
+test ui::palette::tests::dynamic_commands_have_no_id ... ok
+test ui::palette::tests::empty_query_matches_everything ... ok
+test ui::palette::tests::exact_and_prefix_beat_mid_string ... ok
+test ui::palette::tests::frecency_nudges_without_overruling_the_match ... ok
+test ui::palette::tests::host_like_but_unparsable_gets_no_rows ... ok
+test ui::palette::tests::host_like_queries_get_connect_and_save_rows ... ok
+test ui::palette::tests::non_subsequence_does_not_match ... ok
+test ui::palette::tests::stable_ids_are_unique ... ok
+test ui::palette::tests::subtitle_matches_are_found_but_discounted ... ok
+test ui::palette::tests::the_theme_picker_opens_on_the_theme_in_use ... ok
+test ui::palette::tests::word_initials_outrank_scattered_letters ... ok
+test ui::code_editor::tests::the_readers_mode_returns_when_markdown_leaves_the_front ... ok
+test ui::pane::tests::a_band_takes_one_share_of_the_bands_the_axis_ends_up_with ... ok
+test ui::pane::tests::a_drop_across_the_run_still_halves_the_pane_it_landed_on ... ok
+test ui::pane::tests::a_graft_with_nowhere_to_go_hands_the_panes_back ... ok
+test ui::pane::tests::a_grafted_tab_joins_a_row_as_one_of_its_columns ... ok
+test ui::pane::tests::a_grafted_tab_splits_the_pane_it_landed_on ... ok
+test ui::pane::tests::a_move_onto_a_missing_or_only_pane_changes_nothing ... ok
+test ui::pane::tests::a_move_that_would_redraw_the_same_layout_is_refused ... ok
+test ui::pane::tests::a_tab_grafted_at_an_edge_is_a_band_beside_everything ... ok
+test ui::pane::tests::an_edge_move_that_changes_nothing_is_refused ... ok
+test ui::pane::tests::close_removes_only_first_match_in_traversal_order ... ok
+test ui::pane::tests::close_reports_not_found_and_leaves_tree_untouched ... ok
+test ui::pane::tests::closing_a_leaf_promotes_entire_sibling_subtree ... ok
+test ui::pane::tests::closing_down_to_the_last_pane_hits_remove_self_boundary ... ok
+test ui::pane::tests::closing_first_child_promotes_second_child_to_root ... ok
+test ui::pane::tests::closing_nested_leaf_collapses_only_its_parent_split ... ok
+test ui::pane::tests::closing_second_child_promotes_first_child_to_root ... ok
+test ui::pane::tests::closing_the_root_leaf_defers_removal_to_the_caller ... ok
+test ui::pane::tests::deep_split_close_sequence_preserves_invariants_and_leaf_order ... ok
+test ui::pane::tests::empty_placeholder_ignores_all_operations ... ok
+test ui::markdown_preview::tests::reading_code_matches_live_github_token_styles ... ok
+test ui::pane::tests::joining_a_row_takes_an_equal_share_of_it_instead_of_halving_a_neighbour ... ok
+test ui::pane::tests::leaf_rects_come_back_in_the_order_the_leaves_do ... ok
+test ui::pane::tests::joining_a_row_takes_its_share_off_the_others_in_proportion ... ok
+test ui::pane::tests::leaf_matching_or_first_prefers_the_match_then_falls_back_to_first ... ok
+test ui::pane::tests::leaves_and_first_leaf_follow_depth_first_a_before_b_order ... ok
+test ui::pane::tests::moving_a_pane_before_the_destination_puts_it_first ... ok
+test ui::pane::tests::leaf_rects_tile_the_unit_square_with_nested_ratios ... ok
+test ui::pane::tests::moving_a_pane_splits_the_destination_on_the_named_side ... ok
+test ui::pane::tests::moving_to_an_edge_makes_a_band_beside_everything_else ... ok
+test ui::pane::tests::neighbor_in_direction_finds_the_adjacent_pane ... ok
+test ui::pane::tests::neighbor_in_direction_prefers_the_largest_overlap ... ok
+test ui::pane::tests::resize_grows_the_focused_pane_from_either_side ... ok
+test ui::pane::tests::resize_targets_the_nearest_matching_axis_ancestor ... ok
+test ui::pane::tests::resize_without_a_matching_axis_is_a_noop ... ok
+test ui::pane::tests::split_leaf_before_puts_the_new_pane_first ... ok
+test ui::pane::tests::split_leaf_replaces_target_with_split_keeping_original_first ... ok
+test ui::pane::tests::split_leaf_reports_missing_target_without_changing_tree ... ok
+test ui::pane::tests::split_leaf_splits_only_the_matching_leaf ... ok
+test ui::pane::tests::split_node_clamps_restored_ratio_into_legal_band ... ok
+test ui::pane::tests::swap_leaf_indices_trades_payloads_in_place ... ok
+test ui::pane::tests::the_band_a_move_lands_is_the_share_it_advertised ... ok
+test ui::pane::tests::swapping_two_leaves_trades_their_places_by_identity ... ok
+test ui::pane_drag::tests::a_band_is_a_share_of_its_pane_with_a_floor_under_it ... ok
+test ui::pane_drag::tests::a_grafted_tab_lands_on_the_patch_its_panes_fill_between_them ... ok
+test ui::pane_drag::tests::a_landing_is_where_the_pane_actually_ends_up ... ok
+test ui::pane_drag::tests::a_landing_leaves_the_layout_it_was_measured_on_alone ... ok
+test ui::pane_drag::tests::a_pane_carried_to_the_strip_lands_in_the_gap_it_is_nearest ... ok
+test ui::pane_drag::tests::a_pointer_off_the_tab_asks_for_nothing ... ok
+test ui::pane_drag::tests::a_pointer_on_a_shared_border_belongs_to_exactly_one_pane ... ok
+test ui::pane_drag::tests::a_sidebar_reads_the_same_way_down_its_rows ... ok
+test ui::pane_drag::tests::a_tab_has_nothing_to_trade_places_with_so_the_middle_splits ... ok
+test ui::pane_drag::tests::leaf_bounds_lay_the_unit_square_over_the_pane_area ... ok
+test ui::pane_drag::tests::the_caret_stands_in_the_gap_and_is_as_tall_as_the_tabs ... ok
+test ui::pane_drag::tests::the_far_part_of_a_side_facing_the_window_asks_for_a_band ... ok
+test ui::pane_drag::tests::the_middle_of_a_pane_asks_to_trade_places ... ok
+test ui::pane_drag::tests::the_ring_around_a_pane_names_the_side_to_split_off ... ok
+test ui::pane_title::tests::a_task_title_loses_its_mark_and_says_more_than_the_agents_name ... ok
+test ui::pane_title::tests::an_agent_pane_keeps_its_toolbar_whether_or_not_titles_are_on ... ok
+test ui::pane_title::tests::a_pane_still_connecting_gets_nothing ... ok
+test ui::pane_title::tests::an_ordinary_terminal_gets_the_toolbar_but_no_title ... ok
+test ui::path_display::tests::a_non_ascii_component_is_sliced_on_a_character_boundary ... ok
+test ui::path_display::tests::a_path_under_home_shortens_to_tilde ... ok
+test ui::path_display::tests::a_path_with_no_home_to_measure_against_is_left_alone ... ok
+test ui::path_display::tests::native_separators_keeps_a_name_a_string_cannot_hold ... ok
+test ui::path_display::tests::native_separators_leaves_unc_and_backslash_paths_alone ... ok
+test ui::path_display::tests::native_separators_passes_through_a_path_with_nothing_to_fix ... ok
+test ui::path_display::tests::native_separators_rewrites_forward_slashes_to_backslashes_on_windows ... ok
+test ui::path_display::tests::readable_paths_hide_local_windows_namespace_prefixes ... ok
+test ui::path_display::tests::separators_and_case_do_not_change_what_counts_as_home ... ok
+test ui::perf::tests::the_line_names_the_callsite_and_reads_as_calls_and_build_time ... ok
+test ui::presets::tests::a_low_contrast_theme_gets_a_gentler_wash_than_a_high_contrast_one ... ok
+test ui::presets::tests::a_match_wash_is_visible_on_a_white_theme_and_a_black_one ... ok
+test ui::presets::tests::a_wash_whose_tint_cannot_reach_the_target_still_lands_on_something_legible ... ok
+test ui::presets::tests::a_match_wash_leaves_the_glyph_painted_on_top_of_it_readable ... ok
+test ui::presets::tests::adjacent_lanes_are_never_the_same_colour ... ok
+test ui::presets::tests::accents_are_conditioned_to_carry_ink ... ok
+test ui::presets::tests::agent_icons_choose_the_best_common_contrast_on_midtone_custom_themes ... ok
+test ui::presets::tests::bright_slots_clear_the_text_floor_on_their_background ... ok
+test ui::code_editor::tests::editor_theme_preserves_language_overrides_inside_embedded_code ... ok
+test ui::presets::tests::carets_stay_visible_on_the_background ... ok
+test ui::presets::tests::contrast_bisection_hits_its_target ... ok
+test ui::presets::tests::dark_bright_black_is_lifted_past_the_floor ... ok
+test ui::presets::tests::dark_is_inferred_from_background ... ok
+test ui::presets::tests::dracula_selection_matches_the_signed_off_greys ... ok
+test ui::presets::tests::id_and_name_titlecases_the_stem ... ok
+test ui::presets::tests::foreground_is_legible_on_background ... ok
+test ui::presets::tests::hairlines_are_worth_the_same_in_every_theme ... ok
+test ui::presets::tests::lane_colours_clear_the_floor_on_every_surface ... ok
+test ui::presets::tests::lane_colours_are_deterministic ... ok
+test ui::presets::tests::legible_foreground_rescues_unreadable_text ... ok
+test ui::presets::tests::legible_bright_slots_keep_their_authored_values ... ok
+test ui::presets::tests::mix_blends_channels ... ok
+test ui::presets::tests::label_channel_is_readable_and_stepped ... ok
+test ui::presets::tests::palette_renders_as_authored_when_legibility_is_off ... ok
+test ui::presets::tests::neutral_agent_icons_follow_the_theme_and_legible_brand_colors_stay_authored ... ok
+test ui::presets::tests::parse_hex_accepts_optional_hash_and_rejects_junk ... ok
+test ui::presets::tests::resting_labels_stay_readable ... ok
+test ui::presets::tests::selected_label_is_stepped_off_the_resting_one ... ok
+test ui::presets::tests::selection_surface_stays_on_the_background_side ... ok
+test ui::presets::tests::semantic_colors_keep_the_theme_hue ... ok
+test ui::presets::tests::semantic_colors_clear_their_floors ... ok
+test ui::presets::tests::semantic_conditioning_survives_a_midtone_background ... ok
+test ui::presets::tests::sidebar_text_reads_on_the_fill_it_is_painted_on ... ok
+test ui::presets::tests::state_ladder_is_separable_on_every_surface ... ok
+test ui::presets::tests::agent_icons_are_legible_on_every_builtin_row_state ... ok
+test ui::presets::tests::state_ladder_is_theme_independent ... ok
+test ui::presets::tests::the_lane_seed_order_keeps_red_and_green_apart ... ok
+test ui::presets::tests::theme_names_stay_english_under_a_translated_gui ... ok
+test ui::presets::tests::switch_tracks_and_knob_stay_legible ... ok
+test ui::presets::tests::to_yaml_round_trips_window_and_image_fields ... ok
+test ui::presets::tests::yaml_gradient_background_parses ... ok
+test ui::presets::tests::yaml_theme_parses_normal_then_bright ... ok
+test ui::remote_connect::tests::a_failed_probe_keeps_the_distros_it_already_had ... ok
+test ui::remote_connect::tests::a_dialect_refusal_is_restated_as_which_side_is_behind ... ok
+test ui::remote_connect::tests::a_distro_is_found_by_name_or_by_wsl ... ok
+test ui::remote_connect::tests::a_query_nothing_matches_returns_nothing ... ok
+test ui::remote_connect::tests::a_query_matches_the_name_or_the_endpoint ... ok
+test ui::remote_connect::tests::a_mismatch_record_resolves_back_to_the_machine_it_is_about ... ok
+test ui::remote_connect::tests::a_wsl_row_names_the_distro_verbatim ... ok
+test ui::remote_connect::tests::an_answered_probe_replaces_the_list_even_when_it_is_empty ... ok
+test ui::remote_connect::tests::a_pane_and_its_workspace_resolve_to_the_same_machine ... ok
+test ui::remote_connect::tests::an_empty_query_keeps_every_machine_in_order ... ok
+test ui::remote_connect::tests::an_unanswered_install_request_declines ... ok
+test ui::remote_connect::tests::answering_an_install_request_delivers_the_decision ... ok
+test ui::remote_connect::tests::endpoint_labels_hide_the_default_port ... ok
+test ui::remote_connect::tests::every_other_failure_is_shown_as_it_came ... ok
+test ui::remote_connect::tests::rows_from_the_tree_sort_newest_first_and_derive_names ... ok
+test ui::remote_connect::tests::human_bytes_reads_in_binary_units ... ok
+test ui::remote_connect::tests::no_distros_is_no_rows ... ok
+test ui::remote_connect::tests::the_mismatch_detail_explains_every_answer_the_prompt_offers ... ok
+test ui::remote_connect::tests::the_install_prompt_states_every_field_of_the_request ... ok
+test ui::remote_connect::tests::a_routed_auth_prompt_carries_the_machine_that_raised_it ... ok
+test ui::remote_connect::tests::the_mismatch_prompt_names_the_host_and_both_versions ... ok
+test ui::remote_workspace::tests::a_connect_that_gave_up_leaves_the_queue ... ok
+test ui::remote_workspace::tests::a_disconnect_ends_when_the_last_window_on_that_machine_closes ... ok
+test ui::remote_workspace::tests::a_hand_run_connect_refused_on_the_dialect_gets_the_same_answer ... ok
+test ui::remote_workspace::tests::a_live_link_outranks_this_windows_memory_of_a_failed_connect ... ok
+test ui::remote_connect::tests::the_gui_handler_parks_the_request_for_the_ui_to_answer ... ok
+test ui::remote_workspace::tests::a_failure_on_one_machine_does_not_speak_for_another ... ok
+test ui::remote_workspace::tests::a_pane_retry_backs_off_on_misses_and_retires_on_success ... ok
+test ui::remote_workspace::tests::a_park_that_is_still_true_goes_straight_back_on_the_slow_clock ... ok
+test ui::remote_workspace::tests::a_plain_reconnect_is_not_marked_for_a_rebuild ... ok
+test ui::remote_workspace::tests::a_reconnect_says_what_went_wrong_last_time ... ok
+test ui::remote_workspace::tests::a_restart_retires_the_mismatch_note_it_answers ... ok
+test ui::remote_workspace::tests::a_reclaim_that_lands_leaves_nothing_behind ... ok
+test ui::remote_workspace::tests::a_server_of_another_dialect_is_named_rather_than_quoted ... ok
+test ui::remote_workspace::tests::a_route_that_no_longer_resolves_parks_the_workspace ... ok
+test ui::remote_workspace::tests::a_stopped_supervisor_restarts_when_a_remote_workspace_comes_back ... ok
+test ui::remote_workspace::tests::a_server_replacement_connects_back_for_the_parked_create ... ok
+test ui::remote_workspace::tests::a_success_resets_the_schedule ... ok
+test ui::markdown_mermaid::tests::mermaid_unmodified_wheel_zooms_a_tall_diagram_at_the_pointer ... ok
+test ui::remote_workspace::tests::a_take_back_is_sent_once_and_undone_when_it_is_refused ... ok
+test ui::remote_workspace::tests::a_workspace_never_attached_on_this_link_is_due ... ok
+test ui::remote_workspace::tests::disconnecting_rests_at_not_connected_and_connect_undoes_it ... ok
+test ui::remote_workspace::tests::every_state_says_what_it_means_for_the_keyboard ... ok
+test ui::remote_workspace::tests::instances_are_per_machine ... ok
+test ui::remote_workspace::tests::every_flow_state_names_its_machine ... ok
+test ui::remote_workspace::tests::input_is_gated_on_being_attached ... ok
+test ui::remote_workspace::tests::only_one_machine_may_raise_a_sheet_at_a_time ... ok
+test ui::remote_workspace::tests::taking_back_marks_the_workspace_for_a_whole_rebuild ... ok
+test ui::remote_workspace::tests::scheduling_a_try_is_not_a_failed_attempt ... ok
+test ui::remote_workspace::tests::the_backoff_doubles_to_thirty_seconds_and_stays_there ... ok
+test ui::remote_workspace::tests::the_backoff_survives_absurd_attempt_counts ... ok
+test ui::remote_workspace::tests::the_button_calls_a_downgrade_a_downgrade ... ok
+test ui::remote_workspace::tests::the_holder_may_ask_again_without_deadlocking ... ok
+test ui::remote_workspace::tests::the_new_states_name_what_happened ... ok
+test ui::remote_workspace::tests::the_status_strip_speaks_unless_everything_is_working ... ok
+test ui::remote_workspace::tests::two_windows_on_one_machine_share_a_place_in_the_queue ... ok
+test ui::reorder::tests::a_hidden_slot_keeps_the_side_of_the_dragged_chip_it_started_on ... ok
+test ui::reorder::tests::a_strip_with_nothing_measured_yet_does_not_panic ... ok
+test ui::reorder::tests::an_unmeasured_slot_does_not_invert_the_held_clamp ... ok
+test ui::reorder::tests::begin_frame_bumps_the_generation_only_on_change ... ok
+test ui::reorder::tests::flip_offset_animates_only_the_slot_just_crossed ... ok
+test ui::reorder::tests::held_offset_tracks_the_pointer_across_a_crossing ... ok
+test ui::reorder::tests::horizontal_lists_measure_along_x ... ok
+test ui::reorder::tests::launchers_pending_order_is_scoped_to_launchers_surface ... ok
+test ui::reorder::tests::order_lifts_the_dragged_slot_into_the_target ... ok
+test ui::reorder::tests::pending_only_survives_the_frame_that_recorded_it ... ok
+test ui::reorder::tests::target_follows_the_pointer_across_neighbours ... ok
+test ui::reorder::tests::unequal_sizes_swap_in_both_directions ... ok
+test ui::right_panel::tests::a_row_lights_up_only_when_there_is_something_behind_it ... ok
+test ui::right_panel::tests::a_turn_offers_the_jump_only_where_the_jump_would_land ... ok
+test ui::right_panel::tests::counts_are_a_button_only_when_there_is_a_diff_to_open ... ok
+test ui::right_panel::tests::copyable_takes_the_text_the_row_shows_and_nothing_else ... ok
+test ui::right_panel::tests::the_head_and_leaf_rejoin_into_the_path_they_came_from ... ok
+test ui::right_panel::tests::the_leaf_is_the_segment_that_names_the_directory ... ok
+test ui::right_panel::tests::the_leaf_survives_windows_and_mixed_spellings ... ok
+test ui::rounding::tests::a_lone_segment_takes_every_corner ... ok
+test ui::rounding::tests::a_stack_caps_its_first_and_last_band ... ok
+test ui::rounding::tests::an_empty_track_has_no_end_caps ... ok
+test ui::rounding::tests::end_segments_cap_the_track_and_the_middle_stays_square ... ok
+test ui::rounding::tests::inner_radius_insets_by_the_border ... ok
+test ui::rounding::tests::inner_radius_never_goes_negative ... ok
+test ui::scm::actions::tests::an_upstream_splits_on_its_first_slash_only ... ok
+test ui::scm::actions::tests::discard_all_sends_only_unstaged_paths_to_checkout ... ok
+test ui::scm::avatars::tests::author_photo_is_shared_and_survives_an_offline_restart ... ok
+test ui::scm::avatars::tests::ordinary_email_loads_the_matching_github_author_photo ... ok
+test ui::scm::avatars::tests::stale_disk_photo_remains_visible_when_refresh_is_offline ... ok
+test ui::scm::avatars::tests::unavailable_or_unsafe_photos_keep_initials_without_request_loops ... ok
+test ui::scm::avatars::tests::unconfirmed_github_authors_keep_initials_and_back_off ... ok
+test ui::right_panel::tests::info_panel_renders_open_in_controls_and_collapses_conversation ... ok
+test ui::scm::avatars::tests::image_work_is_bounded_and_repeated_history_has_no_warm_requests ... ok
+test ui::markdown_preview::tests::inline_mermaid_toolbar_preserves_gestures_keyboard_reset_and_copy ... ok
+test ui::markdown_preview::tests::inline_tall_mermaid_keeps_its_height_and_document_scrolling ... ok
+test ui::document_column::gpui_tests::diff_cards_and_rows_fill_the_content_width ... ok
+test ui::scm::detail::detail_gpui_tests::idle_probe_drains_a_delayed_setup_repaint ... ok
+test ui::scm::detail::tests::a_commit_with_nothing_countable_gets_no_counts_rather_than_zeroes ... ok
+test ui::scm::detail::tests::a_short_oid_is_the_seven_characters_git_itself_prints ... ok
+test ui::scm::detail::tests::a_total_past_what_a_u32_holds_saturates_instead_of_panicking ... ok
+test ui::scm::detail::tests::an_uncountable_file_drops_out_of_a_sum_that_still_has_something_in_it ... ok
+test ui::scm::detail::tests::the_byline_drops_the_separator_along_with_the_half_it_joined ... ok
+test ui::scm::detail::tests::the_summary_adds_up_every_file_git_could_count ... ok
+test ui::scm::graph::tests::a_band_keeps_one_segment_per_column ... ok
+test ui::scm::graph::tests::a_wide_page_only_neutralises_the_column_that_is_shared ... ok
+test ui::scm::graph::tests::closing_the_filter_takes_its_query_with_it ... ok
+test ui::scm::graph::tests::commit_details_still_accept_seeded_and_unseeded_commits ... ok
+test ui::scm::graph::tests::everything_past_the_cap_lands_in_the_overflow_column ... ok
+test ui::scm::graph::tests::folding_the_history_section_survives_a_restart ... ok
+test ui::scm::graph::tests::lane_centres_rise_and_land_on_device_pixels ... ok
+test ui::scm::graph::tests::lanes_inside_the_cap_keep_their_own_column ... ok
+test ui::scm::graph::tests::load_more_growth_stops_at_the_cap ... ok
+test ui::remote_workspace::tests::a_dialect_refusal_parks_the_link_instead_of_counting_attempts ... ok
+test ui::remote_workspace::tests::a_parked_link_looks_again_when_the_slow_clock_runs_out ... ok
+test ui::scm::graph::tests::nodes_fit_inside_their_row_and_column ... ok
+test ui::scm::graph::tests::narrow_rendered_rows_keep_metadata_and_click_the_correct_commit ... ok
+test ui::scm::graph::tests::selected_commit_shows_message_details_above_the_existing_diff ... ok
+test ui::scm::graph::tests::switching_repositories_drops_the_previous_page ... ok
+test ui::scm::graph::tests::selecting_history_opens_the_existing_diff_without_replacing_history ... ok
+test ui::scm::graph::tests::the_filter_matches_what_a_row_can_show ... ok
+test ui::scm::graph::tests::the_gutter_narrows_with_the_panel ... ok
+test ui::scm::graph::tests::the_scope_button_says_which_history_is_showing ... ok
+test ui::scm::graph::tests::switching_scope_resets_the_page_and_its_size ... ok
+test ui::scm::panel::action_strip_gpui_tests::the_strip_survives_the_pointer_reaching_it ... ok
+test ui::scm::graph::tests::the_section_is_sized_in_commits ... ok
+test ui::scm::panel::action_strip_gpui_tests::a_click_on_the_strip_never_reaches_the_row ... ok
+test ui::scm::panel::tests::a_branch_level_with_its_upstream_says_nothing ... ok
+test ui::scm::panel::tests::a_file_staged_and_edited_again_lands_in_both_groups ... ok
+test ui::scm::panel::tests::a_detached_head_shows_the_sha_git_would_print ... ok
+test ui::scm::panel::tests::a_group_action_leaves_out_the_paths_git_cannot_be_told_about ... ok
+test ui::scm::panel::tests::a_commit_draft_follows_its_repository ... ok
+test ui::scm::panel::tests::a_group_header_offers_no_button_that_only_makes_sense_for_one_file ... ok
+test ui::scm::panel::tests::a_folded_group_stays_folded_across_rerenders ... ok
+test ui::scm::panel::tests::a_head_without_a_pushable_branch_says_why ... ok
+test ui::scm::panel::tests::a_row_wears_the_letter_of_the_half_its_group_is_about ... ok
+test ui::scm::panel::tests::a_merge_prefills_the_box_with_gits_own_message ... ok
+test ui::scm::panel::tests::a_rejected_commit_keeps_the_message_it_was_given ... ok
+test ui::scm::panel::tests::commit_action_is_scoped_to_the_message_box ... ok
+test ui::scm::panel::tests::each_other_kind_of_entry_lands_in_exactly_one_group ... ok
+test ui::scm::panel::tests::every_button_a_row_offers_maps_to_the_verb_it_is_named_for ... ok
+test ui::scm::panel::tests::every_parked_operation_has_something_to_say ... ok
+test ui::scm::panel::tests::everything_that_can_lose_work_says_so_before_it_runs ... ok
+test ui::scm::panel::tests::only_a_commit_with_an_empty_index_sweeps_the_working_tree ... ok
+test ui::scm::panel::tests::only_a_long_untracked_list_starts_folded ... ok
+test ui::scm::panel::tests::staged_rows_open_the_cached_diff_and_the_rest_the_working_tree ... ok
+test ui::scm::panel::tests::the_commit_button_says_what_pressing_it_would_actually_do ... ok
+test ui::scm::panel::tests::the_group_chevron_stands_in_the_status_letters_column ... ok
+test ui::scm::panel::tests::scm_tab_opens_and_config_round_trips ... ok
+test ui::scm::path::tests::elide_middle_handles_degenerate_budgets ... ok
+test ui::scm::panel::tests::the_panels_type_is_named_rather_than_numbered ... ok
+test ui::scm::path::tests::elide_middle_keeps_both_ends_and_respects_the_budget ... ok
+test ui::scm::panel::tests::the_new_config_fields_default_to_todays_behaviour ... ok
+test ui::scm::path::tests::elide_middle_leaves_short_strings_borrowed ... ok
+test ui::scm::path::tests::elide_middle_never_cuts_a_multibyte_char_in_half ... ok
+test ui::scm::path::tests::elide_middle_spends_exactly_one_char_on_the_ellipsis ... ok
+test ui::scm::path::tests::relative_time_clamps_commits_from_the_future ... ok
+test ui::scm::path::tests::relative_time_covers_every_bucket ... ok
+test ui::scm::path::tests::relative_time_speaks_the_ui_language ... ok
+test ui::scm::path::tests::split_display_path_ignores_a_trailing_slash ... ok
+test ui::scm::path::tests::split_display_path_separates_the_name_from_its_directory ... ok
+test ui::scm::state::tests::an_explicit_repo_pick_outranks_the_active_pane ... ok
+test ui::scm::state::tests::drafts_are_keyed_by_repository_not_by_path_alone ... ok
+test ui::scm::status::tests::rank_agrees_with_the_enums_own_ordering ... ok
+test ui::scm::status::tests::every_status_has_its_own_letter ... ok
+test ui::scm::status::tests::rank_orders_conflict_above_everything_and_ignored_below ... ok
+test ui::code_editor::tests::markdown_outline_tracks_nested_duplicate_headings_after_reflow_and_tab_switches ... ok
+test ui::settings::gpui_tests::appearance_section_lays_out_with_its_rounded_controls ... ok
+test ui::settings::gpui_tests::agent_sound_settings_persist_without_changing_desktop_policy ... ok
+test ui::settings::gpui_tests::attention_badge_settings_persist_and_reach_the_tray_snapshot ... ok
+test ui::settings::gpui_tests::agents_launchers_edit_duplicate_reorder_delete_and_restore ... ok
+test ui::settings::gpui_tests::the_prompt_editor_greys_its_dependants_without_rewriting_them ... ok
+test ui::markdown_mermaid::tests::expanded_mermaid_keyboard_wheel_and_reset_repaint_the_diagram ... ok
+test ui::settings::gpui_tests::the_terminal_page_paints_the_zoom_modifier_row ... ok
+test ui::settings::tests::a_bare_proxy_host_takes_the_scheme_default_port ... ok
+test ui::settings::tests::a_blank_port_still_means_22 ... ok
+test ui::settings::tests::a_form_that_cannot_be_saved_still_reports_what_it_would_save ... ok
+test ui::settings::gpui_tests::editor_colors_show_automatic_palette_without_a_picker ... ok
+test ui::settings::tests::a_jump_host_that_exists_is_kept_by_id ... ok
+test ui::markdown_preview::tests::markdown_scroll_range_ends_at_the_last_block ... ok
+test ui::settings::tests::a_host_cannot_jump_through_itself ... ok
+test ui::settings::tests::a_port_that_is_not_a_port_is_refused ... ok
+test ui::settings::tests::a_preset_row_highlights_only_the_bucket_the_value_actually_is ... ok
+test ui::settings::tests::a_profile_with_no_host_is_not_saveable ... ok
+test ui::settings::tests::a_proxy_address_with_a_colon_and_no_port_is_refused ... ok
+test ui::settings::gpui_tests::settings_preview_plays_with_automatic_sound_disabled ... ok
+test ui::settings::tests::a_proxy_field_says_when_another_one_outranks_it ... ok
+test ui::settings::tests::a_mistyped_jump_host_says_which_name_it_could_not_find ... ok
+test ui::settings::gpui_tests::unavailable_markdown_selection_requires_an_explicit_github_choice ... ok
+test ui::scm::detail::detail_gpui_tests::a_detail_from_another_repository_gives_the_body_back ... ok
+test ui::settings::tests::a_name_is_not_required ... ok
+test ui::settings::tests::command_line_tool_is_searchable_under_agents ... ok
+test ui::settings::tests::a_test_result_reads_as_one_line_per_outcome ... ok
+test ui::settings::tests::best_matching_section_can_reach_every_section ... ok
+test ui::settings::tests::a_row_stacks_once_its_label_and_control_stop_fitting ... ok
+test ui::settings::tests::a_row_is_marked_by_its_label_or_by_the_keywords_behind_it ... ok
+test ui::settings::tests::every_auth_mode_opens_on_its_own_row ... ok
+test ui::settings::tests::a_query_that_matches_nothing_is_distinguishable_from_one_that_does ... ok
+test ui::settings::tests::group_key_falls_back_to_the_ungrouped_bucket ... ok
+test ui::settings::tests::group_labels_name_the_file_and_the_app ... ok
+test ui::settings::tests::humanize_action_splits_on_capitals ... ok
+test ui::settings::tests::index_titles_match_rendered_row_labels ... ok
+test ui::settings::tests::every_section_has_search_entries ... ok
+test ui::settings::tests::group_buckets_sort_imported_first_and_ungrouped_last ... ok
+test ui::settings::tests::opacity_and_blur_are_local_overrides_on_every_platform ... ok
+test ui::settings::tests::spaces_are_not_a_host ... ok
+test ui::settings::tests::parse_host_port_handles_blank_and_ports ... ok
+test ui::settings::tests::synced_windows_backdrop_is_only_a_local_override_on_windows ... ok
+test ui::settings::tests::the_agent_search_index_matches_visible_hook_rows ... ok
+test ui::settings::tests::preset_row_labels_name_the_value_they_write ... ok
+test ui::settings::tests::the_host_filter_ignores_case ... ok
+test ui::settings::tests::settings_row_identity_depends_only_on_its_stable_label ... ok
+test ui::settings::tests::the_host_filter_matches_name_address_and_port ... ok
+test ui::settings::tests::the_page_keeps_a_readable_width_at_every_window_that_turns_up ... ok
+test ui::settings::tests::the_lists_shrink_together_and_stop_at_their_floors ... ok
+test ui::settings::tests::the_reported_window_lays_out_without_running_off_the_screen ... ok
+test ui::settings::tests::the_stacking_width_follows_the_interface_font ... ok
+test ui::settings::tests::the_same_endpoint_under_two_names_counts_as_shared ... ok
+test ui::settings::tests::searching_for_a_feature_finds_its_shortcut ... ok
+test ui::settings::tests::the_theme_panel_yields_before_the_page_does ... ok
+test ui::settings::tests::previously_unsearchable_settings_are_findable ... ok
+test ui::sftp::tests::a_download_still_in_flight_holds_its_name_before_the_file_exists ... ok
+test ui::sftp::gpui_tests::folder_click_then_shift_selects_the_visible_range ... ok
+test ui::sftp::tests::a_poll_that_got_through_replaces_the_list_and_clears_the_failure ... ok
+test ui::sftp::tests::a_failed_poll_keeps_the_transfers_it_cannot_see ... ok
+test ui::sftp::tests::a_job_that_falls_off_the_list_is_not_waited_on_forever ... ok
+test ui::sftp::tests::an_upload_owes_a_listing_until_it_stops_running ... ok
+test ui::sftp::tests::breadcrumb_segments_splits_absolute_paths ... ok
+test ui::sftp::tests::filter_is_case_insensitive_substring ... ok
+test ui::sftp::tests::a_second_download_is_numbered_rather_than_written_over_the_first ... ok
+test ui::sftp::gpui_tests::remote_delete_without_trash_reports_the_failure ... ok
+test ui::sftp::tests::one_upload_finishing_does_not_settle_the_one_beside_it ... ok
+test ui::sftp::gpui_tests::toggle_sftp_switches_tabs_before_it_closes ... ok
+test ui::sftp::tests::human_size_scales_units ... ok
+test ui::sftp::tests::mode_string_renders_rwx ... ok
+test ui::sftp::tests::sort_puts_dirs_first_then_name_case_insensitively ... ok
+test ui::sftp::gpui_tests::toggle_sftp_opens_files_then_closes_the_panel ... ok
+test ui::sftp_host::tests::actionable_failures_get_their_io_kind_back ... ok
+test ui::sftp_host::tests::meta_mapping_reads_kind_size_and_mtime ... ok
+test ui::sftp_host::tests::paths_are_posix_regardless_of_the_local_platform ... ok
+test ui::sftp::tests::the_overwrite_question_counts_correctly_in_every_locale ... ok
+test ui::sftp_host::tests::the_host_id_is_stable_and_never_local ... ok
+test ui::ssh_connect::tests::a_live_connection_reads_back_as_the_profile_it_was_dialled_from ... ok
+test ui::ssh_connect::tests::a_proxy_on_port_zero_is_no_proxy ... ok
+test ui::sidebar_agent_icons::tests::sidebar_lists_visible_agents_in_preferred_order_and_searches_commands ... ok
+test ui::sidebar_agent_icons::tests::default_sidebar_icons_use_standard_marks_and_opt_in_custom_artwork ... ok
+test ui::ssh_connect::tests::jump_cycle_is_broken_not_infinite ... ok
+test ui::ssh_connect::tests::global_verify_host_keys_is_the_fallback ... ok
+test ui::ssh_connect::tests::a_spec_names_itself_after_the_profile_or_its_address ... ok
+test ui::ssh_connect::tests::a_tilde_and_an_absolute_identity_path_resolve_the_same_stored_passphrase ... ok
+test ui::ssh_connect::tests::restoring_managed_ssh_refreshes_only_the_original_login ... ok
+test ui::ssh_connect::tests::maps_proxy_precedence_command_over_socks_over_http ... ok
+test ui::ssh_connect::tests::transient_profile_jump_cycle_is_broken ... ok
+test ui::ssh_connect::tests::resolves_stored_password_for_auto_and_password_modes ... ok
+test ui::ssh_connect::tests::resolves_jump_chain_into_nested_specs ... ok
+test ui::ssh_connect::tests::transient_profile_maps_and_resolves_alias_jump_chain ... ok
+test ui::ssh_connect::tests::transient_profile_jump_falls_back_to_user_host_port ... ok
+test ui::ssh_prompt::tests::banner_is_not_a_blocking_model ... ok
+test ui::ssh_prompt::tests::changed_host_never_auto_accepts ... ok
+test ui::ssh_prompt::tests::a_new_algorithm_raises_the_unknown_host_sheet_not_the_changed_one ... ok
+test ui::ssh_prompt::tests::keyboard_interactive_carries_the_endpoint_and_the_rejection_through ... ok
+test ui::ssh_prompt::tests::fr_a6_rejected_without_remember_deletes_stale_entry ... ok
+test ui::ssh_prompt::tests::fr_a6_remember_overwrites ... ok
+test ui::ssh_prompt::tests::ki_answer_forgets_the_stored_password_the_server_rejected ... ok
+test ui::ssh_prompt::tests::ki_submit_bundles_all_answers ... ok
+test ui::ssh_prompt::tests::non_rejection_without_remember_never_touches_keychain ... ok
+test ui::ssh_prompt::tests::passphrase_prompt_carries_the_daemons_rejection ... ok
+test ui::ssh_prompt::tests::override_is_enabled_by_exactly_what_accepts ... ok
+test ui::ssh_prompt::focus_tests::dismissing_the_last_prompt_hands_focus_back ... ok
+test ui::ssh_prompt::tests::passphrase_rejected_without_remember_deletes_stale_entry ... ok
+test ui::ssh_prompt::tests::passphrase_remember_stores_by_key_path ... ok
+test ui::ssh_prompt::tests::password_prompt_carries_port_from_endpoint_and_marks_rejection ... ok
+test ui::ssh_prompt::tests::unknown_host_trust_accepts_and_remembers_abort_rejects ... ok
+test ui::status_indicator::tests::the_sidebar_omits_unknown_text_but_shows_short_lowercase_tags ... ok
+test ui::status_indicator::tests::every_state_is_its_own_shape_colour_and_words ... ok
+test ui::status_indicator::tests::a_finished_turn_reads_done_only_until_it_is_seen ... ok
+test ui::status_indicator::tests::waiting_on_the_user_is_herdrs_blocked ... ok
+test ui::status_indicator::tests::an_agent_with_no_reported_status_is_unknown_not_idle ... ok
+test ui::switcher::key_tests::a_held_control_keeps_tab_working_but_parks_the_arrows ... ok
+test ui::switcher::key_tests::alt_and_fn_chords_are_left_alone ... ok
+test ui::switcher::key_tests::escape_closes_even_mid_chord ... ok
+test ui::switcher::key_tests::bare_arrows_and_enter_drive_the_panel ... ok
+test ui::switcher::key_tests::the_secondary_modifier_turns_enter_into_a_new_window ... ok
+test ui::switcher::key_tests::the_secondary_glyph_matches_the_platform ... ok
+test ui::switcher::key_tests::tab_walks_the_tab_column_in_both_directions ... ok
+test ui::switcher::tests::a_machine_being_retried_does_not_read_as_one_nobody_ever_connected_to ... ok
+test ui::switcher::tests::a_query_matching_a_machines_name_keeps_all_of_its_rows ... ok
+test ui::sftp::tests::every_name_taken_reports_rather_than_overwriting ... ok
+test ui::switcher::tests::a_workspace_shown_only_because_its_host_matched_keeps_all_its_tabs ... ok
+test ui::switcher::tests::a_tab_of_another_window_is_named_the_way_a_local_one_would_be ... ok
+test ui::switcher::tests::every_ssh_machine_offers_its_host_form_and_nothing_else_does ... ok
+test ui::switcher::tests::an_orphans_owner_reads_as_a_workspace_never_as_a_whole_uuid ... ok
+test ui::switcher::tests::filtering_the_dropdown_narrows_hosts_but_never_loses_the_way_out ... ok
+test ui::switcher::tests::orphan_panes_of_keeps_only_live_panes_no_workspace_holds ... ok
+test ui::switcher::tests::searching_a_tab_name_narrows_the_tab_column_to_the_hits ... ok
+test ui::switcher::tests::searching_the_workspace_name_keeps_all_of_its_tabs ... ok
+test ui::switcher::tests::a_workspace_stays_in_the_list_when_only_one_of_its_tabs_matches ... ok
+test ui::status_indicator::tests::the_working_mark_is_a_comet_with_an_open_path_ahead_of_its_head ... ok
+test ui::switcher::tests::the_cursor_wraps_at_both_ends ... ok
+test ui::switcher::tests::the_flat_list_is_most_recently_used_first_across_machines ... ok
+test ui::switcher::tests::the_host_dropdown_leads_local_and_pins_add_host_last ... ok
+test ui::switcher::tests::the_tab_column_follows_the_flat_cursor ... ok
+test ui::switcher::tests::the_local_row_answers_to_its_own_name ... ok
+test ui::switcher::tests::this_windows_own_attempt_is_only_ever_about_its_own_machine ... ok
+test ui::switcher::tests::this_windows_workspace_outranks_everything_however_stale ... ok
+test ui::tab_sidebar::tests::a_row_badge_names_the_chord_that_opens_that_row ... ok
+test ui::tab_sidebar::tests::a_known_repo_home_wins_over_the_folder_in_both_modes ... ok
+test ui::tab_sidebar::tests::a_probed_non_repo_groups_by_folder_only_in_the_fallback_mode ... ok
+test ui::tab_sidebar::tests::an_empty_folder_stays_between_its_neighbors_and_can_move ... ok
+test ui::tab_sidebar::tests::an_in_pane_ssh_hop_is_not_the_local_repo ... ok
+test ui::tab_sidebar::tests::an_ssh_group_key_round_trips_its_target ... ok
+test ui::tab_sidebar::tests::custom_group_titles_override_derived_names_by_key ... ok
+test ui::tab_sidebar::tests::diff_click_target_needs_a_repo_either_way ... ok
+test ui::tab_sidebar::tests::group_folder_icon_follows_the_display_choices_and_group_state ... ok
+test ui::tab_sidebar::tests::diff_preview_setting_gates_the_click_target ... ok
+test ui::tab_sidebar::tests::group_names_disambiguate_only_the_collisions ... ok
+test ui::tab_sidebar::tests::group_names_handle_suffix_roots ... ok
+test ui::tab_sidebar::tests::a_folder_stays_open_when_its_session_changes_directories ... ok
+test ui::tab_sidebar::tests::closing_the_last_session_leaves_its_unpinned_directory_in_the_sidebar ... ok
+test ui::tab_sidebar::tests::regrouped_order_ignores_self_and_unknown_roots ... ok
+test ui::tab_sidebar::tests::regrouped_order_moves_the_group_into_the_target_slot ... ok
+test ui::tab_sidebar::tests::reordered_pinned_moves_within_pinned_list ... ok
+test ui::tab_sidebar::tests::grouped_rows_indent_their_contents_but_keep_the_full_click_target ... ok
+test ui::tab_sidebar::tests::reordered_rows_leaves_filtered_out_rows_alone ... ok
+test ui::switcher::ssh_path_gpui_tests::switcher_paths_follow_the_named_pane_and_never_borrow_local_ssh_cwd ... ok
+test ui::tab_sidebar::tests::reordered_rows_moves_within_the_group_only ... ok
+test ui::tab_sidebar::tests::scratch_keeps_its_arrow_when_only_folder_icons_are_shown ... ok
+test ui::tab_sidebar::tests::sections_order_groups_by_first_appearance_scratch_last ... ok
+test ui::tab_sidebar::tests::sections_place_pinned_groups_first_in_stored_order_and_keep_empty_ones_on_local ... ok
+test ui::tab_sidebar::tests::sections_place_ssh_groups_between_local_groups_and_scratch ... ok
+test ui::tab_sidebar::tests::leading_icons_share_the_workspace_axis ... ok
+test ui::tab_sidebar::tests::remote_windows_ignore_local_pins_and_cannot_change_them ... ok
+test ui::tab_sidebar::tests::sidebar_activity_steps_through_compact_labels_and_calendar_dates ... ok
+test ui::tab_strip::tests::a_host_named_after_its_own_address_does_not_say_it_twice ... ok
+test ui::tab_strip::tests::a_host_saved_without_a_name_still_says_where_it_goes ... ok
+test ui::tab_strip::tests::a_reordered_run_is_sliced_in_its_own_order ... ok
+test ui::tab_strip::tests::avatar_identity_prefers_the_host_app_over_a_nested_agent ... ok
+test ui::tab_sidebar::tests::ssh_groups_cannot_be_pinned ... ok
+test ui::tab_strip::tests::configured_shell_arguments_remain_user_authored_in_the_menu ... ok
+test ui::tab_strip::tests::elide_edges_falls_back_to_a_tail_sliver_when_the_head_cannot_fit ... ok
+test ui::tab_strip::tests::elide_edges_gives_up_head_room_to_keep_a_tail ... ok
+test ui::tab_strip::tests::elide_edges_keeps_a_head_on_a_separatorless_token ... ok
+test ui::tab_strip::tests::elide_edges_keeps_both_ends_of_a_branch ... ok
+test ui::tab_strip::tests::elide_edges_leaves_short_branches_alone ... ok
+test ui::tab_strip::tests::elide_label_keeps_the_head_of_a_non_path ... ok
+test ui::tab_sidebar::tests::toggling_pin_leaves_the_same_empty_folder_and_placeholder ... ok
+test ui::markdown_preview::tests::markdown_edits_release_image_budget_and_ignore_old_completions ... ok
+test ui::tab_strip::tests::elide_path_fits_shallow_paths_untouched ... ok
+test ui::tab_strip::tests::elide_label_still_keeps_the_tail_of_a_path ... ok
+test ui::tab_strip::tests::elide_path_cuts_windows_backslash_paths_on_segments ... ok
+test ui::tab_strip::tests::elide_path_shows_the_whole_deep_path_when_the_budget_allows ... ok
+test ui::tab_strip::tests::elide_path_keeps_the_separator_the_path_arrived_with ... ok
+test ui::tab_strip::tests::elide_path_keeps_tilde_and_leading_slash ... ok
+test ui::tab_strip::tests::elide_path_keeps_drive_tail_and_budget ... ok
+test ui::tab_strip::tests::every_chip_is_drawn_while_they_all_fit ... ok
+test ui::tab_strip::tests::elide_path_tears_only_the_last_segment_as_a_last_resort ... ok
+test ui::tab_strip::tests::short_title_clamps_on_cluster_boundaries ... ok
+test ui::tab_strip::tests::only_alt_turns_a_new_tab_row_into_a_split ... ok
+test ui::tab_strip::tests::short_title_blank_input_is_empty_and_long_names_are_clamped ... ok
+test ui::tab_strip::tests::short_title_cuts_windows_paths_on_backslashes ... ok
+test ui::tab_strip::tests::short_title_keeps_an_ssh_address_whole ... ok
+test ui::tab_strip::tests::short_title_keeps_home_tilde_and_normalizes_trailing_slash ... ok
+test ui::tab_sidebar::tests::ssh_group_icons_follow_the_same_settings_as_project_groups ... ok
+test ui::tab_strip::tests::short_title_truncates_deep_paths_to_trailing_segments ... ok
+test ui::tab_strip::tests::short_title_shortens_under_the_home_it_was_given ... ok
+test ui::tab_strip::tests::short_title_strips_user_host_and_shows_shallow_path_in_full ... ok
+test ui::tab_strip::tests::elide_edges_cuts_only_on_cluster_boundaries ... ok
+test ui::tab_strip::tests::ssh_badge_tracks_both_connection_kinds_and_clears_for_local_and_wsl ... ok
+test ui::theme::tests::an_explicitly_picked_material_lowers_the_default_opacity ... ok
+test ui::tab_strip::tests::the_run_stays_put_until_the_active_chip_would_fall_off ... ok
+test ui::tests::the_action_answers_return_and_the_safe_one_answers_escape ... ok
+test ui::tab_strip::tests::the_active_chip_is_always_among_the_drawn_ones ... ok
+test ui::tab_strip::tests::the_new_tab_menu_stops_naming_hosts_before_it_becomes_a_list ... ok
+test ui::theme::tests::supported_backdrops_follow_the_build ... ok
+test ui::theme::tests::auto_never_counts_as_a_material ... ok
+test ui::theme::tests::windows_background_appearance_falls_back_by_build ... ok
+test ui::tray::icon::tests::recolor_keeps_alpha_and_flattens_color ... ok
+test ui::tray::icon::tests::render_produces_both_states ... ok
+test ui::tray::icon::tests::shortcut_taskbar_overlay_is_a_small_solid_blue_dot ... ok
+test ui::theme::tests::effective_preset_follows_the_cached_system_appearance ... ok
+test ui::tray::icon::tests::to_rgba_demultiplies ... ok
+test ui::tab_strip::tests::elide_path_tears_its_last_segment_on_cluster_boundaries ... ok
+test ui::theme::tests::source_palette_follows_system_only_when_the_app_does ... ok
+test ui::tray::icon::tests::windows_attention_artwork_keeps_the_mark_upper_right_at_every_size ... ok
+test ui::tray::icon::tests::taskbar_and_tray_marks_are_small_blue_dots_in_the_upper_right ... ok
+test ui::tray::tests::agent_rows_decode_to_reveal_with_their_leaf_id ... ok
+test ui::tray::tests::every_menu_id_decodes_to_an_action ... ok
+test ui::tray::tests::menu_spec_shape ... ok
+test ui::tray::tests::tooltip_counts_agent_states ... ok
+test ui::tree_sync::tests::a_dangling_active_tab_in_the_pulled_tree_falls_back_to_the_first ... ok
+test ui::tree_sync::tests::a_deep_tree_materializes_top_split_first_and_converges ... ok
+test ui::tray::taskbar::tests::attention_uses_window_artwork_and_restores_icons ... ok
+test ui::tray::taskbar::tests::clearing_attention_supplies_the_class_icon_to_explorer ... ok
+test ui::tree_sync::tests::a_deletion_nothing_has_open_forgets_the_workspace_here_too ... ok
+test ui::tree_sync::tests::a_hydrating_pull_settles_the_typed_name_too ... ok
+test ui::tree_sync::tests::a_delta_about_a_tab_the_mirror_does_not_hold_reports_itself ... ok
+test ui::tray::icon::tests::agent_avatar_renders_brand_and_fallback ... ok
+test ui::tree_sync::tests::a_hydration_that_died_on_a_stale_link_is_owed_back ... ok
+test ui::tree_sync::tests::a_failed_daemon_change_stops_the_emptied_window_speaking_for_the_machine ... ok
+test ui::tree_sync::tests::a_move_that_lands_on_a_new_ratio_settles_it_after_the_move ... ok
+test ui::tree_sync::tests::a_new_pane_on_the_upper_side_splits_with_first_set ... ok
+test ui::tree_sync::tests::a_lowered_leaf_carries_its_pane_id_and_its_agent_whatever_live_says ... ok
+test ui::tree_sync::tests::a_newly_focused_split_is_recorded_after_it_exists ... ok
+test ui::tree_sync::tests::a_pane_the_tree_calls_dead_still_goes_down_by_its_id ... ok
+test ui::tree_sync::tests::a_parked_folder_outlives_the_pull_that_has_to_be_retried ... ok
+test ui::tree_sync::tests::a_pane_id_reused_in_another_tab_is_never_read_as_a_replace ... ok
+test ui::tree_sync::tests::a_pane_leaving_for_a_tab_of_its_own_gives_it_up_before_it_asks_for_it ... ok
+test ui::tray::taskbar::tests::the_overlay_path_leaves_the_window_icon_plain ... ok
+test ui::tree_sync::tests::a_partial_rebuild_holds_the_tabs_it_could_not_put_up ... ok
+test ui::tree_sync::tests::a_ratio_delta_is_clamped_to_the_servers_band_not_a_narrower_one ... ok
+test ui::tree_sync::tests::a_ratio_drag_emits_set_ratio_with_the_splits_path ... ok
+test ui::tree_sync::tests::a_resync_takes_back_the_licence_to_prune_until_a_pull_lands ... ok
+test ui::tree_sync::tests::a_standing_failure_stops_shouting_once_the_backoff_settles ... ok
+test ui::tree_sync::tests::a_split_emits_one_pane_split_against_its_sibling ... ok
+test ui::tree_sync::tests::a_superseded_prime_result_does_not_roll_the_mirror_back ... ok
+test ui::tray::icon::tests::attention_badge_sizes_grow_on_all_three_surfaces_without_clipping ... ok
+test ui::tree_sync::tests::a_swap_no_single_op_expresses_rebuilds_the_tab_whole ... ok
+test ui::tree_sync::tests::a_tab_created_delta_that_straddled_a_repull_lands_once_in_the_window_mirror ... ok
+test ui::tree_sync::tests::a_tab_grafted_above_a_whole_layout_still_converges ... ok
+test ui::tree_sync::tests::a_revived_leaf_emits_pane_replace_with_the_successors_seed ... ok
+test ui::tree_sync::tests::a_tab_reorder_emits_moves_that_land_the_windows_order ... ok
+test ui::tree_sync::tests::a_retry_that_finds_no_window_stands_down ... ok
+test ui::settings::gpui_tests::editor_typography_controls_commit_and_clamp_without_changing_terminal ... ok
+test ui::tree_sync::tests::a_tab_whose_panes_are_all_still_spawning_is_held_not_closed ... ok
+test ui::tree_sync::tests::a_typed_name_waits_for_the_create_rather_than_racing_it ... ok
+test ui::tree_sync::tests::a_window_owing_no_name_still_reads_the_machines ... ok
+test ui::tree_sync::tests::a_window_that_filled_up_while_owed_keeps_what_it_has ... ok
+test ui::tree_sync::tests::a_workspace_the_machine_already_had_still_takes_the_typed_name ... ok
+test ui::tree_sync::tests::an_owed_pull_is_retried_until_it_is_paid_or_superseded ... ok
+test ui::tree_sync::tests::an_unchanged_window_emits_nothing ... ok
+test ui::tree_sync::tests::closing_a_pane_emits_pane_close_and_the_split_collapses ... ok
+test ui::tree_sync::tests::closing_a_tab_emits_tab_close_and_heals_the_active_tab ... ok
+test ui::tree_sync::tests::an_additive_diff_never_closes_tabs_the_window_has_not_seen ... ok
+test ui::tree_sync::tests::deltas_advance_the_mirror_exactly_as_the_writers_operations_did ... ok
+test ui::tree_sync::tests::an_if_empty_pull_leaves_the_licence_where_it_found_it ... ok
+test ui::tree_sync::tests::dragging_a_pane_across_the_layout_emits_one_pane_move ... ok
+test ui::tree_sync::tests::merging_a_tab_into_another_moves_its_panes_and_takes_the_tab_with_them ... ok
+test ui::tree_sync::tests::note_instance_ignores_a_server_that_predates_the_field ... ok
+test ui::tree_sync::tests::opening_the_first_tab_emits_a_create_carrying_the_client_identity ... ok
+test ui::tree_sync::tests::preemption_drops_the_mirror_the_queue_and_the_informed_licence ... ok
+test ui::tree_sync::tests::note_instance_reports_only_a_real_change ... ok
+test ui::tree_sync::tests::priming_teaches_the_mirror_the_name_the_machine_gave_the_workspace ... ok
+test ui::tree_sync::tests::only_a_mirror_that_agrees_lets_an_empty_window_delete_its_workspace ... ok
+test ui::tree_sync::tests::switching_tabs_emits_only_set_active_tab ... ok
+test ui::tree_sync::tests::the_retry_backs_off_and_settles_at_a_cap ... ok
+test ui::tree_sync::tests::seeded_records_carry_the_seed_and_the_windows_own_liveness ... ok
+test ui::tree_sync::tests::renaming_and_regrouping_emit_their_label_ops ... ok
+test ui::windows::tests::a_daemon_startup_failure_neither_detaches_nor_claims_other_workspaces_are_served ... ok
+test ui::tree_sync::tests::the_machine_reading_back_the_typed_name_settles_it ... ok
+test ui::windows::tests::a_directory_gets_a_fresh_local_foreground_when_only_remote_windows_were_open ... ok
+test ui::windows::tests::a_directory_uses_a_local_foreground_and_still_restores_remote_windows ... ok
+test ui::windows::tests::a_delete_reads_its_kill_list_before_the_removal_blanks_the_mirror ... ok
+test ui::tree_sync::tests::the_backoff_count_ends_with_the_run_of_failures ... ok
+test ui::windows::tests::a_new_daemon_does_not_reopen_workspaces_closed_before_the_crash ... ok
+test ui::windows::tests::a_new_daemon_falls_back_to_the_most_recent_open_workspace ... ok
+test ui::windows::tests::a_new_daemon_restores_every_window_with_the_active_one_first ... ok
+test ui::windows::tests::a_path_will_not_follow_the_layout_onto_a_remote_machine ... ok
+test ui::windows::tests::a_failed_path_foreground_keeps_remotes_background_and_carries_the_path_to_local ... ok
+test ui::windows::tests::a_pathless_cli_request_creates_a_default_window_without_history ... ok
+test ui::windows::tests::a_remembered_bound_under_the_minimum_is_grown_back_to_it ... ok
+test ui::windows::tests::a_remembered_bound_at_or_over_the_minimum_is_left_alone ... ok
+test ui::windows::tests::a_failed_active_workspace_promotes_the_most_recent_remaining_workspace ... ok
+test ui::windows::tests::a_window_asks_the_compositor_for_client_side_decorations ... ok
+test ui::windows::tests::background_restore_is_visible_unfocused_and_does_not_cascade_saved_geometry ... ok
+test ui::windows::tests::cascade_wraps_so_windows_never_march_off_screen ... ok
+test ui::windows::tests::a_request_carrying_a_path_restores_the_layout_and_brings_the_path_along ... ok
+test ui::windows::tests::a_failed_path_foreground_creates_a_fresh_local_fallback_after_remote_restores ... ok
+test ui::windows::tests::each_extra_window_steps_down_and_right ... ok
+test ui::windows::tests::a_failed_foreground_promotes_the_next_workspace ... ok
+test ui::windows::tests::a_reused_daemon_keeps_the_single_window_policy ... ok
+test ui::windows::tests::a_pathless_cli_request_restores_a_workspace_when_no_window_is_open ... ok
+test ui::windows::tests::background_restore_is_staged_and_continues_after_a_window_failure ... ok
+test ui::windows::tests::no_saved_open_workspace_keeps_the_fresh_window_behavior ... ok
+test ui::windows::tests::forgetting_a_workspace_never_tells_its_machine ... ok
+test ui::windows::tests::disabling_restore_opens_fresh_and_leaves_saved_workspaces_closed ... ok
+test ui::windows::tests::the_confirmation_says_which_of_the_three_answers_it_got ... ok
+test ui::windows::tests::the_first_window_is_not_cascaded ... ok
+test ui::windows::tests::the_cascade_counts_only_the_deleted_profiles_unlinked_entries ... ok
+test ui::windows::tests::staged_restore_skips_workspaces_closed_or_removed_before_their_wake ... ok
+test ui::windows::tests::the_cascade_leaves_an_entry_whose_window_is_still_open ... ok
+test ui::scm::detail::detail_gpui_tests::a_seeded_detail_only_asks_for_the_files ... ok
+test windows_stack_tests::windows_gui_executable_reserves_eight_mib_for_the_main_thread ... ok
+test ui::scm::detail::detail_gpui_tests::a_commit_detail_reads_its_own_files_and_draws_them ... ok
+test ui::code_editor::tests::editor_theme_queries_compile_without_changing_shared_languages ... ok
+test ui::scm::detail::detail_gpui_tests::following_a_parent_swaps_the_commit_and_going_back_clears_it ... ok
+test ui::sidebar_agent_icons::tests::crisp_rasters_match_device_pixels_and_qoder_stays_sharp ... ok
+test ui::scm::detail::detail_gpui_tests::the_fold_shortens_the_body_and_the_second_click_puts_it_back ... ok
+test ui::markdown_preview::tests::markdown_scrollbar_drags_at_the_panel_edge_for_small_and_large_documents ... ok
+test ui::code_editor::tests::editor_theme_matches_authored_color_samples ... ok
+test ui::code_editor::tests::large_markdown_virtualizes_offscreen_blocks_and_keeps_end_navigation ... ok
+
+failures:
+
+---- ui::file_tree::tests::delete_confirmation_saves_opt_out_only_after_accepting stdout ----
+
+thread 'ui::file_tree::tests::delete_confirmation_saves_opt_out_only_after_accepting' (30716) panicked at src\ui\file_tree.rs:3134:9:
+assertion failed: !crate::core::config::Config::load().confirm_file_delete
+
+
+failures:
+    ui::file_tree::tests::delete_confirmation_saves_opt_out_only_after_accepting
+
+test result: FAILED. 1924 passed; 1 failed; 7 ignored; 0 measured; 0 filtered out; finished in 47.67s
+
+error: test failed, to rerun pass `-p hitty --bin hitty-app`

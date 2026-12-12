@@ -37,8 +37,10 @@ and on a local pane opens it in your browser.
 Outline follows the content currently being viewed:
 
 - **Markdown preview:** headings appear in document order, indented by level.
+  The section at the top of the reading viewport is highlighted as you scroll.
   Click one to navigate the current preview. Switching document tabs updates
-  the heading list; opening a file never creates a left-sidebar session.
+  the heading list and current section; opening a file never creates a
+  left-sidebar session.
 - **Local HTML preview on Windows/macOS:** visible headings are read from the
   loaded page. A heading click scrolls that existing view. A removed heading or
   reloaded page cannot redirect an older entry to a different document. Linux
@@ -67,6 +69,12 @@ that session has no open file left, so going back to Files to open the next
 file is not undone by the file you open. Hiding the document column or looking
 at another session does not end it. A closed panel stays closed, and a document
 with a single heading leaves the panel as it is.
+
+The current heading uses the application's selected-row background and heavier
+text. When it changes, Outline scrolls only as far as needed to keep that entry
+visible. You can still scroll the Outline yourself; it follows again when
+the current section changes. At the document end, the last heading is selected
+even if its section is too short to reach the top of the viewport.
 
 ## Git
 

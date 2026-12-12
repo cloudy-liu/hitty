@@ -3347,6 +3347,133 @@ mod tests {
     const TWO_HEADINGS: &str = "# Guide\n\n## Section\n\nRead here.\n";
 
     #[gpui::test]
+    fn markdown_outline_highlights_reading_position_and_reveals_the_current_heading(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::core::config::RightPanelTab;
+        let (app, mut vcx) = markdown_window(cx);
+        vcx.simulate_resize(gpui::size(px(1400.), px(800.)));
+        app.update_in(&mut vcx, |app, _, cx| {
+            app.set_right_panel_tab(RightPanelTab::Outline, cx)
+        });
+        for paragraphs in [8, 64] {
+            let mut source = "# Guide\n\nStart reading here.\n\n".to_owned();
+            for section in 0..40 {
+                source.push_str(&format!("## Section {section}\n\n"));
+                if section != 39 {
+                    source.push_str(&"Reading this section.\n\n".repeat(paragraphs));
+                }
+            }
+            assert_eq!(source.len() >= 32 * 1024, paragraphs == 64);
+            read_markdown(
+                &app,
+                &mut vcx,
+                &format!("/work/{paragraphs}.md"),
+                &source,
+                "section-39",
+            );
+            assert!(
+                vcx.debug_bounds("outline-active-heading-guide").is_some(),
+                "the first heading must be highlighted before scrolling ({paragraphs})"
+            );
+            let before = app.read_with(&vcx, |app, _| (app.tabs.len(), app.active));
+            let reading = app.read_with(&vcx, |app, _| {
+                app.tab_code()
+                    .unwrap()
+                    .active_file()
+                    .unwrap()
+                    .reading
+                    .clone()
+                    .unwrap()
+            });
+            let target = vcx.debug_bounds("outline-heading-section-2").unwrap();
+            vcx.simulate_click(target.center(), gpui::Modifiers::none());
+            draw_frames(&mut vcx, 5);
+            assert!(
+                vcx.debug_bounds("outline-active-heading-section-2")
+                    .is_some(),
+                "an Outline click must update the reading highlight ({paragraphs})"
+            );
+
+            reading.update(&mut vcx, |reading, cx| {
+                reading.navigate_anchor("section-24".into(), cx)
+            });
+            draw_frames(&mut vcx, 5);
+            let active = vcx
+                .debug_bounds("outline-active-heading-section-24")
+                .unwrap();
+            let panel = app.read_with(&vcx, |app, _| app.right_panel.scroll.bounds());
+            assert!(
+                panel.contains(&active.center()),
+                "the current entry must scroll into view"
+            );
+
+            // Wheel input redraws the cached reading view independently of the app.
+            // Moving the current heading below the reading line restores its predecessor.
+            let position = reading.read_with(&vcx, |reading, cx| {
+                reading.profile_scroll_bounds(cx).center()
+            });
+            for (delta, selector) in [
+                (100., "outline-active-heading-section-23"),
+                (-100., "outline-active-heading-section-24"),
+            ] {
+                vcx.simulate_event(gpui::ScrollWheelEvent {
+                    position,
+                    delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(delta))),
+                    modifiers: gpui::Modifiers::none(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                });
+                draw_frames(&mut vcx, 5);
+                assert!(
+                    vcx.debug_bounds(selector).is_some(),
+                    "wheel scrolling must change the highlight to {selector} ({paragraphs})"
+                );
+            }
+            vcx.update(|window, cx| reading.read(cx).focus_handle(cx).focus(window, cx));
+            vcx.simulate_keystrokes("end");
+            draw_frames(&mut vcx, 5);
+            let active = vcx
+                .debug_bounds("outline-active-heading-section-39")
+                .unwrap();
+            let panel = app.read_with(&vcx, |app, _| app.right_panel.scroll.bounds());
+            assert!(
+                panel.contains(&active.center()),
+                "a short final section must be highlighted at the document end"
+            );
+
+            // Browsing the Outline itself must not pull it back to the current entry.
+            vcx.simulate_event(gpui::ScrollWheelEvent {
+                position: panel.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(2000.))),
+                modifiers: gpui::Modifiers::none(),
+                touch_phase: gpui::TouchPhase::Moved,
+            });
+            draw_frames(&mut vcx, 3);
+            app.read_with(&vcx, |app, _| {
+                assert_eq!(app.right_panel.scroll.offset().y, px(0.))
+            });
+            vcx.simulate_keystrokes("home");
+            draw_frames(&mut vcx, 5);
+            assert!(vcx.debug_bounds("outline-active-heading-guide").is_some());
+            app.read_with(&vcx, |app, _| {
+                assert_eq!((app.tabs.len(), app.active), before)
+            });
+        }
+        read_markdown(
+            &app,
+            &mut vcx,
+            "/work/other.md",
+            "# Other document\n",
+            "other-document",
+        );
+        assert!(
+            vcx.debug_bounds("outline-active-heading-other-document")
+                .is_some()
+        );
+        assert!(vcx.debug_bounds("outline-active-heading-guide").is_none());
+    }
+
+    #[gpui::test]
     fn markdown_preview_takes_the_open_right_panel_for_its_outline(cx: &mut TestAppContext) {
         use crate::core::config::{Config, RightPanelTab};
         let (app, mut vcx) = markdown_window(cx);
@@ -3380,6 +3507,78 @@ mod tests {
             assert_eq!(cx.global::<Config>().right_panel_tab, RightPanelTab::Files);
             assert_eq!((app.tabs.len(), app.active), before);
         });
+    }
+
+    #[gpui::test]
+    fn markdown_outline_tracks_nested_duplicate_headings_after_reflow_and_tab_switches(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::core::config::RightPanelTab;
+        let (app, mut vcx) = markdown_window(cx);
+        app.update_in(&mut vcx, |app, _, cx| {
+            app.set_right_panel_tab(RightPanelTab::Outline, cx)
+        });
+        for paragraphs in [10, 1800] {
+            let path = format!("/work/nested-{paragraphs}.md");
+            let source = format!(
+                "# Guide\n\n{}\n> ## 标题\n>\n{}> ### 标题\n>\n{}> ### Next\n>\n> End of the quote.\n\n{}\n## Final\n",
+                "Earlier paragraph.\n\n".repeat(paragraphs),
+                "> Reading inside the same quote.\n>\n".repeat(30),
+                "> More text in the same quote.\n>\n".repeat(30),
+                "Later paragraph.\n\n".repeat(30),
+            );
+            assert_eq!(source.len() >= 32 * 1024, paragraphs == 1800);
+            read_markdown(&app, &mut vcx, &path, &source, "标题-1");
+            let reading = app.read_with(&vcx, |app, _| {
+                app.tab_code()
+                    .unwrap()
+                    .active_file()
+                    .unwrap()
+                    .reading
+                    .clone()
+                    .unwrap()
+            });
+            reading.update(&mut vcx, |reading, cx| {
+                reading.navigate_anchor("标题-1".into(), cx)
+            });
+            draw_frames(&mut vcx, 5);
+            assert!(
+                vcx.debug_bounds("outline-active-heading-标题-1").is_some(),
+                "duplicate headings inside a shared block need their own reading highlight"
+            );
+            let position = reading.read_with(&vcx, |reading, cx| {
+                reading.profile_scroll_bounds(cx).center()
+            });
+            vcx.simulate_event(gpui::ScrollWheelEvent {
+                position,
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(100.))),
+                modifiers: gpui::Modifiers::none(),
+                touch_phase: gpui::TouchPhase::Moved,
+            });
+            draw_frames(&mut vcx, 5);
+            assert!(vcx.debug_bounds("outline-active-heading-标题").is_some());
+            vcx.simulate_resize(gpui::size(px(1300.), px(800.)));
+            draw_frames(&mut vcx, 6);
+            assert!(vcx.debug_bounds("outline-active-heading-标题").is_some());
+
+            read_markdown(&app, &mut vcx, "/work/other.md", "# Other\n", "other");
+            assert!(vcx.debug_bounds("outline-active-heading-other").is_some());
+            app.update_in(&mut vcx, |app, window, cx| {
+                assert!(app.editor_activate_open(HostId::LOCAL, Path::new(&path), window, cx));
+            });
+            draw_frames(&mut vcx, 5);
+            assert!(vcx.debug_bounds("outline-active-heading-标题").is_some());
+            app.update_in(&mut vcx, |app, window, cx| {
+                app.editor_toggle_preview(window, cx)
+            });
+            draw_frames(&mut vcx, 3);
+            assert!(vcx.debug_bounds("outline-active-heading-标题").is_none());
+            app.update_in(&mut vcx, |app, window, cx| {
+                app.editor_toggle_preview(window, cx)
+            });
+            draw_frames(&mut vcx, 5);
+            assert!(vcx.debug_bounds("outline-active-heading-标题").is_some());
+        }
     }
 
     #[gpui::test]
