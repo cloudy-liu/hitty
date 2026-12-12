@@ -1,0 +1,114 @@
+cargo :    Compiling windows-sys v0.59.0
+所在位置 行:2 字符: 97
++ ... | Out-Null; cargo test --locked -p hitty-core --test crash_reporting  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling windows-sys v0.59.0:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+   Compiling alacritty_terminal v0.26.1-dev (https://github.com/l0ng-ai/alacritty?rev=1276f128fbaa8832cbc66210675cbe8ae
+b570499#1276f128)
+   Compiling hitty-core v0.5.5 (C:\Users\cloudy\.t3\worktrees\hitty\fix-crash-reporting-37d6b62150df35ce\crates\hitty-c
+ore)
+warning: unused import: `Mutex`
+ --> crates\hitty-core\src\daemon\duplex.rs:2:22
+  |
+2 | use std::sync::{Arc, Mutex};
+  |                      ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Path`
+ --> crates\hitty-core\src\host\server.rs:3:17
+  |
+3 | use std::path::{Path, PathBuf};
+  |                 ^^^^
+
+warning: variable does not need to be mutable
+   --> crates\hitty-core\src\core\git\diff.rs:919:9
+    |
+919 |     let mut push_char = |bytes: &mut Vec<u8>, ch: char| {
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `parse_listen_addr` is never used
+   --> crates\hitty-core\src\daemon\procinfo.rs:470:4
+    |
+470 | fn parse_listen_addr(name: &str) -> Option<(&str, u16)> {
+    |    ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:204:15
+    |
+204 | pub(crate) fn foreground_argv(pid: i32) -> Option<Vec<String>> {
+    |               ^^^^^^^^^^^^^^^
+
+warning: function `platform_foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:294:4
+    |
+294 | fn platform_foreground_argv(_pid: i32) -> Option<Vec<String>> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `is_supported_shell` is never used
+    --> crates\hitty-core\src\daemon\spawn.rs:1120:4
+     |
+1120 | fn is_supported_shell(path: &Path) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^
+
+warning: `hitty-core` (lib) generated 7 warnings (run `cargo fix --lib -p hitty-core` to apply 3 suggestions)
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\crash_reporting-61dc771231945786.lib 和对象 D:\gh-prj\hitt
+y\target\debug\deps\crash_reporting-61dc771231945786.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty-core` (test "crash_reporting") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.68s
+     Running tests\crash_reporting.rs (D:/gh-prj/hitty/target\debug\deps\crash_reporting-61dc771231945786.exe)
+
+running 8 tests
+test a_fresh_profile_records_panics_and_preserves_the_previous_hook ... FAILED
+test an_unavailable_log_directory_does_not_break_startup_or_panic_handling ... ok
+test crash_child ... ok
+test handled_windows_exceptions_do_not_write_crash_records ... ok
+test native_records_reuse_the_existing_log_size_limit ... FAILED
+test normal_execution_does_not_write_log_records ... ok
+test stack_overflow_is_recorded_without_using_the_panic_hook ... FAILED
+test unhandled_windows_exceptions_are_recorded_on_both_threads ... FAILED
+
+failures:
+
+---- a_fresh_profile_records_panics_and_preserves_the_previous_hook stdout ----
+
+thread 'a_fresh_profile_records_panics_and_preserves_the_previous_hook' (37372) panicked at crates\hitty-core\tests\crash_reporting.rs:35:66:
+called `Result::unwrap()` on an `Err` value: Os { code: 3, kind: NotFound, message: "系统找不到指定的路径。" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- native_records_reuse_the_existing_log_size_limit stdout ----
+
+thread 'native_records_reuse_the_existing_log_size_limit' (22420) panicked at crates\hitty-core\tests\crash_reporting.rs:109:5:
+262145 bytes
+
+---- stack_overflow_is_recorded_without_using_the_panic_hook stdout ----
+
+thread 'stack_overflow_is_recorded_without_using_the_panic_hook' (36300) panicked at crates\hitty-core\tests\crash_reporting.rs:87:74:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "系统找不到指定的文件。" }
+
+---- unhandled_windows_exceptions_are_recorded_on_both_threads stdout ----
+
+thread 'unhandled_windows_exceptions_are_recorded_on_both_threads' (37516) panicked at crates\hitty-core\tests\crash_reporting.rs:71:74:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "系统找不到指定的文件。" }
+
+
+failures:
+    a_fresh_profile_records_panics_and_preserves_the_previous_hook
+    native_records_reuse_the_existing_log_size_limit
+    stack_overflow_is_recorded_without_using_the_panic_hook
+    unhandled_windows_exceptions_are_recorded_on_both_threads
+
+test result: FAILED. 4 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+error: test failed, to rerun pass `-p hitty-core --test crash_reporting`

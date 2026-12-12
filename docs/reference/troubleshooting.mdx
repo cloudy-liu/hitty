@@ -44,6 +44,41 @@ HITTY_LOG=info   # must be set before the server starts
 hitty server logs
 ```
 
+## The application disappeared unexpectedly
+
+Check `crash.log` in the configuration directory:
+
+| Platform | Default location |
+| --- | --- |
+| Windows | `%APPDATA%\hitty\crash.log` |
+| macOS / Linux | `~/.config/hitty/crash.log` |
+
+`HITTY_CONFIG_DIR` or `--config-dir` redirects this file along with the profile.
+The desktop application and session server write Rust panic messages, source
+locations and backtraces here. Windows also records unhandled native exceptions
+and stack overflows: exception code, instruction address, module name and offset
+when available, process/thread IDs and time. These short native records use a
+fixed 2 KiB buffer. An empty file is normal on Windows before any failure.
+
+This works without enabling `HITTY_LOG` or `RUST_LOG`. Normal execution adds no
+crash records, polling or background diagnostic threads. An oversized log
+(over 256 KiB) is reset when the next failure is recorded; restarting normally
+preserves the evidence. Recording failures never prevent startup or replace
+the previous panic/Windows exception handler. Nothing is uploaded automatically.
+
+When reporting a crash, include the app version, approximate time, last action
+and the matching record. A caught panic can also leave a record, so a log entry
+alone does not prove the application exited. Review panic messages for private
+data before sharing them.
+
+Native reporting is best effort. Forced termination, fail-fast/abort paths,
+some out-of-memory failures and a damaged exception handler can leave no record.
+On Windows, also check **Event Viewer → Windows Logs → Application** for an
+Application Error or Windows Error Reporting entry at the same time. On macOS,
+use Console's crash reports; on Linux, use the system journal/core dump if
+enabled. Rust panic safety does not cover every failure in native libraries,
+drivers or operating-system callbacks.
+
 ## Panes came back empty
 
 A crash, a `kill -9`, or a reboot takes the shells with it — that part is
