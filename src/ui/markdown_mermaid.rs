@@ -1352,8 +1352,11 @@ mod tests {
             scrolled.size.width < zoomed.size.width,
             "ordinary wheel down must zoom the expanded diagram out"
         );
+        // The dialog can slide between frames. Compare the same point inside
+        // the viewport, even when its position in the window has changed.
+        let moved = vcx.debug_bounds("diagram-viewport").unwrap();
         let before = (viewport.center().y - zoomed.top()) / zoomed.size.height;
-        let after = (viewport.center().y - scrolled.top()) / scrolled.size.height;
+        let after = (moved.center().y - scrolled.top()) / scrolled.size.height;
         assert!(
             (before - after).abs() < 0.01,
             "wheel zoom must retain the pointer anchor"
@@ -1389,7 +1392,6 @@ mod tests {
             let _ = window.draw(cx);
         });
         let fitted = vcx.debug_bounds("diagram-content").unwrap();
-        let viewport = vcx.debug_bounds("diagram-viewport").unwrap();
         assert!(vcx.debug_bounds("diagram-zoom-in").is_none());
         assert!(vcx.debug_bounds("diagram-pan-right").is_none());
         vcx.simulate_keystrokes("+");
@@ -1401,26 +1403,13 @@ mod tests {
                 .abs()
                 <= px(1.)
         );
-        vcx.simulate_event(ScrollWheelEvent {
-            position: viewport.origin + point(px(32.), px(64.)),
-            delta: ScrollDelta::Lines(point(0., 1.)),
-            modifiers: gpui::Modifiers {
-                control: true,
-                ..gpui::Modifiers::none()
-            },
-            touch_phase: gpui::TouchPhase::Moved,
-        });
-        vcx.update(|window, cx| {
-            let _ = window.draw(cx);
-        });
-        assert!(
-            vcx.debug_bounds("diagram-content").unwrap().size.width > fitted.size.width * 1.25,
-            "wheel must enlarge the expanded diagram"
-        );
-        for (delta, expected) in [(20_000., 8.), (-20_000., 0.25)] {
+        // Resolve each wheel position against the last painted frame. The
+        // opening animation can move the viewport past an earlier position.
+        let mut wheel_width = |delta| {
+            let viewport = vcx.debug_bounds("diagram-viewport").unwrap();
             vcx.simulate_event(ScrollWheelEvent {
                 position: viewport.origin + point(px(32.), px(64.)),
-                delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                delta,
                 modifiers: gpui::Modifiers {
                     control: true,
                     ..gpui::Modifiers::none()
@@ -1430,12 +1419,15 @@ mod tests {
             vcx.update(|window, cx| {
                 let _ = window.draw(cx);
             });
-            assert!(
-                (vcx.debug_bounds("diagram-content").unwrap().size.width
-                    - fitted.size.width * expected)
-                    .abs()
-                    <= px(1.)
-            );
+            vcx.debug_bounds("diagram-content").unwrap().size.width
+        };
+        assert!(
+            wheel_width(ScrollDelta::Lines(point(0., 1.))) > fitted.size.width * 1.25,
+            "wheel must enlarge the expanded diagram"
+        );
+        for (delta, expected) in [(20_000., 8.), (-20_000., 0.25)] {
+            let width = wheel_width(ScrollDelta::Pixels(point(px(0.), px(delta))));
+            assert!((width - fitted.size.width * expected).abs() <= px(1.));
         }
         // Resolve the current button after the dialog's opening animation.
         let reset = vcx.debug_bounds("diagram-reset").unwrap();
