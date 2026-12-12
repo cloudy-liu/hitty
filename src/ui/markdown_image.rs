@@ -11,7 +11,8 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     scroll::{Scrollbar, ScrollbarShow},
 };
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
 const MIN_ZOOM: f32 = 0.25;
 const MAX_ZOOM: f32 = 8.;
@@ -69,44 +70,15 @@ fn svg_dimensions(bytes: &[u8]) -> Option<(f32, f32)> {
     Some((parse_len("width")?, parse_len("height")?))
 }
 
-// One retained RGBA raster per viewer: at most 64 MiB and 8192px on either axis.
+// One retained RGBA raster per viewer: at most 32 MiB and 4096px on either axis.
 fn raster_scale(bytes: &[u8], requested: f32) -> f32 {
     let Some((width, height)) = svg_dimensions(bytes) else {
         return requested;
     };
     let smooth = gpui::SMOOTH_SVG_SCALE_FACTOR;
     requested
-        .min(8192. / width.max(height) / smooth)
-        .min((16_777_216. / (width * height)).sqrt() / smooth)
-}
-
-fn dpi_scaled_svg(image: &ImageSource, display_scale: f32) -> ImageSource {
-    let ImageSource::Image(svg) = image else {
-        return image.clone();
-    };
-    if svg.format != ImageFormat::Svg {
-        return image.clone();
-    }
-
-    let bytes: Arc<[u8]> = svg.bytes.clone().into();
-    let scale_limit = raster_scale(&bytes, f32::MAX);
-    let cached = Arc::new(Mutex::new(None::<(u32, Arc<gpui::RenderImage>)>));
-    ImageSource::Custom(Arc::new(move |window, cx| {
-        let scale = (window.scale_factor() * display_scale).min(scale_limit);
-        let key = scale.to_bits();
-        let mut cached = cached.lock().unwrap();
-        if let Some((cached_key, image)) = cached.as_ref()
-            && *cached_key == key
-        {
-            return Some(Ok(image.clone()));
-        }
-        let image = match cx.svg_renderer().render_single_frame(&bytes, scale) {
-            Ok(image) => image,
-            Err(error) => return Some(Err(gpui::ImageCacheError::from(error))),
-        };
-        *cached = Some((key, image.clone()));
-        Some(Ok(image))
-    }))
+        .min(4096. / width.max(height) / smooth)
+        .min((8_388_608. / (width * height)).sqrt() / smooth)
 }
 
 pub(crate) fn inline_zoom_button(id: impl Into<ElementId>, cx: &App) -> Button {
@@ -135,7 +107,7 @@ pub(crate) fn open_image(
     } else {
         title
     };
-    let viewer = cx.new(|_| ImageViewer::new(image, natural_size));
+    let viewer = cx.new(|cx| ImageViewer::new(image, natural_size, cx));
     let dialog_viewer = viewer.clone();
     window.open_dialog(cx, move |dialog, window, _| {
         let viewer = dialog_viewer.clone();
@@ -157,7 +129,11 @@ pub(crate) fn open_image(
 pub(crate) struct ImageViewer {
     image: ImageSource,
     display_image: ImageSource,
-    raster_display_scale: f32,
+    owned_svg_raster: bool,
+    rasterized_svg_scale: f32,
+    requested_svg_scale: f32,
+    svg_generation: u64,
+    svg_task: Option<gpui::Task<()>>,
     zoom: f32,
     pan: Point<Pixels>,
     scroll: ScrollHandle,
@@ -173,16 +149,33 @@ pub(crate) struct ImageViewer {
 }
 
 impl ImageViewer {
-    pub(super) fn new(image: ImageSource, natural_size: Option<(u32, u32)>) -> Self {
-        let display_image = dpi_scaled_svg(&image, 1.);
+    pub(super) fn new(
+        image: ImageSource,
+        natural_size: Option<(u32, u32)>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.on_release(|this, cx| {
+            if this.owned_svg_raster {
+                this.display_image.remove_asset(cx);
+            }
+        })
+        .detach();
+        Self::new_detached(image, natural_size)
+    }
+
+    fn new_detached(image: ImageSource, natural_size: Option<(u32, u32)>) -> Self {
         let (natural_width, natural_height) = natural_size
             .filter(|(w, h)| *w > 0 && *h > 0)
             .map(|(w, h)| (px(w as f32), px(h as f32)))
             .unwrap_or((px(0.), px(0.)));
         Self {
+            display_image: image.clone(),
             image,
-            display_image,
-            raster_display_scale: 1.,
+            owned_svg_raster: false,
+            rasterized_svg_scale: 1.,
+            requested_svg_scale: 1.,
+            svg_generation: 0,
+            svg_task: None,
             zoom: 1.,
             pan: point(px(0.), px(0.)),
             scroll: ScrollHandle::new(),
@@ -196,6 +189,53 @@ impl ImageViewer {
             focus: None,
             viewport: Default::default(),
         }
+    }
+
+    fn schedule_svg_raster(&mut self, display_scale: f32, window: &Window, cx: &mut Context<Self>) {
+        let ImageSource::Image(svg) = &self.image else {
+            return;
+        };
+        if svg.format != ImageFormat::Svg {
+            return;
+        }
+        let scale_limit = raster_scale(&svg.bytes, f32::MAX);
+        let raw_scale = (window.scale_factor() * display_scale).min(scale_limit);
+        // Quantize to 0.5x steps and only rasterize off the UI thread when the
+        // requested scale meaningfully exceeds the current raster resolution.
+        let target_scale = ((raw_scale * 2.).ceil() / 2.).clamp(1., scale_limit);
+        if target_scale <= self.rasterized_svg_scale * 1.15
+            || (target_scale - self.requested_svg_scale).abs() < 0.01
+        {
+            return;
+        }
+        self.requested_svg_scale = target_scale;
+        self.svg_generation = self.svg_generation.wrapping_add(1);
+        let generation = self.svg_generation;
+        let bytes: Arc<[u8]> = svg.bytes.clone().into();
+        let renderer = cx.svg_renderer();
+        self.svg_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+            let rendered = cx
+                .background_executor()
+                .spawn(async move { renderer.render_single_frame(&bytes, target_scale) })
+                .await;
+            if let Ok(image) = rendered {
+                let _ = this.update(cx, |this, cx| {
+                    if this.svg_generation != generation {
+                        return;
+                    }
+                    if this.owned_svg_raster {
+                        this.display_image.remove_asset(cx);
+                    }
+                    this.display_image = ImageSource::Render(image);
+                    this.owned_svg_raster = true;
+                    this.rasterized_svg_scale = target_scale;
+                    cx.notify();
+                });
+            }
+        }));
     }
 
     fn offset(&self) -> Point<Pixels> {
@@ -416,10 +456,7 @@ impl Render for ImageViewer {
         } else {
             self.zoom
         };
-        if (self.raster_display_scale - display_scale).abs() > 0.001 {
-            self.raster_display_scale = display_scale;
-            self.display_image = dpi_scaled_svg(&self.image, display_scale);
-        }
+        self.schedule_svg_raster(display_scale, window, cx);
 
         let zoom_percent = format!("{}%", (self.zoom * 100.).round() as u32);
         let zoom_out = Self::icon_control(
@@ -669,7 +706,7 @@ mod tests {
 
     #[test]
     fn zoom_preserves_pointer_anchor_and_double_click_toggles() {
-        let mut viewer = ImageViewer::new("photo.png".into(), Some((400, 300)));
+        let mut viewer = ImageViewer::new_detached("photo.png".into(), Some((400, 300)));
         viewer.viewport =
             gpui::Bounds::new(point(px(50.), px(80.)), gpui::size(px(800.), px(600.)));
         viewer.width = px(800.);
@@ -817,5 +854,59 @@ mod tests {
                 <= px(1.5),
             "'0' key must reset zoom"
         );
+    }
+
+    #[gpui::test]
+    fn svg_zoom_rerasterizes_off_the_ui_thread_without_blocking_open(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_, mut vcx) = crate::ui::app::test_window::harness(cx);
+        vcx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><rect width="200" height="100" fill="blue"/></svg>"#;
+        let viewer = vcx.update(|window, cx| {
+            super::super::markdown_preview::init(Default::default(), cx);
+            open_image(
+                ImageSource::Image(Arc::new(gpui::Image::from_bytes(
+                    ImageFormat::Svg,
+                    svg.to_vec(),
+                ))),
+                "Vector diagram".into(),
+                Some((200, 100)),
+                window,
+                cx,
+            )
+        });
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        // Opening at 1x reuses GPUI's cached image rather than rasterizing synchronously.
+        viewer.read_with(&vcx, |viewer, _| {
+            assert!(!viewer.owned_svg_raster);
+            assert_eq!(viewer.rasterized_svg_scale, 1.);
+        });
+
+        // Zooming in schedules background rasterization without blocking the UI draw.
+        let zoom_in = vcx.debug_bounds("image-zoom-in").unwrap();
+        vcx.simulate_click(zoom_in.center(), gpui::Modifiers::none());
+        vcx.simulate_click(zoom_in.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        viewer.read_with(&vcx, |viewer, _| {
+            assert!(viewer.requested_svg_scale > 1.);
+            assert!(viewer.svg_task.is_some());
+        });
+
+        // Once the debounce and background raster finish, the sharp raster replaces display_image.
+        vcx.executor().advance_clock(Duration::from_millis(60));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        viewer.read_with(&vcx, |viewer, _| {
+            assert!(viewer.owned_svg_raster);
+            assert!(viewer.rasterized_svg_scale > 1.);
+        });
     }
 }
