@@ -151,6 +151,7 @@ pub(crate) struct ImageViewer {
     drag_start: Point<Pixels>,
     dragged: bool,
     down_on_image: bool,
+    down_on_backdrop: bool,
     focus: Option<gpui::FocusHandle>,
     viewport: Bounds<Pixels>,
 }
@@ -196,6 +197,7 @@ impl ImageViewer {
             drag_start: Default::default(),
             dragged: false,
             down_on_image: false,
+            down_on_backdrop: false,
             focus: None,
             viewport: Default::default(),
         }
@@ -209,7 +211,13 @@ impl ImageViewer {
             return;
         }
         let scale_limit = raster_scale(&svg.bytes, f32::MAX);
+        if !(scale_limit > 1.) {
+            return;
+        }
         let raw_scale = (window.scale_factor() * display_scale).min(scale_limit);
+        if !raw_scale.is_finite() {
+            return;
+        }
         // Quantize to 0.5x steps and only rasterize off the UI thread when the
         // requested scale meaningfully exceeds the current raster resolution.
         let target_scale = ((raw_scale * 2.).ceil() / 2.).clamp(1., scale_limit);
@@ -670,6 +678,7 @@ impl Render for ImageViewer {
                             cx.stop_propagation();
                             window.focus(this.focus.as_ref().unwrap(), cx);
                             this.down_on_image = this.image_bounds().contains(&event.position);
+                            this.down_on_backdrop = !this.down_on_image;
                             this.drag_start = event.position;
                             this.dragged = false;
                             if event.click_count == 2 && this.down_on_image {
@@ -704,9 +713,10 @@ impl Render for ImageViewer {
                         MouseButton::Left,
                         cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
                             let close =
-                                !this.dragged && !this.down_on_image && event.click_count == 1;
+                                !this.dragged && this.down_on_backdrop && event.click_count == 1;
                             this.drag = None;
                             this.down_on_image = false;
+                            this.down_on_backdrop = false;
                             if close {
                                 cx.stop_propagation();
                                 window.close_dialog(cx);
@@ -1020,5 +1030,58 @@ mod tests {
             assert!(viewer.owned_svg_raster);
             assert!(viewer.rasterized_svg_scale > 1.);
         });
+    }
+
+    #[gpui::test]
+    fn large_svg_open_does_not_panic_and_pill_slip_does_not_close(cx: &mut gpui::TestAppContext) {
+        let (_, mut vcx) = crate::ui::app::test_window::harness(cx);
+        vcx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        let large_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="2000" viewBox="0 0 3000 2000"><rect width="3000" height="2000" fill="teal"/></svg>"#;
+        let viewer = vcx.update(|window, cx| {
+            super::super::markdown_preview::init(Default::default(), cx);
+            open_image(
+                ImageSource::Image(Arc::new(gpui::Image::from_bytes(
+                    ImageFormat::Svg,
+                    large_svg.to_vec(),
+                ))),
+                "Large SVG".into(),
+                Some((3000, 2000)),
+                window,
+                cx,
+            )
+        });
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        viewer.read_with(&vcx, |viewer, _| {
+            assert!(!viewer.owned_svg_raster);
+            assert!(viewer.svg_task.is_none());
+        });
+
+        // Pressing on the bottom pill and releasing on the backdrop must not close the viewer.
+        let toolbar = vcx.debug_bounds("image-viewer-toolbar").unwrap();
+        let viewport = vcx.debug_bounds("image-viewer-viewport").unwrap();
+        let backdrop_point = point(viewport.left() + px(8.), viewport.top() + px(8.));
+        vcx.simulate_event(gpui::MouseDownEvent {
+            position: toolbar.center(),
+            button: MouseButton::Left,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        vcx.simulate_event(gpui::MouseUpEvent {
+            position: backdrop_point,
+            button: MouseButton::Left,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 1,
+        });
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("image-viewer-dialog").is_some(),
+            "releasing on the backdrop after pressing on the toolbar must keep the lightbox open"
+        );
     }
 }
