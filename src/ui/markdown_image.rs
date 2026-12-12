@@ -1,0 +1,821 @@
+//! Interactive lightbox viewer and zoom controls for Markdown images.
+
+use crate::ui::i18n::{L10nKey, t};
+use gpui::{
+    App, AvailableSpace, Context, ElementId, ImageFormat, ImageSource, MouseButton, ObjectFit,
+    Pixels, Point, Render, ScrollDelta, ScrollHandle, ScrollWheelEvent, SharedString,
+    StyledImage as _, Window, canvas, div, img, point, prelude::*, px,
+};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
+    button::{Button, ButtonVariants as _},
+    scroll::{Scrollbar, ScrollbarShow},
+};
+use std::sync::{Arc, Mutex};
+
+const MIN_ZOOM: f32 = 0.25;
+const MAX_ZOOM: f32 = 8.;
+const ZOOM_STEP: f32 = 1.25;
+const DOUBLE_CLICK_ZOOM: f32 = 2.;
+
+/// Minimum natural pixel dimensions for showing a corner zoom button above an
+/// inline or block image, so compact status badges and small icons stay clean.
+pub(crate) const INLINE_ACTION_MIN_WIDTH: u32 = 64;
+pub(crate) const INLINE_ACTION_MIN_HEIGHT: u32 = 48;
+
+pub(crate) fn show_inline_action(natural_size: Option<(u32, u32)>) -> bool {
+    natural_size.is_none_or(|(width, height)| {
+        width >= INLINE_ACTION_MIN_WIDTH && height >= INLINE_ACTION_MIN_HEIGHT
+    })
+}
+
+pub(crate) fn image_dimensions(bytes: &[u8], format: ImageFormat) -> Option<(u32, u32)> {
+    if matches!(format, ImageFormat::Svg) {
+        return svg_dimensions(bytes).map(|(w, h)| (w.round() as u32, h.round() as u32));
+    }
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+        .filter(|(w, h)| *w > 0 && *h > 0)
+}
+
+fn svg_dimensions(bytes: &[u8]) -> Option<(f32, f32)> {
+    let source = std::str::from_utf8(bytes).ok()?;
+    let doc = resvg::usvg::roxmltree::Document::parse(source).ok()?;
+    let root = doc.root_element();
+    if let Some(view_box) = root.attribute("viewBox") {
+        let mut values = view_box
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|s| !s.is_empty())
+            .skip(2);
+        if let (Some(width), Some(height)) = (
+            values.next().and_then(|v| v.parse::<f32>().ok()),
+            values.next().and_then(|v| v.parse::<f32>().ok()),
+        ) && width > 0.
+            && height > 0.
+            && width.is_finite()
+            && height.is_finite()
+        {
+            return Some((width, height));
+        }
+    }
+    let parse_len = |name| {
+        let raw = root.attribute(name)?.trim();
+        let value = raw.strip_suffix("px").unwrap_or(raw).parse::<f32>().ok()?;
+        (value > 0. && value.is_finite()).then_some(value)
+    };
+    Some((parse_len("width")?, parse_len("height")?))
+}
+
+// One retained RGBA raster per viewer: at most 64 MiB and 8192px on either axis.
+fn raster_scale(bytes: &[u8], requested: f32) -> f32 {
+    let Some((width, height)) = svg_dimensions(bytes) else {
+        return requested;
+    };
+    let smooth = gpui::SMOOTH_SVG_SCALE_FACTOR;
+    requested
+        .min(8192. / width.max(height) / smooth)
+        .min((16_777_216. / (width * height)).sqrt() / smooth)
+}
+
+fn dpi_scaled_svg(image: &ImageSource, display_scale: f32) -> ImageSource {
+    let ImageSource::Image(svg) = image else {
+        return image.clone();
+    };
+    if svg.format != ImageFormat::Svg {
+        return image.clone();
+    }
+
+    let bytes: Arc<[u8]> = svg.bytes.clone().into();
+    let scale_limit = raster_scale(&bytes, f32::MAX);
+    let cached = Arc::new(Mutex::new(None::<(u32, Arc<gpui::RenderImage>)>));
+    ImageSource::Custom(Arc::new(move |window, cx| {
+        let scale = (window.scale_factor() * display_scale).min(scale_limit);
+        let key = scale.to_bits();
+        let mut cached = cached.lock().unwrap();
+        if let Some((cached_key, image)) = cached.as_ref()
+            && *cached_key == key
+        {
+            return Some(Ok(image.clone()));
+        }
+        let image = match cx.svg_renderer().render_single_frame(&bytes, scale) {
+            Ok(image) => image,
+            Err(error) => return Some(Err(gpui::ImageCacheError::from(error))),
+        };
+        *cached = Some((key, image.clone()));
+        Some(Ok(image))
+    }))
+}
+
+pub(crate) fn inline_zoom_button(id: impl Into<ElementId>, cx: &App) -> Button {
+    let theme = super::markdown_preview::current(cx).theme;
+    let palette = theme.palette(cx.theme().mode.is_dark());
+    Button::new(id)
+        .icon(IconName::Maximize)
+        .ghost()
+        .xsmall()
+        .border_1()
+        .bg(super::markdown_preview::color(palette.paper).opacity(0.92))
+        .border_color(super::markdown_preview::color(palette.border))
+        .text_color(super::markdown_preview::color(palette.foreground))
+        .tooltip(t(L10nKey::MarkdownZoomImage))
+}
+
+pub(crate) fn open_image(
+    image: ImageSource,
+    title: SharedString,
+    natural_size: Option<(u32, u32)>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Entity<ImageViewer> {
+    let dialog_title = if title.trim().is_empty() {
+        SharedString::from(t(L10nKey::MarkdownImageDefaultTitle))
+    } else {
+        title
+    };
+    let viewer = cx.new(|_| ImageViewer::new(image, natural_size));
+    let dialog_viewer = viewer.clone();
+    window.open_dialog(cx, move |dialog, window, _| {
+        let viewer = dialog_viewer.clone();
+        dialog
+            .width((window.viewport_size().width * 0.9).min(px(1300.)))
+            .title(dialog_title.clone())
+            .content(move |content, _, _| content.child(viewer.clone()))
+    });
+    let focus = viewer.update(cx, |viewer, cx| {
+        viewer
+            .focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone()
+    });
+    window.focus(&focus, cx);
+    viewer
+}
+
+pub(crate) struct ImageViewer {
+    image: ImageSource,
+    display_image: ImageSource,
+    raster_display_scale: f32,
+    zoom: f32,
+    pan: Point<Pixels>,
+    scroll: ScrollHandle,
+    width: Pixels,
+    height: Pixels,
+    natural_width: Pixels,
+    natural_height: Pixels,
+    base_width: Pixels,
+    base_height: Pixels,
+    drag: Option<Point<Pixels>>,
+    focus: Option<gpui::FocusHandle>,
+    viewport: gpui::Bounds<Pixels>,
+}
+
+impl ImageViewer {
+    pub(super) fn new(image: ImageSource, natural_size: Option<(u32, u32)>) -> Self {
+        let display_image = dpi_scaled_svg(&image, 1.);
+        let (natural_width, natural_height) = natural_size
+            .filter(|(w, h)| *w > 0 && *h > 0)
+            .map(|(w, h)| (px(w as f32), px(h as f32)))
+            .unwrap_or((px(0.), px(0.)));
+        Self {
+            image,
+            display_image,
+            raster_display_scale: 1.,
+            zoom: 1.,
+            pan: point(px(0.), px(0.)),
+            scroll: ScrollHandle::new(),
+            width: px(0.),
+            height: px(0.),
+            natural_width,
+            natural_height,
+            base_width: px(0.),
+            base_height: px(0.),
+            drag: None,
+            focus: None,
+            viewport: Default::default(),
+        }
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.scroll.offset() + self.pan
+    }
+
+    fn center_offset(&self, zoom: f32) -> Point<Pixels> {
+        point(
+            (self.width - self.base_width * zoom).max(px(0.)) / 2.,
+            (self.height - self.base_height * zoom).max(px(0.)) / 2.,
+        )
+    }
+
+    fn scroll_limit(&self) -> Point<Pixels> {
+        point(
+            (self.base_width * self.zoom - self.width).max(px(0.)),
+            (self.base_height * self.zoom - self.height).max(px(0.)),
+        )
+    }
+
+    fn set_scroll_offset(&mut self, offset: Point<Pixels>) {
+        let max = self.scroll_limit();
+        self.pan = point(
+            if max.x == px(0.) {
+                offset.x.clamp(-self.width / 2., self.width / 2.)
+            } else {
+                px(0.)
+            },
+            if max.y == px(0.) {
+                offset.y.clamp(-self.height / 2., self.height / 2.)
+            } else {
+                px(0.)
+            },
+        );
+        self.scroll.set_offset(point(
+            offset.x.clamp(-max.x, px(0.)),
+            offset.y.clamp(-max.y, px(0.)),
+        ));
+    }
+
+    fn pan_by(&mut self, delta: Point<Pixels>) -> bool {
+        let old = self.offset();
+        self.set_scroll_offset(old + delta);
+        self.offset() != old
+    }
+
+    fn zoom_by(&mut self, factor: f32) {
+        self.zoom_at(factor, self.viewport.center());
+    }
+
+    fn zoom_at(&mut self, factor: f32, position: Point<Pixels>) {
+        let previous = self.zoom;
+        let anchor = position - self.viewport.origin;
+        let image_point = (anchor - self.offset() - self.center_offset(previous)) / previous;
+        self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        let center = self.center_offset(self.zoom);
+        self.pan = point(px(0.), px(0.));
+        self.set_scroll_offset(anchor - image_point * self.zoom - center);
+    }
+
+    fn toggle_double_click_zoom(&mut self, position: Point<Pixels>) {
+        if (self.zoom - 1.).abs() < 0.05 {
+            self.zoom_at(DOUBLE_CLICK_ZOOM / self.zoom, position);
+        } else {
+            self.reset();
+        }
+    }
+
+    fn reset(&mut self) {
+        self.zoom = 1.;
+        self.pan = point(px(0.), px(0.));
+        self.scroll.set_offset(point(px(0.), px(0.)));
+    }
+
+    fn on_key_down(&mut self, event: &gpui::KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.control
+            || event.keystroke.modifiers.platform
+            || event.keystroke.modifiers.alt
+        {
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "+" | "=" => self.zoom_by(ZOOM_STEP),
+            "-" => self.zoom_by(1. / ZOOM_STEP),
+            "0" => self.reset(),
+            "home" => self
+                .scroll
+                .set_offset(point(self.scroll.offset().x, px(0.))),
+            "up" => {
+                self.pan_by(point(px(0.), px(64.)));
+            }
+            "down" => {
+                self.pan_by(point(px(0.), px(-64.)));
+            }
+            "left" => {
+                self.pan_by(point(px(64.), px(0.)));
+            }
+            "right" => {
+                self.pan_by(point(px(-64.), px(0.)));
+            }
+            "pageup" => {
+                self.pan_by(point(px(0.), self.height * 0.9));
+            }
+            "pagedown" | "space" => {
+                self.pan_by(point(px(0.), -self.height * 0.9));
+            }
+            "end" => {
+                self.pan_by(point(px(0.), px(-1_000_000.)));
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn on_wheel(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        let delta = match event.delta {
+            ScrollDelta::Pixels(delta) => delta,
+            ScrollDelta::Lines(delta) => point(px(delta.x * 20.), px(delta.y * 20.)),
+        };
+        if delta.y != px(0.)
+            && (!event.modifiers.shift || event.modifiers.control || event.modifiers.platform)
+        {
+            self.zoom_at(1.1_f32.powf(f32::from(delta.y) / 40.), event.position);
+        } else {
+            let delta = if event.modifiers.shift && delta.x == px(0.) {
+                point(delta.y, px(0.))
+            } else {
+                delta
+            };
+            self.pan_by(delta);
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn control_button(
+        id: &'static str,
+        label: &'static str,
+        compact_size: Option<Pixels>,
+        cx: &App,
+    ) -> Button {
+        let theme = super::markdown_preview::current(cx).theme;
+        let palette = theme.palette(cx.theme().mode.is_dark());
+        Button::new(id)
+            .debug_selector(move || id.into())
+            .ghost()
+            .border_1()
+            .bg(super::markdown_preview::color(palette.code_background))
+            .border_color(super::markdown_preview::color(palette.border))
+            .text_color(super::markdown_preview::color(palette.foreground))
+            .tooltip(label)
+            .when_some(compact_size, |button, size| button.with_size(size))
+    }
+
+    fn icon_control(
+        id: &'static str,
+        icon: impl Into<Icon>,
+        label: &'static str,
+        compact_size: Option<Pixels>,
+        cx: &App,
+    ) -> Button {
+        Self::control_button(id, label, compact_size, cx).icon(icon)
+    }
+}
+
+impl Render for ImageViewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        let scale = window.rem_size() / px(16.);
+        if self.natural_width <= px(0.) || self.natural_height <= px(0.) {
+            let mut probe = img(self.image.clone()).into_any_element();
+            let probed = probe.layout_as_root(AvailableSpace::min_size(), window, cx);
+            if probed.width > px(0.) && probed.height > px(0.) {
+                self.natural_width = probed.width;
+                self.natural_height = probed.height;
+            }
+        }
+        let width = if self.width > px(0.) {
+            self.width
+        } else {
+            (window.viewport_size().width * 0.9).min(px(1300.)) - px(32.)
+        };
+        let available_width = (width - px(24. * scale)).max(px(64. * scale));
+        let mut controls_scale = scale.min(width / px(220.));
+        let budget =
+            (window.viewport_size().height * 0.9 - px(50.) - window.rem_size() * 1.5).max(px(1.));
+        controls_scale = controls_scale.min(budget / px(120.));
+        let toolbar_height = px(40. * controls_scale);
+        let compact_size = (controls_scale < scale).then_some(px(32. * controls_scale));
+        let max_height = (window.viewport_size().height * 0.9
+            - px(50.)
+            - window.rem_size() * 1.5
+            - toolbar_height)
+            .min(window.viewport_size().height * 0.78 - toolbar_height)
+            .max(px(1.));
+        let available_height = (max_height - px(16. * scale)).max(px(64. * scale));
+        let (nat_w, nat_h) = if self.natural_width > px(0.) && self.natural_height > px(0.) {
+            (self.natural_width, self.natural_height)
+        } else {
+            (
+                available_width,
+                (available_width / 1.5).min(available_height),
+            )
+        };
+        let fit_scale = (available_width / nat_w)
+            .min(available_height / nat_h)
+            .min(1.);
+        self.base_width = (nat_w * fit_scale).max(px(1.));
+        self.base_height = (nat_h * fit_scale).max(px(1.));
+        self.height = (self.base_height + px(16. * scale))
+            .clamp(px(240. * scale).min(max_height), max_height);
+
+        let scaled_width = self.base_width * self.zoom;
+        let scaled_height = self.base_height * self.zoom;
+        let display_scale = if self.natural_width > px(0.) {
+            scaled_width / self.natural_width
+        } else {
+            self.zoom
+        };
+        if (self.raster_display_scale - display_scale).abs() > 0.001 {
+            self.raster_display_scale = display_scale;
+            self.display_image = dpi_scaled_svg(&self.image, display_scale);
+        }
+
+        let zoom_percent = format!("{}%", (self.zoom * 100.).round() as u32);
+        let zoom_out = Self::icon_control(
+            "image-zoom-out",
+            IconName::Minus,
+            t(L10nKey::MarkdownImageZoomOut),
+            compact_size,
+            cx,
+        )
+        .disabled(self.zoom <= MIN_ZOOM + 0.001)
+        .on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.zoom_by(1. / ZOOM_STEP);
+            cx.notify();
+        }));
+        let zoom_reset = Self::control_button(
+            "image-zoom-reset",
+            t(L10nKey::MarkdownImageResetZoom),
+            compact_size,
+            cx,
+        )
+        .min_w(px(56. * controls_scale))
+        .label(zoom_percent)
+        .on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.reset();
+            cx.notify();
+        }));
+        let zoom_in = Self::icon_control(
+            "image-zoom-in",
+            IconName::Plus,
+            t(L10nKey::MarkdownImageZoomIn),
+            compact_size,
+            cx,
+        )
+        .disabled(self.zoom >= MAX_ZOOM - 0.001)
+        .on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.zoom_by(ZOOM_STEP);
+            cx.notify();
+        }));
+        let toolbar = div()
+            .flex()
+            .items_center()
+            .gap(px(6. * controls_scale))
+            .child(zoom_out)
+            .child(zoom_reset)
+            .child(zoom_in);
+
+        let center = self.center_offset(self.zoom);
+        let content = div()
+            .id("image-viewer-content")
+            .debug_selector(|| "image-viewer-content".into())
+            .absolute()
+            .left(self.pan.x + center.x)
+            .top(self.pan.y + center.y)
+            .w(scaled_width)
+            .h(scaled_height)
+            .child(
+                img(self.display_image.clone())
+                    .id("image-viewer-image")
+                    .debug_selector(|| "image-viewer-image".into())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .min_w_0()
+                    .min_h_0()
+                    .w(scaled_width)
+                    .h(scaled_height)
+                    .object_fit(ObjectFit::Contain),
+            );
+        let scroll_content = div()
+            .id("image-viewer-scroll")
+            .size_full()
+            .overflow_scroll()
+            .track_scroll(&self.scroll)
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(scaled_width.max(width))
+                    .h(scaled_height.max(self.height))
+                    .child(content),
+            );
+
+        let owner = cx.weak_entity();
+        let wheel_owner = owner.clone();
+        let viewport = div()
+            .id("image-viewer-viewport")
+            .debug_selector(|| "image-viewer-viewport".into())
+            .relative()
+            .track_focus(&focus)
+            .key_context("ImageViewer")
+            .cursor(if self.drag.is_some() {
+                gpui::CursorStyle::ClosedHand
+            } else {
+                gpui::CursorStyle::OpenHand
+            })
+            .w_full()
+            .h(self.height)
+            .overflow_hidden()
+            .rounded(px(6.))
+            .bg(cx.theme().tokens.background)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(this.focus.as_ref().unwrap(), cx);
+                    if event.click_count == 2 {
+                        this.drag = None;
+                        this.toggle_double_click_zoom(event.position);
+                        cx.notify();
+                        return;
+                    }
+                    this.drag = Some(event.position);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.drag = None;
+                    return;
+                }
+                if let Some(previous) = this.drag {
+                    this.drag = Some(event.position);
+                    let moved = this.pan_by(event.position - previous);
+                    cx.stop_propagation();
+                    if moved {
+                        cx.notify();
+                    }
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.drag = None;
+                    cx.notify();
+                }),
+            )
+            .on_key_down(cx.listener(Self::on_key_down))
+            .child(scroll_content)
+            .child(
+                div().absolute().top_0().left_0().size_full().child(
+                    Scrollbar::new(&self.scroll)
+                        .id("image-viewer-scrollbar")
+                        .scrollbar_show(ScrollbarShow::Always),
+                ),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            this.viewport = bounds;
+                            if this.width != bounds.size.width {
+                                this.width = bounds.size.width;
+                                cx.notify();
+                            }
+                        });
+                    },
+                    move |bounds, _, window, _| {
+                        let owner = wheel_owner.clone();
+                        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Capture
+                                && bounds.contains(&event.position)
+                            {
+                                let _ = owner.update(cx, |this, cx| this.on_wheel(event, cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+
+        let theme = super::markdown_preview::current(cx).theme;
+        let palette = theme.palette(cx.theme().mode.is_dark());
+        let hint = div().flex_1().min_w_0().when(self.drag.is_none(), |el| {
+            el.child(
+                div()
+                    .id("image-viewer-hint")
+                    .debug_selector(|| "image-viewer-hint".into())
+                    .w_full()
+                    .text_color(super::markdown_preview::color(palette.muted))
+                    .text_size(px(12. * controls_scale))
+                    .truncate()
+                    .child(t(L10nKey::MarkdownImageViewerHint)),
+            )
+        });
+
+        div()
+            .id("image-viewer-dialog")
+            .debug_selector(|| "image-viewer-dialog".into())
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8. * controls_scale))
+                    .w_full()
+                    .h(toolbar_height)
+                    .px(px(4. * controls_scale))
+                    .child(hint)
+                    .child(
+                        div()
+                            .id("image-viewer-toolbar")
+                            .debug_selector(|| "image-viewer-toolbar".into())
+                            .flex_none()
+                            .child(toolbar),
+                    ),
+            )
+            .child(viewport)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_png(width: u32, height: u32) -> Vec<u8> {
+        let image = image::RgbaImage::from_fn(width, height, |x, y| {
+            image::Rgba([(x % 255) as u8, (y % 255) as u8, 180, 255])
+        });
+        let mut bytes = Vec::new();
+        image
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn image_dimensions_reads_png_and_svg_sizes() {
+        let png = sample_png(320, 180);
+        assert_eq!(image_dimensions(&png, ImageFormat::Png), Some((320, 180)));
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360"/></svg>"#;
+        assert_eq!(image_dimensions(svg, ImageFormat::Svg), Some((640, 360)));
+        assert!(!show_inline_action(Some((120, 20))));
+        assert!(show_inline_action(Some((320, 180))));
+    }
+
+    #[test]
+    fn zoom_preserves_pointer_anchor_and_double_click_toggles() {
+        let mut viewer = ImageViewer::new("photo.png".into(), Some((400, 300)));
+        viewer.viewport =
+            gpui::Bounds::new(point(px(50.), px(80.)), gpui::size(px(800.), px(600.)));
+        viewer.width = px(800.);
+        viewer.height = px(600.);
+        viewer.base_width = px(400.);
+        viewer.base_height = px(300.);
+
+        let pointer = point(px(350.), px(280.));
+        let before =
+            (pointer - viewer.viewport.origin - viewer.offset() - viewer.center_offset(1.))
+                / viewer.zoom;
+        viewer.zoom_at(2.0, pointer);
+        let after = (pointer
+            - viewer.viewport.origin
+            - viewer.offset()
+            - viewer.center_offset(viewer.zoom))
+            / viewer.zoom;
+        assert!((before.x - after.x).abs() < px(0.01));
+        assert!((before.y - after.y).abs() < px(0.01));
+
+        viewer.reset();
+        assert_eq!(viewer.zoom, 1.);
+        viewer.toggle_double_click_zoom(pointer);
+        assert!((viewer.zoom - DOUBLE_CLICK_ZOOM).abs() < 0.001);
+        viewer.toggle_double_click_zoom(pointer);
+        assert_eq!(viewer.zoom, 1.);
+    }
+
+    #[gpui::test]
+    fn image_viewer_buttons_wheel_double_click_and_keyboard_zoom(cx: &mut gpui::TestAppContext) {
+        let (_, mut vcx) = crate::ui::app::test_window::harness(cx);
+        vcx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        let png = sample_png(600, 400);
+        vcx.update(|window, cx| {
+            super::super::markdown_preview::init(Default::default(), cx);
+            open_image(
+                ImageSource::Image(Arc::new(gpui::Image::from_bytes(ImageFormat::Png, png))),
+                "Sample screenshot".into(),
+                Some((600, 400)),
+                window,
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        let initial = vcx.debug_bounds("image-viewer-image").unwrap();
+        let zoom_in = vcx.debug_bounds("image-zoom-in").unwrap();
+        let zoom_out = vcx.debug_bounds("image-zoom-out").unwrap();
+        let zoom_reset = vcx.debug_bounds("image-zoom-reset").unwrap();
+        let viewport = vcx.debug_bounds("image-viewer-viewport").unwrap();
+        assert!(zoom_in.bottom() <= viewport.top());
+
+        // Click Zoom In (+) button.
+        vcx.simulate_click(zoom_in.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let enlarged = vcx.debug_bounds("image-viewer-image").unwrap();
+        assert!(
+            (enlarged.size.width - initial.size.width * ZOOM_STEP).abs() <= px(1.5),
+            "zoom-in button must scale the image by 1.25x"
+        );
+
+        // Click Zoom Out (-) button twice to shrink below initial size.
+        vcx.simulate_click(zoom_out.center(), gpui::Modifiers::none());
+        vcx.simulate_click(zoom_out.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let shrunk = vcx.debug_bounds("image-viewer-image").unwrap();
+        assert!(
+            shrunk.size.width < initial.size.width,
+            "zoom-out button must shrink the image"
+        );
+
+        // Click Reset button to restore 100%.
+        vcx.simulate_click(zoom_reset.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            (vcx.debug_bounds("image-viewer-image").unwrap().size.width - initial.size.width).abs()
+                <= px(1.5)
+        );
+
+        // Double-click inside the viewport zooms to 200%, and double-click again resets to 100%.
+        let viewport = vcx.debug_bounds("image-viewer-viewport").unwrap();
+        vcx.simulate_event(gpui::MouseDownEvent {
+            position: viewport.center(),
+            button: MouseButton::Left,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 2,
+            first_mouse: false,
+        });
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let doubled = vcx.debug_bounds("image-viewer-image").unwrap();
+        assert!(
+            (doubled.size.width - initial.size.width * DOUBLE_CLICK_ZOOM).abs() <= px(1.5),
+            "double-click in the viewer must toggle to 2x zoom"
+        );
+
+        vcx.simulate_event(gpui::MouseDownEvent {
+            position: viewport.center(),
+            button: MouseButton::Left,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 2,
+            first_mouse: false,
+        });
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            (vcx.debug_bounds("image-viewer-image").unwrap().size.width - initial.size.width).abs()
+                <= px(1.5),
+            "second double-click must reset to 100%"
+        );
+
+        // Wheel zoom and keyboard '+' / '-' / '0'.
+        vcx.simulate_event(ScrollWheelEvent {
+            position: viewport.center(),
+            delta: ScrollDelta::Lines(point(0., 2.)),
+            modifiers: gpui::Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+        });
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("image-viewer-image").unwrap().size.width > initial.size.width,
+            "wheel up must enlarge the image"
+        );
+
+        vcx.simulate_keystrokes("0");
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            (vcx.debug_bounds("image-viewer-image").unwrap().size.width - initial.size.width).abs()
+                <= px(1.5),
+            "'0' key must reset zoom"
+        );
+    }
+}
