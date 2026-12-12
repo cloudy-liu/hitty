@@ -154,6 +154,9 @@ def main():
                 hovered = capture("previous-heading-hovered", hover=(options["width"] - 27, options["height"] - 48))
                 evidence["final_heading_backgrounds"] = check_final_heading_highlight(
                     end, hovered, scale)
+            # The hover comparison can outlast the scrollbar fade. Wake it
+            # before clicking the track on both builds, without taking focus.
+            wheel(120)
             capture("scroll-to-home", click=(1061, 66))
             capture("home")
             evidence.update(phase=args.phase, large=args.large, fixture=str(fixture),

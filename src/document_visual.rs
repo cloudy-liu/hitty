@@ -318,7 +318,11 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 }
                 // Production open requests cancel older requests. Await each
                 // installation before opening the next fixture document.
-                for path in files.iter().chain(std::iter::once(&files[options.active])) {
+                let profile_open = options.markdown_profile.is_some() && files.len() == 1;
+                let open_started = Instant::now();
+                let mut first_draw_ms = None;
+                let reactivate = (!profile_open).then_some(&files[options.active]);
+                for path in files.iter().chain(reactivate) {
                     cx.update_window(handle.into(), |_, window, cx| {
                         app.update(cx, |app, cx| {
                             app.editor_open_on_host(
@@ -332,8 +336,9 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                     .unwrap();
                     let deadline = Instant::now() + Duration::from_secs(30);
                     loop {
+                        let poll_ms = if profile_open { 1 } else { 50 };
                         cx.background_executor()
-                            .timer(Duration::from_millis(50))
+                            .timer(Duration::from_millis(poll_ms))
                             .await;
                         if app.read_with(cx, |app, _| {
                             app.tab_code()
@@ -376,8 +381,21 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 }
                 let deadline = Instant::now() + Duration::from_secs(30);
                 loop {
+                    if profile_open && first_draw_ms.is_none() {
+                        let ready = app.read_with(cx, |app, cx| {
+                            let file = app.tab_code().unwrap().active_file().unwrap();
+                            file.reading.as_ref().is_some_and(|view| !view.read(cx).is_loading(cx))
+                        });
+                        if ready {
+                            cx.update_window(handle.into(), |_, window, cx| {
+                                let _ = window.draw(cx);
+                            }).unwrap();
+                            first_draw_ms = Some(open_started.elapsed().as_secs_f64() * 1000.);
+                        }
+                    }
+                    let poll_ms = if profile_open { 1 } else { 100 };
                     cx.background_executor()
-                        .timer(Duration::from_millis(100))
+                        .timer(Duration::from_millis(poll_ms))
                         .await;
                     let ready = app.read_with(cx, |app, cx| {
                         let file = app.tab_code().unwrap().active_file().unwrap();
@@ -387,7 +405,7 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                                 !view.is_loading(cx) && !view.pending_diagrams_for_profile()
                             })
                     });
-                    if ready {
+                    if ready && (!profile_open || first_draw_ms.is_some()) {
                         break;
                     }
                     assert!(Instant::now() < deadline, "Markdown parse timed out");
@@ -573,8 +591,24 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                         }).unwrap();
                     }
                     assert!(min_offset < -500., "profile must scroll the production Markdown pane");
+                    // The burst above times foreground work. Let queued
+                    // raster completions run and verify that every diagram
+                    // visited can actually produce pixels, even off screen.
+                    let settle = Instant::now();
+                    let rasters = loop {
+                        let (ready, requested) = reading.read_with(cx, |view, cx| view.raster_counts_for_profile(cx));
+                        if ready == requested {
+                            break ready;
+                        }
+                        assert!(settle.elapsed() < Duration::from_secs(30), "Only {ready}/{requested} diagram rasters ready");
+                        cx.background_executor().timer(Duration::from_millis(10)).await;
+                    };
+                    let raster_wait_ms = settle.elapsed().as_secs_f64() * 1000.;
                     samples.sort_by(f64::total_cmp);
                     let result = serde_json::json!({
+                        "first_draw_ms": first_draw_ms,
+                        "diagram_rasters": rasters,
+                        "post_scroll_raster_wait_ms": raster_wait_ms,
                         "source_bytes": std::fs::metadata(&files[options.active]).unwrap().len(),
                         "window": [options.width, options.height],
                         "dpi_scale": cx.update_window(handle.into(), |_, window, _| window.scale_factor()).unwrap(),

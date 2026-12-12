@@ -16,76 +16,36 @@ use merman::render::{
     HeadlessRenderer, HostThemeAppearance, HostThemeOutput, HostThemeProfile, HostThemeRoles,
     HostThemeRootBackground,
 };
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-pub(super) fn aspect_ratio(svg: &str) -> f32 {
-    let ratio = || {
-        let doc = resvg::usvg::roxmltree::Document::parse(svg).ok()?;
-        let mut values = doc
-            .root_element()
-            .attribute("viewBox")?
-            .split(|c: char| c.is_whitespace() || c == ',')
-            .filter(|s| !s.is_empty());
-        let width: f32 = values.nth(2)?.parse().ok()?;
-        let height: f32 = values.next()?.parse().ok()?;
-        let ratio = width / height;
-        (width > 0. && height > 0. && ratio.is_finite() && ratio > 0.).then_some(ratio)
-    };
-    ratio().unwrap_or(2.)
+fn svg_dimensions(bytes: &[u8]) -> Option<(f32, f32)> {
+    let source = std::str::from_utf8(bytes).ok()?;
+    let doc = resvg::usvg::roxmltree::Document::parse(source).ok()?;
+    let mut values = doc
+        .root_element()
+        .attribute("viewBox")?
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .skip(2);
+    let width: f32 = values.next()?.parse().ok()?;
+    let height: f32 = values.next()?.parse().ok()?;
+    (width > 0. && height > 0. && width.is_finite() && height.is_finite())
+        .then_some((width, height))
 }
 
-// One retained RGBA raster per viewer: at most 64 MiB and 8192px on either axis.
-fn raster_scale(bytes: &[u8], requested: f32) -> f32 {
-    let dimensions = || {
-        let source = std::str::from_utf8(bytes).ok()?;
-        let doc = resvg::usvg::roxmltree::Document::parse(source).ok()?;
-        let mut values = doc
-            .root_element()
-            .attribute("viewBox")?
-            .split(|c: char| c.is_whitespace() || c == ',')
-            .filter(|s| !s.is_empty())
-            .skip(2);
-        let width: f32 = values.next()?.parse().ok()?;
-        let height: f32 = values.next()?.parse().ok()?;
-        (width > 0. && height > 0. && width.is_finite() && height.is_finite())
-            .then_some((width, height))
-    };
-    let Some((width, height)) = dimensions() else {
-        return requested;
-    };
+pub(super) fn aspect_ratio(svg: &str) -> f32 {
+    svg_dimensions(svg.as_bytes())
+        .map(|(w, h)| w / h)
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.)
+        .unwrap_or(2.)
+}
+
+// Bound each RGBA raster to 64 MiB and 8192px on either axis.
+fn raster_scale((width, height): (f32, f32), requested: f32) -> f32 {
     let smooth = gpui::SMOOTH_SVG_SCALE_FACTOR;
     requested
         .min(8192. / width.max(height) / smooth)
         .min((16_777_216. / (width * height)).sqrt() / smooth)
-}
-
-fn dpi_scaled_svg(image: &ImageSource, display_scale: f32) -> ImageSource {
-    let ImageSource::Image(svg) = image else {
-        return image.clone();
-    };
-    if svg.format != gpui::ImageFormat::Svg {
-        return image.clone();
-    }
-
-    let bytes: Arc<[u8]> = svg.bytes.clone().into();
-    let scale_limit = raster_scale(&bytes, f32::MAX);
-    let cached = Arc::new(Mutex::new(None::<(u32, Arc<gpui::RenderImage>)>));
-    ImageSource::Custom(Arc::new(move |window, cx| {
-        let scale = (window.scale_factor() * display_scale).min(scale_limit);
-        let key = scale.to_bits();
-        let mut cached = cached.lock().unwrap();
-        if let Some((cached_key, image)) = cached.as_ref()
-            && *cached_key == key
-        {
-            return Some(Ok(image.clone()));
-        }
-        let image = match cx.svg_renderer().render_single_frame(&bytes, scale) {
-            Ok(image) => image,
-            Err(error) => return Some(Err(gpui::ImageCacheError::from(error))),
-        };
-        *cached = Some((key, image.clone()));
-        Some(Ok(image))
-    }))
 }
 
 pub(crate) fn open_diagram(
@@ -116,8 +76,10 @@ pub(crate) fn open_diagram(
 
 pub(crate) struct DiagramViewer {
     image: ImageSource,
-    display_image: ImageSource,
-    raster_display_scale: f32,
+    display_image: Option<ImageSource>,
+    raster_limit: f32,
+    raster_scale: f32,
+    raster_task: Option<gpui::Task<()>>,
     code: SharedString,
     aspect: f32,
     expanded: bool,
@@ -141,11 +103,28 @@ pub(crate) struct DiagramViewer {
 
 impl DiagramViewer {
     pub(super) fn new(image: ImageSource, code: SharedString, aspect: f32, expanded: bool) -> Self {
-        let display_image = dpi_scaled_svg(&image, 1.);
+        // Merman emits a viewBox matching the intrinsic SVG size. Measuring
+        // with img() would decode an additional, uncapped full-size raster.
+        let dimensions = match &image {
+            ImageSource::Image(svg) if svg.format == gpui::ImageFormat::Svg => {
+                svg_dimensions(&svg.bytes)
+            }
+            _ => None,
+        };
+        let (natural_width, raster_limit, display_image) = match dimensions {
+            Some(size) => {
+                let smooth = gpui::SMOOTH_SVG_SCALE_FACTOR;
+                let width = (size.0 * smooth).floor() / smooth;
+                (px(width), raster_scale(size, f32::MAX), None)
+            }
+            None => (px(0.), 0., Some(image.clone())),
+        };
         Self {
             image,
             display_image,
-            raster_display_scale: 1.,
+            raster_limit,
+            raster_scale: 0.,
+            raster_task: None,
             code,
             aspect,
             expanded,
@@ -154,7 +133,7 @@ impl DiagramViewer {
             scroll: ScrollHandle::new(),
             width: px(0.),
             image_width: px(0.),
-            natural_width: px(0.),
+            natural_width,
             height: px(0.),
             drag: None,
             drag_start: Default::default(),
@@ -166,6 +145,46 @@ impl DiagramViewer {
             #[cfg(any(test, feature = "markdown-visual-tests"))]
             rendered_image: Default::default(),
         }
+    }
+
+    // Only painted viewers need a raster. A long document can measure
+    // hundreds of off-screen blocks during its initial layout. Keep the
+    // previous image during zoom and coalesce changes to one job per viewer.
+    fn request_raster(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let scale = scale.min(self.raster_limit);
+        if scale <= 0. || self.raster_scale == scale || self.raster_task.is_some() {
+            return;
+        }
+        let ImageSource::Image(svg) = &self.image else {
+            return;
+        };
+        let svg = svg.clone();
+        let renderer = cx.svg_renderer();
+        let job = cx
+            .background_executor()
+            .spawn(async move { renderer.render_single_frame(&svg.bytes, scale) });
+        self.raster_task = Some(cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.raster_task = None;
+                this.raster_scale = scale;
+                match result {
+                    Ok(image) => this.display_image = Some(ImageSource::Render(image)),
+                    Err(error) => log::warn!("Failed to render Mermaid SVG: {error}"),
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    #[cfg(feature = "markdown-visual-tests")]
+    pub(crate) fn raster_ready_for_profile(&self) -> bool {
+        self.raster_task.is_none() && matches!(self.display_image, Some(ImageSource::Render(_)))
+    }
+
+    #[cfg(feature = "markdown-visual-tests")]
+    pub(super) fn raster_requested_for_profile(&self) -> bool {
+        self.raster_task.is_some() || self.raster_scale > 0.
     }
 
     #[cfg(feature = "markdown-visual-tests")]
@@ -526,10 +545,7 @@ impl Render for DiagramViewer {
         } else {
             1.
         };
-        if self.raster_display_scale != display_scale {
-            self.raster_display_scale = display_scale;
-            self.display_image = dpi_scaled_svg(&self.image, display_scale);
-        }
+        let raster_scale = window.scale_factor() * display_scale;
         let content = div()
             .id("diagram-content")
             .debug_selector(|| "diagram-content".into())
@@ -546,19 +562,21 @@ impl Render for DiagramViewer {
             })
             .w(scaled_width)
             .h(image_height)
-            .child(
-                img(self.display_image.clone())
-                    .id("diagram-image")
-                    .debug_selector(|| "diagram-image".into())
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .min_w_0()
-                    .min_h_0()
-                    .w(scaled_width)
-                    .h(image_height)
-                    .object_fit(ObjectFit::Contain),
-            );
+            .when_some(self.display_image.clone(), |el, image| {
+                el.child(
+                    img(image)
+                        .id("diagram-image")
+                        .debug_selector(|| "diagram-image".into())
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .min_w_0()
+                        .min_h_0()
+                        .w(scaled_width)
+                        .h(image_height)
+                        .object_fit(ObjectFit::Contain),
+                )
+            });
         #[cfg(any(test, feature = "markdown-visual-tests"))]
         let content = content.child(
             canvas(
@@ -661,6 +679,14 @@ impl Render for DiagramViewer {
                 el.on_scroll_wheel(cx.listener(|this, event, _, cx| this.on_wheel(event, cx)))
             })
             .child(content)
+            .when(self.display_image.is_none(), |el| {
+                let label = if self.raster_scale == 0. {
+                    t(L10nKey::PanelLoading).into()
+                } else {
+                    self.code.clone()
+                };
+                el.child(div().absolute().top_0().left_0().p_2().child(label))
+            })
             .when(expanded, |el| {
                 el.child(
                     div().absolute().top_0().left_0().size_full().child(
@@ -675,6 +701,7 @@ impl Render for DiagramViewer {
                     move |bounds, _, cx| {
                         let _ = owner.update(cx, |this, cx| {
                             this.viewport = bounds;
+                            this.request_raster(raster_scale, cx);
                             if this.width != bounds.size.width {
                                 this.width = bounds.size.width;
                                 cx.notify();
@@ -1009,16 +1036,61 @@ mod tests {
         assert_eq!(two.size(0).width.0, one.size(0).width.0 * 2);
         assert_eq!(two.size(0).height.0, one.size(0).height.0 * 2);
         let zoomed = renderer
-            .render_single_frame(svg, raster_scale(svg, 4.))
+            .render_single_frame(svg, raster_scale(svg_dimensions(svg).unwrap(), 4.))
             .unwrap();
         assert_eq!(zoomed.size(0).width.0, one.size(0).width.0 * 4);
         let huge = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="20000" viewBox="0 0 10000 20000"><rect width="10000" height="20000"/></svg>"#;
         let bounded = renderer
-            .render_single_frame(huge, raster_scale(huge, 16.))
+            .render_single_frame(huge, raster_scale(svg_dimensions(huge).unwrap(), 16.))
             .unwrap();
         let size = bounded.size(0);
         assert!(size.width.0 <= 8192 && size.height.0 <= 8192);
         assert!(i64::from(size.width.0) * i64::from(size.height.0) <= 16_777_216);
+    }
+
+    #[gpui::test]
+    fn mermaid_raster_preserves_layout_and_reuses_the_previous_scale(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="120" height="40"/></svg>"#;
+        let viewer = cx.new(|_| {
+            DiagramViewer::new(
+                ImageSource::Image(Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Svg,
+                    svg.to_vec(),
+                ))),
+                "test".into(),
+                3.,
+                false,
+            )
+        });
+        viewer.update(cx, |viewer, cx| {
+            assert_eq!(viewer.natural_width, px(120.));
+            assert!(viewer.raster_task.is_none());
+            viewer.request_raster(1., cx);
+            assert!(viewer.display_image.is_none());
+            assert!(viewer.raster_task.is_some());
+        });
+        cx.run_until_parked();
+        viewer.update(cx, |viewer, cx| {
+            assert!(matches!(viewer.display_image, Some(ImageSource::Render(_))));
+            viewer.request_raster(1., cx);
+            assert!(viewer.raster_task.is_none());
+            viewer.request_raster(2., cx);
+            assert!(viewer.raster_task.is_some());
+            assert!(matches!(viewer.display_image, Some(ImageSource::Render(_))));
+        });
+        cx.run_until_parked();
+        viewer.update(cx, |viewer, _| {
+            let Some(ImageSource::Render(image)) = &viewer.display_image else {
+                panic!("zoomed diagram must have a raster");
+            };
+            assert_eq!(
+                image.size(0).width.0 as f32,
+                240. * gpui::SMOOTH_SVG_SCALE_FACTOR
+            );
+            assert_eq!(viewer.natural_width, px(120.));
+        });
     }
 
     #[gpui::test]
@@ -1280,8 +1352,11 @@ mod tests {
             scrolled.size.width < zoomed.size.width,
             "ordinary wheel down must zoom the expanded diagram out"
         );
+        // The dialog can slide between frames. Compare the same point inside
+        // the viewport, even when its position in the window has changed.
+        let moved = vcx.debug_bounds("diagram-viewport").unwrap();
         let before = (viewport.center().y - zoomed.top()) / zoomed.size.height;
-        let after = (viewport.center().y - scrolled.top()) / scrolled.size.height;
+        let after = (moved.center().y - scrolled.top()) / scrolled.size.height;
         assert!(
             (before - after).abs() < 0.01,
             "wheel zoom must retain the pointer anchor"
@@ -1317,7 +1392,6 @@ mod tests {
             let _ = window.draw(cx);
         });
         let fitted = vcx.debug_bounds("diagram-content").unwrap();
-        let viewport = vcx.debug_bounds("diagram-viewport").unwrap();
         assert!(vcx.debug_bounds("diagram-zoom-in").is_none());
         assert!(vcx.debug_bounds("diagram-pan-right").is_none());
         vcx.simulate_keystrokes("+");
@@ -1329,26 +1403,13 @@ mod tests {
                 .abs()
                 <= px(1.)
         );
-        vcx.simulate_event(ScrollWheelEvent {
-            position: viewport.origin + point(px(32.), px(64.)),
-            delta: ScrollDelta::Lines(point(0., 1.)),
-            modifiers: gpui::Modifiers {
-                control: true,
-                ..gpui::Modifiers::none()
-            },
-            touch_phase: gpui::TouchPhase::Moved,
-        });
-        vcx.update(|window, cx| {
-            let _ = window.draw(cx);
-        });
-        assert!(
-            vcx.debug_bounds("diagram-content").unwrap().size.width > fitted.size.width * 1.25,
-            "wheel must enlarge the expanded diagram"
-        );
-        for (delta, expected) in [(20_000., 8.), (-20_000., 0.25)] {
+        // Resolve each wheel position against the last painted frame. The
+        // opening animation can move the viewport past an earlier position.
+        let mut wheel_width = |delta| {
+            let viewport = vcx.debug_bounds("diagram-viewport").unwrap();
             vcx.simulate_event(ScrollWheelEvent {
                 position: viewport.origin + point(px(32.), px(64.)),
-                delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                delta,
                 modifiers: gpui::Modifiers {
                     control: true,
                     ..gpui::Modifiers::none()
@@ -1358,12 +1419,15 @@ mod tests {
             vcx.update(|window, cx| {
                 let _ = window.draw(cx);
             });
-            assert!(
-                (vcx.debug_bounds("diagram-content").unwrap().size.width
-                    - fitted.size.width * expected)
-                    .abs()
-                    <= px(1.)
-            );
+            vcx.debug_bounds("diagram-content").unwrap().size.width
+        };
+        assert!(
+            wheel_width(ScrollDelta::Lines(point(0., 1.))) > fitted.size.width * 1.25,
+            "wheel must enlarge the expanded diagram"
+        );
+        for (delta, expected) in [(20_000., 8.), (-20_000., 0.25)] {
+            let width = wheel_width(ScrollDelta::Pixels(point(px(0.), px(delta))));
+            assert!((width - fitted.size.width * expected).abs() <= px(1.));
         }
         // Resolve the current button after the dialog's opening animation.
         let reset = vcx.debug_bounds("diagram-reset").unwrap();

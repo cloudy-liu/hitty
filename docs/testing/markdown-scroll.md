@@ -63,9 +63,9 @@ These application-only changes improve this matrix by 1.19–6.07×; the 10× ta
 <!-- scroll-results-end -->
 
 The large-navigation fixture includes an isolated first-visit stall of about
-2.7 seconds in both versions. Median and p95 do not describe that stall. The
-component creates code-language highlighters lazily on the UI thread; the
-current application changes do not eliminate that separate cold path.
+2.7 seconds in both versions. Median and p95 do not describe that stall.
+[Follow-up measurements](markdown-reading-latency.md) reproduced it with
+diagrams alone and traced the UI stall to synchronous SVG rasterization.
 A separate three-run probe with `profile.dev.package.tree-sitter.opt-level=3`
 still measured a worst frame of about 2.75 seconds in both panel modes.
 That probe does not explain the stall as a parser build-profile problem;

@@ -569,6 +569,7 @@ pub(crate) struct MarkdownPreview {
     app: gpui::WeakEntity<HittyApp>,
     images: HashMap<PathBuf, TextViewImageSource>,
     diagrams: HashMap<String, TextViewImageSource>,
+    diagram_sources: Vec<SharedString>,
     diagram_views: HashMap<String, Entity<crate::ui::markdown_mermaid::DiagramViewer>>,
     diagram_subscriptions: Vec<Subscription>,
     reading_extensions: MarkdownExtensions,
@@ -601,10 +602,23 @@ impl MarkdownPreview {
     }
 
     #[cfg(feature = "markdown-visual-tests")]
+    pub(crate) fn raster_counts_for_profile(&self, cx: &App) -> (usize, usize) {
+        let requested = self
+            .diagram_views
+            .values()
+            .map(|viewer| viewer.read(cx))
+            .filter(|viewer| viewer.raster_requested_for_profile());
+        let ready = requested
+            .clone()
+            .filter(|viewer| viewer.raster_ready_for_profile())
+            .count();
+        (ready, requested.count())
+    }
+
+    #[cfg(feature = "markdown-visual-tests")]
     pub(crate) fn diagram_for_profile(
         &self,
         index: usize,
-        cx: &App,
     ) -> (gpui::ImageSource, SharedString, f32) {
         let TextViewImageSource::Ready(image) = &self.diagrams[&format!("hitty-mermaid://{index}")]
         else {
@@ -615,13 +629,7 @@ impl MarkdownPreview {
         };
         let aspect =
             crate::ui::markdown_mermaid::aspect_ratio(&String::from_utf8_lossy(&data.bytes));
-        let content = self.source.read(cx).text().to_string();
-        let code = Self::mermaid_fences()
-            .captures_iter(&content)
-            .nth(index)
-            .unwrap()[1]
-            .to_owned();
-        (image.clone(), code.into(), aspect)
+        (image.clone(), self.diagram_sources[index].clone(), aspect)
     }
 
     pub(crate) fn is_loading(&self, cx: &App) -> bool {
@@ -637,12 +645,6 @@ impl MarkdownPreview {
         cx: &mut Context<Self>,
     ) -> Self {
         let content = source.read(cx).text().to_string();
-        let reading_content = markdown_frontmatter::preprocess(&content);
-        let processed_content = if mermaid_enabled {
-            Self::mermaid_placeholders(&reading_content).0
-        } else {
-            reading_content.into_owned()
-        };
         let owner = cx.weak_entity();
         let reading_extensions =
             extensions().block_renderer("mermaid-diagram", move |node, _, cx| {
@@ -657,14 +659,8 @@ impl MarkdownPreview {
                     .children(viewer)
             });
         let text = cx.new(|cx| {
-            // Use the component's streaming parser for the initial document.
-            // Parsing markdown-rs on the UI thread delays the click response;
-            // this reading pane owns its scroll extent and can reflow when the
-            // background parse lands (unlike an item measured by an outer list).
-            let mut text =
-                TextViewState::markdown_with_extensions("", reading_extensions.clone(), cx);
-            text.push_str(&processed_content, cx);
-            text
+            TextViewState::markdown_with_extensions("", reading_extensions.clone(), cx)
+                .background_code_highlighting()
         });
         let subscriptions = vec![
             cx.observe_global::<Registry>(|_, cx| cx.notify()),
@@ -685,6 +681,7 @@ impl MarkdownPreview {
             app,
             images: HashMap::new(),
             diagrams: HashMap::new(),
+            diagram_sources: Vec::new(),
             diagram_views: HashMap::new(),
             diagram_subscriptions: Vec::new(),
             reading_extensions,
@@ -707,7 +704,7 @@ impl MarkdownPreview {
             diagram_task: None,
             _subscriptions: subscriptions,
         };
-        this.start_diagrams(content, cx);
+        this.start_diagrams(content, true, cx);
         this
     }
 
@@ -733,10 +730,7 @@ impl MarkdownPreview {
             .strip_prefix("hitty-mermaid://")?
             .parse::<usize>()
             .ok()?;
-        let source = self.source.read(cx).text().to_string();
-        let code = Self::mermaid_fences().captures_iter(&source).nth(index)?[1]
-            .to_owned()
-            .into();
+        let code = self.diagram_sources.get(index)?.clone();
         let viewer =
             cx.new(|_| crate::ui::markdown_mermaid::DiagramViewer::new(image, code, aspect, false));
         // Invalidate the reading pane's cache when an inline viewport changes.
@@ -763,7 +757,7 @@ impl MarkdownPreview {
         self.last_position = None;
         self.restore_position = None;
         let content = self.source.read(cx).text().to_string();
-        self.start_diagrams(content, cx);
+        self.start_diagrams(content, false, cx);
         cx.notify();
     }
 
@@ -1099,31 +1093,31 @@ impl MarkdownPreview {
         &MERMAID_FENCE
     }
 
-    fn mermaid_placeholders(content: &str) -> (String, usize) {
-        let mut count = 0;
-        let processed = Self::mermaid_fences()
-            .replace_all(content, |_: &regex::Captures| {
-                let image = format!("\n![Mermaid diagram](hitty-mermaid://{count})\n");
-                count += 1;
-                image
-            })
-            .into_owned();
-        (processed, count)
+    fn mermaid_placeholders(content: &str) -> (std::borrow::Cow<'_, str>, Vec<SharedString>) {
+        let mut sources = Vec::new();
+        let processed = Self::mermaid_fences().replace_all(content, |caps: &regex::Captures| {
+            let count = sources.len();
+            sources.push(caps[1].to_owned().into());
+            format!("\n![Mermaid diagram](hitty-mermaid://{count})\n")
+        });
+        (processed, sources)
     }
 
-    fn start_diagrams(&mut self, content: String, cx: &mut Context<Self>) {
+    fn start_diagrams(&mut self, content: String, initial: bool, cx: &mut Context<Self>) {
         self.restore_position = self.reading_position(cx).or(self.last_position);
         self.virtualized = content.len() >= 8 * 1024;
-        let content = markdown_frontmatter::preprocess(&content).into_owned();
+        let content = markdown_frontmatter::preprocess(&content);
         self.diagram_generation = self.diagram_generation.wrapping_add(1);
         self.diagram_task.take();
         self.diagram_views.clear();
         self.diagram_subscriptions.clear();
-        let (processed, count) = if self.mermaid_enabled {
+        let (processed, sources) = if self.mermaid_enabled {
             Self::mermaid_placeholders(&content)
         } else {
-            (content.clone(), 0)
+            (std::borrow::Cow::Borrowed(content.as_ref()), Vec::new())
         };
+        let count = sources.len();
+        self.diagram_sources = sources;
         for image in self.diagrams.values() {
             if let TextViewImageSource::Ready(source) = image {
                 source.remove_asset(cx);
@@ -1133,13 +1127,20 @@ impl MarkdownPreview {
             .map(|i| (format!("hitty-mermaid://{i}"), TextViewImageSource::Loading))
             .collect();
         self.text.update(cx, |text, cx| {
-            text.set_text(&processed, cx);
+            // Stream the initial document through the background parser.
+            // Replacements must discard the previous revision.
+            if initial {
+                text.push_str(&processed, cx);
+            } else {
+                text.set_text(&processed, cx);
+            }
             cx.notify();
         });
         self.reset_virtual_layout(cx);
         if count == 0 {
             return;
         }
+        let content = content.into_owned();
         let generation = self.diagram_generation;
         let theme = current(cx).theme;
         let dark = cx.theme().mode.is_dark();
@@ -1332,7 +1333,7 @@ impl Render for MarkdownPreview {
             }
             if self.style_key.is_some() && self.mermaid_enabled {
                 let content = self.source.read(cx).text().to_string();
-                self.start_diagrams(content, cx);
+                self.start_diagrams(content, false, cx);
             }
             self.style_key = Some(key);
             self.reset_virtual_layout(cx);
@@ -1642,9 +1643,10 @@ mod tests {
     #[test]
     fn markdown_mermaid_crlf_fences_reach_the_renderer() {
         let content = "```mermaid\r\nsequenceDiagram\r\n    participant User\r\n    participant UI\r\n    participant Daemon\r\n    User->>UI: choose command\r\n    UI->>Daemon: send expanded prompt\r\n    Daemon-->>UI: stream result\r\n```\r\n";
-        let (placeholder, count) = MarkdownPreview::mermaid_placeholders(content);
+        let (placeholder, sources) = MarkdownPreview::mermaid_placeholders(content);
         assert_eq!(
-            count, 1,
+            sources.len(),
+            1,
             "Windows line endings must not hide Mermaid fences"
         );
         let (processed, diagrams) =

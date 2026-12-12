@@ -67,6 +67,15 @@ def main():
                 assert profile["min_scroll_offset"] < -500
                 if outline:
                     assert profile["outline_headings"] > 0, "Outline must be populated while measuring"
+                if "diagram_rasters" in profile and case in ("medium-diagrams", "large-navigation"):
+                    assert profile["diagram_rasters"] > 0, "The scroll must visit a rendered diagram"
+                frames = profile["frames"]
+                down, up = frames[:55], frames[55:]
+                assert down[-1]["offset"] < down[0]["offset"]
+                assert up[-1]["offset"] > up[0]["offset"]
+                profile["down_ms"] = statistics.median(frame["cpu_ms"] for frame in down)
+                profile["up_ms"] = statistics.median(frame["cpu_ms"] for frame in up)
+                profile["peak_ms"] = max(frame["cpu_ms"] for frame in frames)
                 profile.update(source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                                binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                                case=case, phase=args.phase)
@@ -78,6 +87,9 @@ def main():
                           p95_ms=statistics.median(run["p95_ms"] for run in runs),
                           worst_frame_ms=max(run["max_ms"] for run in runs),
                           repeats=len(runs))
+            for metric in ("first_draw_ms", "down_ms", "up_ms", "peak_ms", "post_scroll_raster_wait_ms"):
+                if all(run.get(metric) is not None for run in runs):
+                    result[metric] = statistics.median(run[metric] for run in runs)
             results.append(result)
             print(json.dumps(result), flush=True)
     (output / f"{args.phase}-summary.json").write_text(
