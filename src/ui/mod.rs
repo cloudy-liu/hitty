@@ -24,6 +24,7 @@ pub mod i18n;
 pub mod keymap;
 pub mod local_link;
 pub mod machine_mirror;
+pub mod markdown_image;
 pub mod markdown_mermaid;
 pub mod markdown_preview;
 pub mod open_in_icons;
