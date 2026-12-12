@@ -11142,7 +11142,7 @@ dependencies = [
 
 [[package]]
 name = "hitty"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -11208,7 +11208,7 @@ dependencies = [
 
 [[package]]
 name = "hitty-cli"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -11223,7 +11223,7 @@ dependencies = [
 
 [[package]]
 name = "hitty-core"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -11261,7 +11261,7 @@ dependencies = [
 
 [[package]]
 name = "hitty-server"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "libc",
  "serde_json",
