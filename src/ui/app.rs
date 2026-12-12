@@ -8463,7 +8463,7 @@ impl Render for HittyApp {
                                         .right(px(panel_px))
                                         .w(px(document_px))
                                         .when(panel_px <= 0., |d| {
-                                            d.pr(px(self.trailing_chrome_w(cx)))
+                                            d.pr(px(crate::ui::tab_strip::trailing_chrome_w()))
                                         })
                                         .child(header),
                                 )
@@ -8496,7 +8496,7 @@ impl Render for HittyApp {
                 .absolute()
                 .top_0()
                 .right_0()
-                .w(px(self.trailing_chrome_w(cx)))
+                .w(px(crate::ui::tab_strip::trailing_chrome_w()))
                 .h(px(TITLE_BAR_HEIGHT))
                 .occlude()
                 .child(
@@ -11613,31 +11613,10 @@ mod titlebar_action_tests {
                     vcx.run_until_parked();
                     let panel = vcx.debug_bounds("titlebar-right-panel").unwrap();
                     let search = vcx.debug_bounds("titlebar-search").unwrap();
-                    let sidebar_open = position == TabBarPosition::Left && !collapsed;
-                    let settings = vcx
-                        .debug_bounds(if sidebar_open {
-                            "sidebar-settings"
-                        } else {
-                            "titlebar-settings"
-                        })
-                        .expect("Settings is clickable in every tab layout");
+                    let settings = vcx.debug_bounds("titlebar-settings").unwrap();
                     assert_eq!(search.left() - panel.right(), px(2.));
-                    let mut tiles = vec![panel, search];
-                    if sidebar_open {
-                        assert!(vcx.debug_bounds("titlebar-settings").is_none());
-                        let sidebar = vcx.debug_bounds("session-sidebar").unwrap();
-                        assert!(settings.left() >= sidebar.left());
-                        assert!(settings.right() <= sidebar.right());
-                        assert_eq!(settings.bottom(), sidebar.bottom() - px(font_size * 0.375));
-                        assert_eq!(settings.size.height, px(40.));
-                        let content = vcx.debug_bounds("sidebar-settings-content").unwrap();
-                        assert_eq!(content.left(), settings.left() + px(font_size * 0.5));
-                    } else {
-                        assert!(vcx.debug_bounds("sidebar-settings").is_none());
-                        assert_eq!(settings.left() - search.right(), px(2.));
-                        tiles.push(settings);
-                    }
-                    for button in tiles {
+                    assert_eq!(settings.left() - search.right(), px(2.));
+                    for button in [panel, search, settings] {
                         assert_eq!(button.size, size(px(TILE_SIZE), px(TILE_SIZE)));
                         assert!(button.left() >= px(0.));
                         assert!(button.right() <= px(720. - WINDOW_CONTROLS_W));
@@ -11678,45 +11657,6 @@ mod titlebar_action_tests {
                 }
             }
         }
-    }
-
-    #[gpui::test]
-    fn sidebar_settings_stays_pinned_when_sessions_scroll_or_filter_out(cx: &mut TestAppContext) {
-        let (app, mut vcx) = harness(cx);
-        let _daemon = app.update_in(&mut vcx, |app, window, cx| {
-            let (terminal, daemon) = crate::terminal::view::quiet_test_pane(1, window, cx);
-            for _ in 0..32 {
-                app.tabs
-                    .push(Tab::new(Pane::leaf(PaneSlot::Ready(terminal.clone()))));
-            }
-            cx.global_mut::<Config>().tab_bar_position = TabBarPosition::Left;
-            app.sidebar_width.set(180.);
-            daemon
-        });
-        vcx.simulate_resize(size(px(720.), px(400.)));
-        vcx.run_until_parked();
-        let footer = vcx.debug_bounds("sidebar-settings").unwrap();
-        app.update(&mut vcx, |app, cx| {
-            app.sidebar_scroll.set_offset(point(px(0.), px(-10000.)));
-            cx.notify();
-        });
-        vcx.run_until_parked();
-        assert_eq!(vcx.debug_bounds("sidebar-settings"), Some(footer));
-        app.update_in(&mut vcx, |app, window, cx| {
-            app.sidebar_search.update(cx, |input, cx| {
-                input.set_value("no-session-matches-this-query", window, cx);
-            });
-        });
-        vcx.run_until_parked();
-        assert_eq!(vcx.debug_bounds("sidebar-settings"), Some(footer));
-        vcx.simulate_click(footer.center(), gpui::Modifiers::none());
-        vcx.run_until_parked();
-        assert!(app.read_with(&vcx, |app, _| app.settings.is_some()));
-        vcx.simulate_keystrokes("escape");
-        vcx.run_until_parked();
-        vcx.simulate_keystrokes("secondary-,");
-        vcx.run_until_parked();
-        assert!(app.read_with(&vcx, |app, _| app.settings.is_some()));
     }
 }
 

@@ -1,5 +1,8 @@
 # Settings in the sidebar footer
 
+This records `5f69061`. See [Settings in the title bar](settings-titlebar.md)
+for the rollback and current placement.
+
 Settings sits outside the scrolling session list. Its muted label shares the
 session-title size (13px at a 16px UI base), with a 16px gear and a full-width,
 40px-high click target. It reuses the existing Settings action and shortcut.
@@ -8,7 +11,8 @@ Document headers budget only the visible titlebar tiles.
 
 ## Reproduce
 
-Before is `d3cd85f`; After is this branch. Both use a 1100 × 700 logical
+Before is `d3cd85f` and After is `5f69061`. Use the capture script from
+`5f69061` for this comparison. Both use a 1100 × 700 logical
 client at Windows 200% scale, English UI, 16px UI font, 15px terminal font,
 disabled cursor blinking and the same terminal directory. Each scene uses
 isolated temporary data. PrintWindow and posted input leave the real pointer
