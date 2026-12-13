@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.6 - 2026-12-12
+
+- Zoom Markdown and HTML images in a full-viewport lightbox via double-click or the corner expand button (cloudy-liu/hitty#88).
+- Highlight and follow the current reading section in Markdown Outline (cloudy-liu/hitty#83).
+- Speed up Markdown scrolling and simplify Outline rows with virtualized previews, shared parsed blocks, and background Mermaid rendering (cloudy-liu/hitty#84, cloudy-liu/hitty#87).
+- Return the Settings gear button to the upper-right title bar (cloudy-liu/hitty#85).
+- Preserve minimal crash reports for unhandled Windows native failures and first-launch panics (cloudy-liu/hitty#86).
+
+See the [release notes](docs/releases/hitty-v0.5.6.md) for scope and limitations.
+
 ## v0.5.5 - 2026-12-10
 
 - Manage, reorder, and customize sidebar quick launch entries (cloudy-liu/hitty#80).
