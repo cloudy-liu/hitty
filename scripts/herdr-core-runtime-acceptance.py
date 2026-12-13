@@ -158,9 +158,17 @@ fn main() {
                                 "daemon::hc::tests::real_core_roundtrip_when_installed", "--", "--exact", "--test-threads=1", "--nocapture"]),
         ("real-core-lifecycle", 5 if system == "windows" else 1, ["-p", "hitty-server", "--test", "herdr_engine", *target, "real_hc_", "--",
                                  "--skip", "real_hc_starts_cmder_with_isolated_history", "--test-threads=1", "--nocapture"]),
-        ("real-core-collaboration", 1, ["-p", "hitty-cli", "--test", "cli_e2e", *target]),
-        ("real-core-screen-permission", 2, ["-p", "hitty-cli", "--test", "cli_e2e", *target]),
     ]
+    cli_cases = {
+        "real-core-collaboration": ("ask_reaches", ["ask_reaches_the_agent_on_the_right_and_returns_its_answer"]),
+        "real-core-split-prompt": ("prompt_reaches", ["prompt_reaches_the_agent_cleanly_and_settles_from_done"]),
+        "real-core-screen-permission": ("screen_only_permission", [
+            "screen_only_permission_cancels_a_queued_ask",
+            "screen_only_permission_preserves_completed_delivery",
+        ]),
+    }
+    checks.extend((name, len(cases), ["-p", "hitty-cli", "--test", "cli_e2e", *target])
+                  for name, (_, cases) in cli_cases.items())
     report = {"version": VERSION, "platform": release, "sha256": actual, "session": session,
               "owned_runtime": str(owned), "temporary": str(temporary), "endpoints": str(endpoints),
               "scope": "private core, official distribution, lifecycle and controlled Agent collaboration; GUI/Cmder/genuine providers tested separately",
@@ -169,11 +177,11 @@ fn main() {
         for name, minimum_passes, options in checks:
             command = ["cargo", "test", "--locked", *options]
             check_env = env.copy()
-            if name in ("real-core-collaboration", "real-core-screen-permission"):
+            if name in cli_cases:
                 # The CLI harness routes its own adapter through this outer shim,
                 # keeping its daemon and terminals on the same private core that
                 # this script stops. It uses controlled Agent events, not providers.
-                case = "ask_reaches" if name == "real-core-collaboration" else "screen_only_permission"
+                case, _ = cli_cases[name]
                 check_env.update(HITTY_CLI_E2E_HC=str(shim), HITTY_TEST_FILTER=case)
             print(name, flush=True)
             with (evidence / (name + ".log")).open("wb") as log:
@@ -182,16 +190,10 @@ fn main() {
             output = (evidence / (name + ".log")).read_text(encoding="utf-8", errors="replace")
             counts = re.findall(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored;", output)
             passed = sum(map(int, counts))
-            if name == "real-core-collaboration":
-                # cli_e2e is an existing harness=false executable, so require its
-                # exact completed case instead of the standard libtest summary.
-                passed = len(re.findall(
-                    r"^test ask_reaches_the_agent_on_the_right_and_returns_its_answer \.\.\. ok$",
-                    output, re.MULTILINE))
-            elif name == "real-core-screen-permission":
-                passed = len(re.findall(
-                    r"^test screen_only_permission_(?:cancels_a_queued_ask|preserves_completed_delivery) \.\.\. ok$",
-                    output, re.MULTILINE))
+            if name in cli_cases:
+                # cli_e2e uses harness=false. Each expected case must finish.
+                completed = set(re.findall(r"^test (\w+) \.\.\. ok$", output, re.MULTILINE))
+                passed = len(completed.intersection(cli_cases[name][1]))
             report["checks"].append({"name": name, "command": command,
                                      "exit_code": result.returncode, "passed": passed})
             if result.returncode:

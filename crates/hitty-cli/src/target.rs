@@ -34,6 +34,10 @@ pub fn parse(s: &str) -> Result<Target> {
     if let Ok(pane) = address::parse_pane(s) {
         return Ok(Target::Pane(pane));
     }
+    // Accept the display name in pane commands without changing the hook slug.
+    if word == "qoder" {
+        return Ok(Target::Agent(CLIAgent::QoderCLI));
+    }
     // A `%` is someone writing a pane address, so the address error is the
     // useful one; `%claude` was never going to be an agent.
     if !s.starts_with('%')
@@ -305,6 +309,8 @@ mod tests {
         assert_eq!(parse("Up").unwrap(), Target::Direction(Direction::Up));
         assert_eq!(parse("claude").unwrap(), Target::Agent(CLIAgent::Claude));
         assert_eq!(parse("Codex").unwrap(), Target::Agent(CLIAgent::Codex));
+        assert_eq!(parse("Qoder").unwrap(), Target::Agent(CLIAgent::QoderCLI));
+        assert_eq!(parse("qodercli").unwrap(), parse("qoder").unwrap());
 
         let err = parse("the-other-one").unwrap_err().to_string();
         assert!(err.contains("left/right/up/down"), "{err}");

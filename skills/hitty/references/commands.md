@@ -10,7 +10,6 @@ you need; the table of contents mirrors the top-level grammar.
 - [`ws` — workspaces](#ws--workspaces)
 - [`tab` — tabs](#tab--tabs)
 - [`pane` — panes](#pane--panes)
-- [`worker` — owned background workers](#worker--owned-background-workers)
 - [`machine` — remotes](#machine--remotes)
 - [`server` — the daemon](#server--the-daemon)
 - [Not implemented yet](#not-implemented-yet)
@@ -221,8 +220,10 @@ Submits `MESSAGE` directly to the agent in another pane with no protocol wrapper
 verb across `herdr-core` and native panes.
 
 - `PANE` is `%42`, a side of the calling pane (`left`, `right`, `up`, `down`),
-  or an agent's name (`claude`, `codex`, `qoder`, …). Self-targeting and
-  unrecognized plain shells are refused.
+  or an agent's name (`claude`, `codex`, `qoder` or `qodercli`, …). Every agent
+  can initiate a new turn from its own split. Resolve relative to the caller.
+  Self-targeting and unrecognized plain shells are refused. If Hitty detects
+  that an editor has taken input, return control to the user.
 - Refuses agents that are mid-turn (`working`) or waiting on their user
   (`waiting` / `blocked`, exiting `3` without typing).
 - On `herdr-core` panes, calls `terminal.send` with `force: false`, no
@@ -476,28 +477,6 @@ Point the user at it; don't run it on your own initiative.
 `title` is the pane's current title — usually the running command, so it reads
 `claude`, `nvim`, `cargo` — which makes `pane ls --all --json` a quick way to
 find "the pane running X" without capturing anything.
-
-## `worker` — owned background workers
-
-Discover and control background `herdr-core` workers whose `parent` chain
-traces back to a primary `hc` pane owned by this Hitty profile. Primary Hitty
-panes and foreign `hc` terminals are excluded and refused. Passive discovery
-never starts a dormant `hc` daemon.
-
-| Command | Effect | JSON |
-|---|---|---|
-| `worker ls [--all]` | list owned background workers (live only by default; `--all` includes finished) | `{"workers":[{"terminal","name","parent","parent_pane","pane","visible","state","status","app","cwd","pid","argv","template","die_with_parent","turn","live_dependent_children"}]}` |
-| `worker show WORKER [--ws WORKSPACE] [--split %PANE (--h\|--v) [--ratio R]] [--activate]` | attach an owned live worker into a new tab or split without changing active tab/focus unless `--activate` is passed; idempotent when already shown | `{"pane","workspace","tab","already_visible","worker":{...}}` |
-| `worker park [WORKER\|%PANE]` | close the worker's view pane while keeping the background `hc` terminal live with its PID intact (defaults to `$HITTY_PANE`) | `{"pane","parked":true,"worker":{...}}` |
-| `worker end WORKER\|%PANE [--force]` | kill and remove an owned background worker and detach any visible view panes; refuses when live dependent children (`die_with_parent`) exist unless `--force` is passed | `{"terminal","name","ended":true,"detached_pane","affected_children":[...]}` |
-
-- **Park vs. end:** `worker park` detaches Hitty's temporary display view
-  without sending `terminal.kill` or `terminal.rm`; re-running `worker show`
-  reattaches to the same running `hc` terminal and PID. `worker end` stops the
-  underlying worker itself.
-- **Split targeting:** `--split %PANE` requires exactly one of `--h` or `--v`
-  (with optional `--ratio`, default `0.5`) and infers the target workspace from
-  `%PANE` (rejecting a mismatched `--ws`).
 
 ## `machine` — remotes
 

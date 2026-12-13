@@ -1,0 +1,5 @@
+PS C:\Users\cloudy\AppData\Local\Temp\hitty-bootstrap-smoke-lo0yqk3m> Write-Output ('BOOTSTRAP_' + 'OK')
+BOOTSTRAP_OK
+PS C:\Users\cloudy\AppData\Local\Temp\hitty-bootstrap-smoke-lo0yqk3m> Write-Output ('RECONNECT_' + 'OK')
+RECONNECT_OK
+PS C:\Users\cloudy\AppData\Local\Temp\hitty-bootstrap-smoke-lo0yqk3m>

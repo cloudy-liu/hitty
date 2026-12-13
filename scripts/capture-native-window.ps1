@@ -11,7 +11,7 @@
 # -Hover moves the synthetic pointer to the centre of the client area, -Click
 # also posts a left click there, and -MoveTo targets explicit client
 # coordinates in physical pixels.
-param([int]$ProcId, [string]$Out, [switch]$Click, [switch]$Hover, [string]$MoveTo = "", [int]$SettleMs = 1500)
+param([int]$ProcId, [string]$Out, [switch]$Click, [switch]$DoubleClick, [switch]$Hover, [string]$MoveTo = "", [int]$SettleMs = 1500)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -64,11 +64,17 @@ $x = [int](($c.R - $c.L) / 2); $y = [int](($c.B - $c.T) / 2)
 if ($MoveTo -ne "") { $parts = $MoveTo.Split(','); $x = [int]$parts[0]; $y = [int]$parts[1] }
 $lp = [IntPtr](($y -shl 16) -bor ($x -band 0xFFFF))
 $pointer = "none"
-if ($Click -or $Hover -or $MoveTo -ne "") {
+if ($Click -or $DoubleClick -or $Hover -or $MoveTo -ne "") {
   [void][WinCap]::PostMessage($hwnd, 0x200, [IntPtr]0, $lp); Start-Sleep -Milliseconds 120
   $pointer = "move=$x,$y"
 }
-if ($Click) {
+if ($DoubleClick) {
+  [void][WinCap]::PostMessage($hwnd, 0x201, [IntPtr]1, $lp); Start-Sleep -Milliseconds 40
+  [void][WinCap]::PostMessage($hwnd, 0x202, [IntPtr]0, $lp); Start-Sleep -Milliseconds 60
+  [void][WinCap]::PostMessage($hwnd, 0x201, [IntPtr]1, $lp); Start-Sleep -Milliseconds 40
+  [void][WinCap]::PostMessage($hwnd, 0x202, [IntPtr]0, $lp)
+  $pointer = "dblclick=$x,$y"
+} elseif ($Click) {
   [void][WinCap]::PostMessage($hwnd, 0x201, [IntPtr]1, $lp); Start-Sleep -Milliseconds 60
   [void][WinCap]::PostMessage($hwnd, 0x202, [IntPtr]0, $lp)
   $pointer = "click=$x,$y"

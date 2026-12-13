@@ -8,12 +8,29 @@
 - Preserve hc terminal identity through reconnects and backend selection
   changes, report the actual engine, and retain disconnected close requests
   (cloudy-liu/hitty#46).
-- Add `hitty ask` and `hitty peers` to target neighboring Agents, return a
-  complete answer correlated to the request, and resume waiting without
-  sending the task again. Permission prompts stay with the user
-  (cloudy-liu/hitty#46).
-- Keep pinned folders visible when their last session closes
-  (cloudy-liu/hitty#72).
+- Find neighboring Agents with `hitty peers`, send review requests with
+  `hitty prompt`, and inspect the target pane without resending the task.
+  Permission prompts stay with the user (cloudy-liu/hitty#46).
+
+## v0.5.6 - 2026-12-12
+
+- Zoom Markdown and HTML images in a full-viewport lightbox via double-click or the corner expand button (cloudy-liu/hitty#88).
+- Highlight and follow the current reading section in Markdown Outline (cloudy-liu/hitty#83).
+- Speed up Markdown scrolling and simplify Outline rows with virtualized previews, shared parsed blocks, and background Mermaid rendering (cloudy-liu/hitty#84, cloudy-liu/hitty#87).
+- Return the Settings gear button to the upper-right title bar (cloudy-liu/hitty#85).
+- Preserve minimal crash reports for unhandled Windows native failures and first-launch panics (cloudy-liu/hitty#86).
+
+See the [release notes](docs/releases/hitty-v0.5.6.md) for scope and limitations.
+
+## v0.5.5 - 2026-12-10
+
+- Manage, reorder, and customize sidebar quick launch entries (cloudy-liu/hitty#80).
+- Identify symbolic links in Files at a glance with a curved arrow (cloudy-liu/hitty#81).
+- Open Settings from the fixed session sidebar footer (cloudy-liu/hitty#78).
+- Keep local folders visible after their last session closes (cloudy-liu/hitty#72).
+- Refresh sidebar Git Diff totals automatically after commits (cloudy-liu/hitty#79).
+
+See the [release notes](docs/releases/hitty-v0.5.5.md) for scope and limitations.
 
 ## v0.5.4 - 2026-11-27
 

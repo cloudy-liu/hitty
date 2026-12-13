@@ -6,6 +6,27 @@ are tracked separately; acceptance below is required, not a statement of results
 Tracker: existing issue #23 and implementation PR #46. PR #48 is integrated into
 that delivery. Reuse these records; do not open new issues or PRs for this work.
 
+## PR #46 delivery scope (2026-12-12)
+
+The maintainer narrowed this delivery to everyday communication between
+visible local splits through the explicitly activated Hitty skill. This takes
+precedence over the broader delivery matrix below for #46.
+
+- Any split can initiate a request. Resolve a direction from that caller,
+  optionally match an agent by name, and use the same pane for follow-up reads.
+- Support a one-way instruction, a review with a bounded wait and a summary
+  of visible results, and read-only progress checks. Demonstrate successive
+  requests and a separately initiated request in the reverse direction.
+- When requested, open a visible split, launch the chosen interactive agent
+  and confirm readiness before assigning a task. Leave permission decisions
+  and user drafts untouched. Refuse plain shells and suspended agent input.
+
+Full Herdr TUI parity, background worker management, worktree automation,
+general layout controls and hook-correlated complete answers are outside
+this workflow. Their separate correctness requirements still apply wherever
+those features are shipped. Existing implementation and acceptance records
+below document the earlier, broader plan.
+
 ## App/core responsibility boundary (accepted 2026-12-03)
 
 Hitty follows herdr-app's upper-layer boundary. It owns the workbench, visible

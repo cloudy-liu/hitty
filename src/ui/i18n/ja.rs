@@ -88,6 +88,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::TreeDirUnreadable => "読み取れません",
         L10nKey::TreeSearchCapped => "最初の {n} 件のみ",
         L10nKey::TreeSearchFailed => "検索に失敗しました",
+        L10nKey::TreeSymbolicLink => "シンボリックリンク",
         L10nKey::FileChangedOnDisk => "ディスク上でファイルが変更されました",
         L10nKey::Reload => "再読み込み",
         L10nKey::KeepMine => "自分の変更を保持",
@@ -273,6 +274,11 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::MarkdownDiagramInlineHint => "ドラッグで移動 · Ctrl+ホイールで拡大・縮小",
         L10nKey::MarkdownDiagramInlineMacHint => "ドラッグで移動 · ⌘+ホイールで拡大・縮小",
         L10nKey::MarkdownDiagramExpandedHint => "ドラッグで移動 · ホイールで拡大・縮小",
+        L10nKey::MarkdownImageDefaultTitle => "画像",
+        L10nKey::MarkdownZoomImage => "画像を拡大（ダブルクリック）",
+        L10nKey::MarkdownImageZoomIn => "拡大",
+        L10nKey::MarkdownImageZoomOut => "縮小",
+        L10nKey::MarkdownImageResetZoom => "ズームをリセット",
         L10nKey::ThemeDuplicateFailed => "テーマを複製できませんでした",
         L10nKey::ThemeSaveFailed => "テーマを保存できませんでした",
         L10nKey::OpenInFileManagerFailed => "{path} を開けませんでした",
@@ -616,18 +622,36 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsAgentsIntroDesc => {
             "フックにより、これらのエージェントを実行するペインの状態（作業中 / 待機中 / 完了）がタブバーに表示されます。Hitty 内でのみ有効"
         }
-        L10nKey::SettingsAgentLaunchHeading => "クイック起動コマンド",
+        L10nKey::SettingsAgentLaunchHeading => "クイック起動",
         L10nKey::SettingsAgentLaunchDesc => {
-            "サイドバーのディレクトリ見出しにある + ボタンからエージェントを起動するときに実行するコマンド。空欄の場合はデフォルトコマンドを使用します。"
+            "サイドバーのディレクトリ見出し + メニューの起動項目です。ドラッグでの並び替え、コマンド編集、カスタム追加ができます。"
         }
-        L10nKey::SettingsAgentLaunchDefault => "デフォルト: {command}",
-        L10nKey::SettingsAgentLaunchReset => "デフォルトコマンドに戻す",
-        L10nKey::SettingsAgentLaunchEmpty => {
-            "PATH 上にサポート対象の CLI エージェントが見つかりませんでした。"
+        L10nKey::SettingsLauncherModeAuto => "自動検出",
+        L10nKey::SettingsLauncherModeCustom => "カスタム",
+        L10nKey::SettingsLauncherAdd => "追加",
+        L10nKey::SettingsLauncherAddInstalled => "インストール済み",
+        L10nKey::SettingsLauncherAddOther => "その他のエージェント",
+        L10nKey::SettingsLauncherAddCustom => "カスタムコマンド…",
+        L10nKey::SettingsLauncherScan => "インストール済みエージェントをスキャン",
+        L10nKey::SettingsLauncherRestoreDefaults => "デフォルトに戻す",
+        L10nKey::SettingsLauncherIconAuto => "自動検出",
+        L10nKey::SettingsLauncherIconTerminal => "ターミナル",
+        L10nKey::SettingsLauncherNamePlaceholder => "表示名",
+        L10nKey::SettingsLauncherCommandPlaceholder => "コマンド（例: codex --yolo）",
+        L10nKey::SettingsLauncherCommandRequired => "コマンドを入力してください",
+        L10nKey::SettingsLauncherDragTooltip => "ドラッグで並び替え",
+        L10nKey::SettingsLauncherDuplicate => "複製",
+        L10nKey::SettingsLauncherEmpty => {
+            "ランチャーがありません。+ をクリックすると直接ターミナルを開きます。"
         }
+        L10nKey::SettingsLauncherScanAdded => "{names} を追加しました",
+        L10nKey::SettingsLauncherScanUpToDate => {
+            "インストール済みのエージェントはすべて登録済みです。"
+        }
+        L10nKey::SettingsLauncherRestored => "自動検出のデフォルトに戻しました。",
         L10nKey::SettingsAgentHooksHeading => "ステータスフック",
         L10nKey::SettingsSearchAgentLaunchKeywords => {
-            "クイック起動 コマンド 引数 yolo エイリアス サイドバー プラス codex claude"
+            "クイック起動 ランチャー コマンド 引数 yolo エイリアス サイドバー プラス カスタム 追加 削除 並び替え"
         }
         L10nKey::SettingsReadingAgentConfig => "このマシンのエージェント設定を読み込んでいます…",
         L10nKey::SettingsStatusNotInstalled => "未インストール",
@@ -2066,6 +2090,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SidebarNewTabHere => "ここに新しいタブ",
         L10nKey::SidebarNewTabIn => "{name} に新しいタブ",
         L10nKey::SidebarLaunchTerminal => "ターミナル",
+        L10nKey::SidebarManageLaunchers => "ランチャーを管理…",
         L10nKey::SidebarCollapseOthers => "他を折りたたむ",
         L10nKey::SidebarCollapseAll => "すべて折りたたむ",
         L10nKey::SidebarExpandAll => "すべて展開",

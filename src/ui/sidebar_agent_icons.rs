@@ -306,6 +306,27 @@ pub(crate) fn agent_icon(
     }
 }
 
+/// Renders an icon for a launcher entry: the agent's configured artwork when
+/// resolved, or the generic terminal glyph for custom/terminal entries.
+pub(crate) fn launcher_icon(
+    agent: Option<CLIAgent>,
+    claude: &Option<ImageSource>,
+    size: f32,
+    cx: &App,
+) -> AnyElement {
+    match agent {
+        Some(agent) => {
+            let artwork = selected_product_icon(agent, claude, cx.global::<Config>());
+            agent_icon(agent, artwork, size, cx)
+        }
+        None => Icon::empty()
+            .path("icons/terminal.svg")
+            .size(px((size - 2.).max(12.)))
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
+    }
+}
+
 fn ordered_agents() -> Vec<CLIAgent> {
     use CLIAgent::{Aider, Amp, Auggie, Droid, Goose};
 

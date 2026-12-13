@@ -145,6 +145,8 @@ pub struct SearchHit {
     pub name: String,
     pub path: PathBuf,
     pub is_dir: bool,
+    #[serde(default)]
+    pub is_symlink: bool,
     pub ignored: bool,
 }
 
@@ -461,10 +463,20 @@ mod tests {
             name: "a.rs".into(),
             path: PathBuf::from("/tmp/a.rs"),
             is_dir: false,
+            is_symlink: true,
             ignored: true,
         };
         let back: SearchHit = serde_json::from_str(&serde_json::to_string(&h).unwrap()).unwrap();
         assert_eq!(back, h);
+    }
+
+    #[test]
+    fn search_hits_from_older_hosts_default_to_an_ordinary_entry() {
+        let hit: SearchHit = serde_json::from_str(
+            r#"{"name":"a.rs","path":"/tmp/a.rs","is_dir":false,"ignored":false}"#,
+        )
+        .unwrap();
+        assert!(!hit.is_symlink);
     }
 
     #[test]

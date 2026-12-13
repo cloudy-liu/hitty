@@ -156,12 +156,18 @@ pub(crate) fn foreground_agent_input(
     else {
         return (None, false);
     };
-    let input = console_input(pid);
+    // A detached Hitty server cannot always query another console's mode.
+    // In that case require the exact input object inherited from this pane's
+    // shell. A matching pipe shared only by an agent and its tools won't do.
+    let input = stdin_handle(pid).filter(|input| {
+        let mut mode = 0;
+        let is_console =
+            unsafe { windows_sys::Win32::System::Console::GetConsoleMode(input.0, &mut mode) != 0 };
+        is_console || stdin_handle(shell_pid).is_some_and(|shell| input.same_as(&shell))
+    });
     let suspended = agent_input_suspended_with(&procs, pid, |child| {
         let Some(input) = &input else { return false };
-        console_input(child).is_some_and(|child_input| unsafe {
-            windows_sys::Win32::Foundation::CompareObjectHandles(input.0, child_input.0) != 0
-        })
+        stdin_handle(child).is_some_and(|child_input| input.same_as(&child_input))
     });
     (Some((agent, Vec::new())), suspended)
 }
@@ -185,9 +191,15 @@ fn agent_input_suspended_with(
         .any(|(_, pid, _)| shares_input(pid))
 }
 
-struct ConsoleInput(windows_sys::Win32::Foundation::HANDLE);
+struct StdinHandle(windows_sys::Win32::Foundation::HANDLE);
 
-impl Drop for ConsoleInput {
+impl StdinHandle {
+    fn same_as(&self, other: &Self) -> bool {
+        unsafe { windows_sys::Win32::Foundation::CompareObjectHandles(self.0, other.0) != 0 }
+    }
+}
+
+impl Drop for StdinHandle {
     fn drop(&mut self) {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
@@ -195,9 +207,8 @@ impl Drop for ConsoleInput {
     }
 }
 
-fn console_input(pid: u32) -> Option<ConsoleInput> {
+fn stdin_handle(pid: u32) -> Option<StdinHandle> {
     use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle};
-    use windows_sys::Win32::System::Console::GetConsoleMode;
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION,
@@ -284,9 +295,7 @@ fn console_input(pid: u32) -> Option<ConsoleInput> {
             {
                 return None;
             }
-            let input = ConsoleInput(handle);
-            let mut mode = 0;
-            (GetConsoleMode(input.0, &mut mode) != 0).then_some(input)
+            Some(StdinHandle(handle))
         })();
         CloseHandle(process);
         result

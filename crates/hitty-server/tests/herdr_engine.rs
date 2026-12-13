@@ -169,7 +169,12 @@ impl Instance {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        hide_console(&mut command);
+        #[cfg(windows)]
+        {
+            // Exercise the same detached server as hitty server start.
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(hitty_core::daemon::spawn::DAEMON_CREATION_FLAGS);
+        }
         self.child = Some(command.spawn().unwrap());
         let deadline = Instant::now() + Duration::from_secs(30);
         while self.panes().version().is_err() {
@@ -1351,6 +1356,14 @@ fn real_hc_reports_external_editor_input_ownership() {
     let agent = console_agent(instance.dir.path());
     instance.start();
     let mut pane = instance.spawn();
+    let panes = instance.panes().list().unwrap();
+    let runtime = &panes
+        .iter()
+        .find(|p| p.pane_id == pane.pane_id())
+        .unwrap()
+        .runtime;
+    assert_eq!(runtime.engine, "herdr-core");
+    assert!(runtime.terminal.is_some());
     pane.input(format!("\"{}\"\r", agent.display()).as_bytes())
         .unwrap();
     // Agent detection is throttled and runs on output. Keep the fixture
@@ -1395,6 +1408,21 @@ fn real_hc_reports_external_editor_input_ownership() {
             }
         }
         if expected {
+            use hitty_core::client::ControlClient;
+            use hitty_core::daemon::control::{ControlHello, ControlRequest};
+            let client = ControlClient::connect_at(
+                &instance.dir.path().join("control.port"),
+                &ControlHello::host_rpc("editor-test", "editor-test"),
+            )
+            .unwrap();
+            let err = client
+                .request(ControlRequest::AgentPrompt {
+                    pane: pane.pane_id(),
+                    text: "Do not submit this to the editor".into(),
+                    caller: "hitty-prompt-editor-test".into(),
+                })
+                .expect_err("prompt must respect suspended agent input");
+            assert!(err.to_string().contains("another program owns"), "{err}");
             pane.input(b"return\r").unwrap();
         }
     }

@@ -35,7 +35,15 @@ use crate::ui::{
     app::HittyApp,
     host_ops::{HostOps, SharedHost},
 };
-use gpui_component::{WindowExt as _, text::TextViewImageSource};
+use gpui_component::{WindowExt as _, text::TextViewImageSource, tooltip::Tooltip};
+
+#[derive(Clone)]
+struct MarkdownImageBlock {
+    url: gpui::SharedUri,
+    alt: SharedString,
+    title: Option<SharedString>,
+    offset: usize,
+}
 
 fn extensions() -> gpui_component::text::MarkdownExtensions {
     static EXTENSIONS: std::sync::OnceLock<gpui_component::text::MarkdownExtensions> =
@@ -52,13 +60,31 @@ fn extensions() -> gpui_component::text::MarkdownExtensions {
                     let [Node::Image(image)] = paragraph.children.as_slice() else {
                         return None;
                     };
-                    if !image.url.starts_with("hitty-mermaid://") {
-                        return None;
+                    if image.url.starts_with("hitty-mermaid://") {
+                        return Some(
+                            MarkdownNode::new("mermaid-diagram", image.url.clone())
+                                .text("Mermaid diagram")
+                                .markdown(cx.node_source(node).unwrap_or_default()),
+                        );
                     }
+                    let offset = node
+                        .position()
+                        .map(|position| cx.offset() + position.start.offset)
+                        .unwrap_or(0);
+                    let alt: SharedString = image.alt.clone().into();
+                    let title = image.title.clone().map(SharedString::from);
                     Some(
-                        MarkdownNode::new("mermaid-diagram", image.url.clone())
-                            .text("Mermaid diagram")
-                            .markdown(cx.node_source(node).unwrap_or_default()),
+                        MarkdownNode::new(
+                            "markdown-image",
+                            MarkdownImageBlock {
+                                url: image.url.clone().into(),
+                                alt: alt.clone(),
+                                title,
+                                offset,
+                            },
+                        )
+                        .text(alt)
+                        .markdown(cx.node_source(node).unwrap_or_default()),
                     )
                 })
         })
@@ -536,12 +562,12 @@ fn align_one_light_code_background(
 }
 
 #[derive(Clone)]
-struct ReadingScrollHandle {
-    list: gpui::ListState,
-    viewport: ScrollHandle,
+pub(crate) struct ListScrollHandle {
+    pub(crate) list: gpui::ListState,
+    pub(crate) viewport: ScrollHandle,
 }
 
-impl ScrollbarHandle for ReadingScrollHandle {
+impl ScrollbarHandle for ListScrollHandle {
     fn offset(&self) -> gpui::Point<Pixels> {
         self.list.scroll_px_offset_for_scrollbar()
     }
@@ -568,7 +594,9 @@ pub(crate) struct MarkdownPreview {
     path: PathBuf,
     app: gpui::WeakEntity<HittyApp>,
     images: HashMap<PathBuf, TextViewImageSource>,
+    image_sizes: HashMap<PathBuf, (u32, u32)>,
     diagrams: HashMap<String, TextViewImageSource>,
+    diagram_sources: Vec<SharedString>,
     diagram_views: HashMap<String, Entity<crate::ui::markdown_mermaid::DiagramViewer>>,
     diagram_subscriptions: Vec<Subscription>,
     reading_extensions: MarkdownExtensions,
@@ -601,10 +629,23 @@ impl MarkdownPreview {
     }
 
     #[cfg(feature = "markdown-visual-tests")]
+    pub(crate) fn raster_counts_for_profile(&self, cx: &App) -> (usize, usize) {
+        let requested = self
+            .diagram_views
+            .values()
+            .map(|viewer| viewer.read(cx))
+            .filter(|viewer| viewer.raster_requested_for_profile());
+        let ready = requested
+            .clone()
+            .filter(|viewer| viewer.raster_ready_for_profile())
+            .count();
+        (ready, requested.count())
+    }
+
+    #[cfg(feature = "markdown-visual-tests")]
     pub(crate) fn diagram_for_profile(
         &self,
         index: usize,
-        cx: &App,
     ) -> (gpui::ImageSource, SharedString, f32) {
         let TextViewImageSource::Ready(image) = &self.diagrams[&format!("hitty-mermaid://{index}")]
         else {
@@ -615,13 +656,7 @@ impl MarkdownPreview {
         };
         let aspect =
             crate::ui::markdown_mermaid::aspect_ratio(&String::from_utf8_lossy(&data.bytes));
-        let content = self.source.read(cx).text().to_string();
-        let code = Self::mermaid_fences()
-            .captures_iter(&content)
-            .nth(index)
-            .unwrap()[1]
-            .to_owned();
-        (image.clone(), code.into(), aspect)
+        (image.clone(), self.diagram_sources[index].clone(), aspect)
     }
 
     pub(crate) fn is_loading(&self, cx: &App) -> bool {
@@ -637,15 +672,10 @@ impl MarkdownPreview {
         cx: &mut Context<Self>,
     ) -> Self {
         let content = source.read(cx).text().to_string();
-        let reading_content = markdown_frontmatter::preprocess(&content);
-        let processed_content = if mermaid_enabled {
-            Self::mermaid_placeholders(&reading_content).0
-        } else {
-            reading_content.into_owned()
-        };
         let owner = cx.weak_entity();
-        let reading_extensions =
-            extensions().block_renderer("mermaid-diagram", move |node, _, cx| {
+        let image_owner = cx.weak_entity();
+        let reading_extensions = extensions()
+            .block_renderer("mermaid-diagram", move |node, _, cx| {
                 let viewer = owner
                     .update(cx, |this, cx| this.diagram_view(node, cx))
                     .ok()
@@ -655,16 +685,15 @@ impl MarkdownPreview {
                     .w_full()
                     .when(loading, |el| el.child("Mermaid diagram …"))
                     .children(viewer)
+            })
+            .block_renderer("markdown-image", move |node, _, cx| {
+                image_owner
+                    .update(cx, |this, cx| this.render_markdown_image(node, cx))
+                    .unwrap_or_else(|_| div().into_any_element())
             });
         let text = cx.new(|cx| {
-            // Use the component's streaming parser for the initial document.
-            // Parsing markdown-rs on the UI thread delays the click response;
-            // this reading pane owns its scroll extent and can reflow when the
-            // background parse lands (unlike an item measured by an outer list).
-            let mut text =
-                TextViewState::markdown_with_extensions("", reading_extensions.clone(), cx);
-            text.push_str(&processed_content, cx);
-            text
+            TextViewState::markdown_with_extensions("", reading_extensions.clone(), cx)
+                .background_code_highlighting()
         });
         let subscriptions = vec![
             cx.observe_global::<Registry>(|_, cx| cx.notify()),
@@ -684,7 +713,9 @@ impl MarkdownPreview {
             path,
             app,
             images: HashMap::new(),
+            image_sizes: HashMap::new(),
             diagrams: HashMap::new(),
+            diagram_sources: Vec::new(),
             diagram_views: HashMap::new(),
             diagram_subscriptions: Vec::new(),
             reading_extensions,
@@ -702,12 +733,12 @@ impl MarkdownPreview {
             style: TextViewStyle::default(),
             available_fonts: None,
             mermaid_enabled,
-            virtualized: content.len() >= 32 * 1024,
+            virtualized: false,
             diagram_generation: 0,
             diagram_task: None,
             _subscriptions: subscriptions,
         };
-        this.start_diagrams(content, cx);
+        this.start_diagrams(content, true, cx);
         this
     }
 
@@ -733,10 +764,7 @@ impl MarkdownPreview {
             .strip_prefix("hitty-mermaid://")?
             .parse::<usize>()
             .ok()?;
-        let source = self.source.read(cx).text().to_string();
-        let code = Self::mermaid_fences().captures_iter(&source).nth(index)?[1]
-            .to_owned()
-            .into();
+        let code = self.diagram_sources.get(index)?.clone();
         let viewer =
             cx.new(|_| crate::ui::markdown_mermaid::DiagramViewer::new(image, code, aspect, false));
         // Invalidate the reading pane's cache when an inline viewport changes.
@@ -759,11 +787,12 @@ impl MarkdownPreview {
                 source.remove_asset(cx);
             }
         }
+        self.image_sizes.clear();
         self.image_bytes = 0;
         self.last_position = None;
         self.restore_position = None;
         let content = self.source.read(cx).text().to_string();
-        self.start_diagrams(content, cx);
+        self.start_diagrams(content, false, cx);
         cx.notify();
     }
 
@@ -788,6 +817,84 @@ impl MarkdownPreview {
         cx.notify();
     }
 
+    pub(crate) fn outline_heading(
+        &self,
+        headings: &[(crate::ui::outline::Heading, usize)],
+        cx: &App,
+    ) -> Option<String> {
+        let text = self.text.read(cx);
+        let list = self.virtualized.then(|| text.list_state());
+        let (viewport, offset, max) = if let Some(list) = &list {
+            (
+                list.viewport_bounds(),
+                list.scroll_px_offset_for_scrollbar(),
+                list.max_offset_for_scrollbar(),
+            )
+        } else {
+            (
+                self.scroll.bounds(),
+                self.scroll.offset(),
+                self.scroll.max_offset(),
+            )
+        };
+        if viewport.size.height <= px(0.) || self.is_loading(cx) {
+            return None;
+        }
+        // Anchor navigation places headings 12px below the viewport top. Keep
+        // that same reading line, including a pixel for layout rounding.
+        let top = viewport.top() + px(13.);
+        // A virtual list's scrollbar maximum excludes its padding, so its
+        // actual end can lie beyond that maximum. Confirm the last item's
+        // bottom too: the maximum is frozen while dragging the scrollbar.
+        let at_end = max.y > px(0.)
+            && offset.y <= -max.y + px(1.)
+            && list.as_ref().is_none_or(|list| {
+                list.item_count()
+                    .checked_sub(1)
+                    .and_then(|index| list.bounds_for_item(index))
+                    .is_some_and(|bounds| {
+                        bounds.bottom() > viewport.top()
+                            && bounds.bottom() <= viewport.bottom() + px(1.)
+                    })
+            });
+        if at_end {
+            return headings.last().map(|(heading, _)| heading.anchor.clone());
+        }
+        let active = if let Some(list) = &list {
+            // Only headings in the current visible block need painted bounds.
+            // Earlier virtual blocks can retain stale coordinates after a jump.
+            let first_visible =
+                headings.partition_point(|(_, index)| *index < list.logical_scroll_top().item_ix);
+            let mut active = first_visible.checked_sub(1);
+            for (offset, (heading, index)) in headings[first_visible..].iter().enumerate() {
+                if list.item_is_below_viewport(*index) != Some(false) {
+                    break;
+                }
+                if let Some(bounds) = text.anchor_bounds(&heading.anchor) {
+                    if bounds.top() > top {
+                        break;
+                    }
+                    active = Some(first_visible + offset);
+                }
+            }
+            active.and_then(|index| headings.get(index))
+        } else {
+            headings.iter().rev().find(|(heading, _)| {
+                text.anchor_bounds(&heading.anchor)
+                    .is_some_and(|bounds| bounds.top() <= top)
+            })
+        };
+        active
+            .or_else(|| headings.first())
+            .map(|(heading, _)| heading.anchor.clone())
+    }
+
+    fn sync_outline_position(&self, cx: &mut Context<Self>) {
+        let _ = self.app.update(cx, |app, cx| {
+            app.sync_markdown_outline_position(self.source.entity_id(), self, cx)
+        });
+    }
+
     fn open_link(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         match markdown_document::resolve(&self.path, target, self.host.id().is_local()) {
             Ok(Target::Web(url)) => cx.open_url(&url),
@@ -800,6 +907,216 @@ impl MarkdownPreview {
             }
             Err(error) => window.push_notification(error, cx),
         }
+    }
+
+    fn resolve_image_key(&self, url: &str) -> Result<PathBuf, String> {
+        match markdown_document::resolve(&self.path, url, self.host.id().is_local()) {
+            Ok(Target::Web(url)) => Ok(PathBuf::from(url)),
+            Ok(Target::File { path, .. }) => Ok(path),
+            Ok(Target::Anchor(_)) => Err("image has no resource path".into()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn open_image_viewer(
+        &self,
+        url: &str,
+        title: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(key) = self.resolve_image_key(url) else {
+            return;
+        };
+        let Some(TextViewImageSource::Ready(source)) = self.images.get(&key).cloned() else {
+            return;
+        };
+        let natural_size = self.image_sizes.get(&key).copied();
+        crate::ui::markdown_image::open_image(source, title, natural_size, window, cx);
+    }
+
+    fn render_markdown_image(
+        &mut self,
+        node: &MarkdownNode,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let Some(block) = node.data::<MarkdownImageBlock>().cloned() else {
+            return div().into_any_element();
+        };
+        let display_alt: SharedString = if block.alt.is_empty() {
+            block
+                .title
+                .clone()
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| t(L10nKey::MarkdownImageDefaultTitle).into())
+        } else {
+            block.alt.clone()
+        };
+        let viewer_title: SharedString = if !block.alt.is_empty() {
+            block.alt.clone()
+        } else {
+            block.title.clone().unwrap_or_default()
+        };
+        let source = self.image_source(&block.url, cx);
+        let natural_size = self
+            .resolve_image_key(block.url.as_ref())
+            .ok()
+            .and_then(|key| self.image_sizes.get(&key).copied());
+        match source {
+            TextViewImageSource::Ready(image) => {
+                let failed = display_alt.clone();
+                let loading = display_alt.clone();
+                let double_click_owner = cx.weak_entity();
+                let double_click_url = block.url.clone();
+                let double_click_title = viewer_title.clone();
+                let show_button = crate::ui::markdown_image::show_inline_action(natural_size);
+                let button_owner = cx.weak_entity();
+                let button_url = block.url.clone();
+                let button_title = viewer_title;
+                let offset = block.offset;
+                div()
+                    .flex()
+                    .w_full()
+                    .child(
+                        div()
+                            .id(("markdown-image", offset))
+                            .debug_selector(|| "markdown-image".into())
+                            .group("markdown-image")
+                            .relative()
+                            .max_w(relative(1.))
+                            .cursor_pointer()
+                            .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+                                if event.click_count == 2 {
+                                    window.end_text_selection(cx);
+                                    cx.stop_propagation();
+                                    let _ = double_click_owner.update(cx, |this, cx| {
+                                        this.open_image_viewer(
+                                            double_click_url.as_ref(),
+                                            double_click_title.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            })
+                            .child(
+                                gpui::img(image)
+                                    .id(("markdown-image-img", offset))
+                                    .object_fit(gpui::ObjectFit::Contain)
+                                    .max_w(relative(1.))
+                                    .with_loading(move || {
+                                        div()
+                                            .whitespace_nowrap()
+                                            .child(format!("{loading} …"))
+                                            .into_any_element()
+                                    })
+                                    .with_fallback(move || {
+                                        div()
+                                            .whitespace_nowrap()
+                                            .child(format!("[{failed}]"))
+                                            .into_any_element()
+                                    }),
+                            )
+                            .when(show_button, |el| {
+                                el.child(
+                                    div()
+                                        .absolute()
+                                        .top_2()
+                                        .right_2()
+                                        .invisible()
+                                        .group_hover("markdown-image", |style| style.visible())
+                                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .child(
+                                            crate::ui::markdown_image::inline_zoom_button(
+                                                ("markdown-image-expand", offset),
+                                                cx,
+                                            )
+                                            .debug_selector(|| "markdown-image-expand".into())
+                                            .on_click(
+                                                move |_, window, cx| {
+                                                    window.end_text_selection(cx);
+                                                    cx.stop_propagation();
+                                                    let _ = button_owner.update(cx, |this, cx| {
+                                                        this.open_image_viewer(
+                                                            button_url.as_ref(),
+                                                            button_title.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                },
+                                            ),
+                                        ),
+                                )
+                            }),
+                    )
+                    .into_any_element()
+            }
+            TextViewImageSource::Loading => div()
+                .whitespace_nowrap()
+                .child(format!("{display_alt} …"))
+                .into_any_element(),
+            TextViewImageSource::Failed(error) => div()
+                .id(("markdown-image-error", block.offset))
+                .whitespace_nowrap()
+                .child(format!("[{display_alt}]"))
+                .tooltip(move |window, cx| Tooltip::new(error.clone()).build(window, cx))
+                .into_any_element(),
+        }
+    }
+
+    fn render_image_action(
+        &self,
+        url: &gpui::SharedUri,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if url.starts_with("hitty-mermaid://") {
+            return None;
+        }
+        let key = self.resolve_image_key(url.as_ref()).ok()?;
+        if !matches!(self.images.get(&key), Some(TextViewImageSource::Ready(_))) {
+            return None;
+        }
+        let natural_size = self.image_sizes.get(&key).copied();
+        if !crate::ui::markdown_image::show_inline_action(natural_size) {
+            return None;
+        }
+        let owner = cx.weak_entity();
+        let target_url = url.clone();
+        let fallback_title: SharedString = key
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(ToOwned::to_owned)
+            .unwrap_or_default()
+            .into();
+        Some(
+            div()
+                .m_2()
+                .opacity(0.8)
+                .hover(|style| style.opacity(1.0))
+                .child(
+                    crate::ui::markdown_image::inline_zoom_button(
+                        SharedString::from(format!("image-action-{}", url)),
+                        cx,
+                    )
+                    .debug_selector(|| "markdown-inline-image-expand".into())
+                    .on_click(move |_, window, cx| {
+                        window.end_text_selection(cx);
+                        cx.stop_propagation();
+                        let _ = owner.update(cx, |this, cx| {
+                            this.open_image_viewer(
+                                target_url.as_ref(),
+                                fallback_title.clone(),
+                                window,
+                                cx,
+                            );
+                        });
+                    }),
+                )
+                .into_any_element(),
+        )
     }
 
     fn image_source(
@@ -860,6 +1177,9 @@ impl MarkdownPreview {
                 let image = match result {
                     Ok((source, cost)) if this.image_bytes + cost <= 32 * 1024 * 1024 => {
                         this.image_bytes += cost;
+                        if let Some(dimensions) = source.dimensions() {
+                            this.image_sizes.insert(path.clone(), dimensions);
+                        }
                         TextViewImageSource::Ready(source.into_source())
                     }
                     Ok(_) => {
@@ -893,6 +1213,11 @@ impl MarkdownPreview {
             list.reset(list.item_count());
             list.scroll_to(position);
         }
+    }
+
+    #[cfg(any(test, feature = "markdown-visual-tests"))]
+    pub(crate) fn profile_is_virtualized(&self) -> bool {
+        self.virtualized
     }
 
     #[cfg(any(test, feature = "markdown-visual-tests"))]
@@ -1016,31 +1341,31 @@ impl MarkdownPreview {
         &MERMAID_FENCE
     }
 
-    fn mermaid_placeholders(content: &str) -> (String, usize) {
-        let mut count = 0;
-        let processed = Self::mermaid_fences()
-            .replace_all(content, |_: &regex::Captures| {
-                let image = format!("\n![Mermaid diagram](hitty-mermaid://{count})\n");
-                count += 1;
-                image
-            })
-            .into_owned();
-        (processed, count)
+    fn mermaid_placeholders(content: &str) -> (std::borrow::Cow<'_, str>, Vec<SharedString>) {
+        let mut sources = Vec::new();
+        let processed = Self::mermaid_fences().replace_all(content, |caps: &regex::Captures| {
+            let count = sources.len();
+            sources.push(caps[1].to_owned().into());
+            format!("\n![Mermaid diagram](hitty-mermaid://{count})\n")
+        });
+        (processed, sources)
     }
 
-    fn start_diagrams(&mut self, content: String, cx: &mut Context<Self>) {
+    fn start_diagrams(&mut self, content: String, initial: bool, cx: &mut Context<Self>) {
         self.restore_position = self.reading_position(cx).or(self.last_position);
-        self.virtualized = content.len() >= 32 * 1024;
-        let content = markdown_frontmatter::preprocess(&content).into_owned();
+        self.virtualized = content.len() >= 8 * 1024;
+        let content = markdown_frontmatter::preprocess(&content);
         self.diagram_generation = self.diagram_generation.wrapping_add(1);
         self.diagram_task.take();
         self.diagram_views.clear();
         self.diagram_subscriptions.clear();
-        let (processed, count) = if self.mermaid_enabled {
+        let (processed, sources) = if self.mermaid_enabled {
             Self::mermaid_placeholders(&content)
         } else {
-            (content.clone(), 0)
+            (std::borrow::Cow::Borrowed(content.as_ref()), Vec::new())
         };
+        let count = sources.len();
+        self.diagram_sources = sources;
         for image in self.diagrams.values() {
             if let TextViewImageSource::Ready(source) = image {
                 source.remove_asset(cx);
@@ -1050,13 +1375,20 @@ impl MarkdownPreview {
             .map(|i| (format!("hitty-mermaid://{i}"), TextViewImageSource::Loading))
             .collect();
         self.text.update(cx, |text, cx| {
-            text.set_text(&processed, cx);
+            // Stream the initial document through the background parser.
+            // Replacements must discard the previous revision.
+            if initial {
+                text.push_str(&processed, cx);
+            } else {
+                text.set_text(&processed, cx);
+            }
             cx.notify();
         });
         self.reset_virtual_layout(cx);
         if count == 0 {
             return;
         }
+        let content = content.into_owned();
         let generation = self.diagram_generation;
         let theme = current(cx).theme;
         let dark = cx.theme().mode.is_dark();
@@ -1162,6 +1494,19 @@ enum PreparedImage {
 }
 
 impl PreparedImage {
+    fn dimensions(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::Encoded(image) => {
+                crate::ui::markdown_image::image_dimensions(&image.bytes, image.format)
+            }
+            Self::Animated(image) => {
+                let size = image.size(0);
+                (size.width.0 > 0 && size.height.0 > 0)
+                    .then_some((size.width.0 as u32, size.height.0 as u32))
+            }
+        }
+    }
+
     fn into_source(self) -> gpui::ImageSource {
         match self {
             Self::Encoded(image) => gpui::ImageSource::Image(image),
@@ -1249,7 +1594,7 @@ impl Render for MarkdownPreview {
             }
             if self.style_key.is_some() && self.mermaid_enabled {
                 let content = self.source.read(cx).text().to_string();
-                self.start_diagrams(content, cx);
+                self.start_diagrams(content, false, cx);
             }
             self.style_key = Some(key);
             self.reset_virtual_layout(cx);
@@ -1307,6 +1652,7 @@ impl Render for MarkdownPreview {
         let copy_color = color(palette.muted);
         let link_owner = cx.weak_entity();
         let image_owner = cx.weak_entity();
+        let action_owner = cx.weak_entity();
         let text = TextView::new(&self.text)
             .scrollable(self.virtualized)
             .scrollbar_visible(false)
@@ -1320,6 +1666,12 @@ impl Render for MarkdownPreview {
                 image_owner
                     .update(cx, |this, cx| this.image_source(url, cx))
                     .unwrap_or(TextViewImageSource::Failed("document closed".into()))
+            })
+            .image_actions(move |url, _, cx| {
+                action_owner
+                    .update(cx, |this, cx| this.render_image_action(url, cx))
+                    .ok()
+                    .flatten()
             })
             .code_block_actions(move |block, _, _| {
                 let code = block.code();
@@ -1463,6 +1815,7 @@ impl Render for MarkdownPreview {
                                     return;
                                 }
                                 this.last_position = this.reading_position(cx);
+                                this.sync_outline_position(cx);
                                 return;
                             }
                             if let Some(anchor) = this.pending_anchor.take() {
@@ -1500,6 +1853,7 @@ impl Render for MarkdownPreview {
                                 }
                             }
                             this.last_position = this.text.read(cx).reading_position(bounds.top());
+                            this.sync_outline_position(cx);
                         });
                     },
                     |_, _, _, _| {},
@@ -1510,7 +1864,7 @@ impl Render for MarkdownPreview {
                 .size(px(0.)),
             );
         let scrollbar = if self.virtualized {
-            Scrollbar::vertical(&ReadingScrollHandle {
+            Scrollbar::vertical(&ListScrollHandle {
                 list: self.text.read(cx).list_state(),
                 viewport: scroll.clone(),
             })
@@ -1557,9 +1911,10 @@ mod tests {
     #[test]
     fn markdown_mermaid_crlf_fences_reach_the_renderer() {
         let content = "```mermaid\r\nsequenceDiagram\r\n    participant User\r\n    participant UI\r\n    participant Daemon\r\n    User->>UI: choose command\r\n    UI->>Daemon: send expanded prompt\r\n    Daemon-->>UI: stream result\r\n```\r\n";
-        let (placeholder, count) = MarkdownPreview::mermaid_placeholders(content);
+        let (placeholder, sources) = MarkdownPreview::mermaid_placeholders(content);
         assert_eq!(
-            count, 1,
+            sources.len(),
+            1,
             "Windows line endings must not hide Mermaid fences"
         );
         let (processed, diagrams) =
@@ -3261,5 +3616,216 @@ mod tests {
                 "ordinary wheel must scroll the document even after zoom"
             )
         });
+    }
+
+    fn test_png_bytes(width: u32, height: u32) -> Vec<u8> {
+        let image = image::RgbaImage::from_fn(width, height, |x, y| {
+            image::Rgba([(x % 255) as u8, (y % 255) as u8, 200, 255])
+        });
+        let mut bytes = Vec::new();
+        image
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        bytes
+    }
+
+    #[gpui::test]
+    fn markdown_image_double_click_opens_zoom_viewer_with_buttons(cx: &mut TestAppContext) {
+        let (app, mut vcx) = crate::ui::app::test_window::harness(cx);
+        vcx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        app.update_in(&mut vcx, |app, _, cx| {
+            init(Default::default(), cx);
+            app.tabs
+                .push(crate::ui::app::Tab::new(crate::ui::pane::Pane::Empty));
+            app.active = app.tabs.len() - 1;
+        });
+        let host = Arc::new(DocumentsHost {
+            id: HostId(904),
+            files: HashMap::from([
+                (
+                    PathBuf::from("/repo/docs/gallery.md"),
+                    b"# Gallery\n\n![Preview shot](images/shot.png)\n".to_vec(),
+                ),
+                (
+                    PathBuf::from("/repo/docs/images/shot.png"),
+                    test_png_bytes(480, 300),
+                ),
+            ]),
+            reads: Mutex::default(),
+            image_gate: Mutex::new(None),
+            image_completed: AtomicBool::new(false),
+        });
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor_open_on_host(host.clone(), Path::new("/repo/docs/gallery.md"), window, cx);
+        });
+        let shot = Path::new("/repo/docs/images/shot.png");
+        settle(&mut vcx, |_| {
+            host.reads.lock().unwrap().iter().any(|path| path == shot)
+        });
+        let reading = app.read_with(&vcx, |app, _| {
+            app.tab_code()
+                .unwrap()
+                .active_file()
+                .unwrap()
+                .reading
+                .clone()
+                .unwrap()
+        });
+        settle(&mut vcx, |cx| {
+            reading.read_with(cx, |reading, _| {
+                matches!(
+                    reading.images.get(shot),
+                    Some(TextViewImageSource::Ready(_))
+                )
+            })
+        });
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        let image_bounds = vcx
+            .debug_bounds("markdown-image")
+            .expect("standalone Markdown image must render as an interactive block");
+
+        // Single click must not open the lightbox.
+        vcx.simulate_click(image_bounds.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(vcx.debug_bounds("image-viewer-dialog").is_none());
+
+        // Double click opens the zoomable image viewer dialog.
+        vcx.simulate_event(gpui::MouseDownEvent {
+            position: image_bounds.center(),
+            button: gpui::MouseButton::Left,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 2,
+            first_mouse: false,
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        assert!(vcx.debug_bounds("image-viewer-dialog").is_some());
+        let initial = vcx.debug_bounds("image-viewer-image").unwrap();
+        let zoom_in = vcx.debug_bounds("image-zoom-in").unwrap();
+
+        vcx.simulate_click(zoom_in.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("image-viewer-image").unwrap().size.width > initial.size.width,
+            "zoom-in button must enlarge the dialog image"
+        );
+
+        let zoom_out = vcx.debug_bounds("image-zoom-out").unwrap();
+        vcx.simulate_click(zoom_out.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let zoom_out = vcx.debug_bounds("image-zoom-out").unwrap();
+        vcx.simulate_click(zoom_out.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("image-viewer-image").unwrap().size.width < initial.size.width,
+            "zoom-out button must shrink the dialog image"
+        );
+
+        let zoom_reset = vcx.debug_bounds("image-zoom-reset").unwrap();
+        vcx.simulate_click(zoom_reset.center(), gpui::Modifiers::none());
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            (vcx.debug_bounds("image-viewer-image").unwrap().size.width - initial.size.width).abs()
+                <= px(1.5),
+            "reset button must restore 100%"
+        );
+    }
+
+    #[gpui::test]
+    fn markdown_html_image_action_button_opens_zoom_viewer(cx: &mut TestAppContext) {
+        let (app, mut vcx) = crate::ui::app::test_window::harness(cx);
+        vcx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        app.update_in(&mut vcx, |app, _, cx| {
+            init(Default::default(), cx);
+            app.tabs
+                .push(crate::ui::app::Tab::new(crate::ui::pane::Pane::Empty));
+            app.active = app.tabs.len() - 1;
+        });
+        let host = Arc::new(DocumentsHost {
+            id: HostId(905),
+            files: HashMap::from([
+                (
+                    PathBuf::from("/repo/docs/html.md"),
+                    b"<img src=\"images/shot.png\" alt=\"HTML shot\" />\n\n<img src=\"images/badge.svg\" alt=\"Badge\" />\n".to_vec(),
+                ),
+                (
+                    PathBuf::from("/repo/docs/images/shot.png"),
+                    test_png_bytes(480, 300),
+                ),
+                (
+                    PathBuf::from("/repo/docs/images/badge.svg"),
+                    br#"<svg xmlns="http://www.w3.org/2000/svg" width="90" height="20" viewBox="0 0 90 20"><rect width="90" height="20" fill="green"/></svg>"#.to_vec(),
+                ),
+            ]),
+            reads: Mutex::default(),
+            image_gate: Mutex::new(None),
+            image_completed: AtomicBool::new(false),
+        });
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor_open_on_host(host.clone(), Path::new("/repo/docs/html.md"), window, cx);
+        });
+        let shot = Path::new("/repo/docs/images/shot.png");
+        let badge = Path::new("/repo/docs/images/badge.svg");
+        settle(&mut vcx, |_| {
+            let reads = host.reads.lock().unwrap();
+            reads.iter().any(|path| path == shot) && reads.iter().any(|path| path == badge)
+        });
+        let reading = app.read_with(&vcx, |app, _| {
+            app.tab_code()
+                .unwrap()
+                .active_file()
+                .unwrap()
+                .reading
+                .clone()
+                .unwrap()
+        });
+        settle(&mut vcx, |cx| {
+            reading.read_with(cx, |reading, _| {
+                matches!(
+                    reading.images.get(shot),
+                    Some(TextViewImageSource::Ready(_))
+                ) && matches!(
+                    reading.images.get(badge),
+                    Some(TextViewImageSource::Ready(_))
+                )
+            })
+        });
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        let expand = vcx
+            .debug_bounds("markdown-inline-image-expand")
+            .expect("HTML image must expose a zoom button via image_actions");
+        vcx.simulate_click(expand.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("image-viewer-dialog").is_some(),
+            "clicking the HTML image zoom button must open the image viewer"
+        );
     }
 }

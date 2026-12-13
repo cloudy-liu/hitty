@@ -1626,30 +1626,20 @@ fn herdr_pty_parts(
     } else {
         spawn.integration_dir.clone()
     };
-    Ok(hc_pty_parts(session, reader, terminal.pid, integration_dir))
-}
-
-fn hc_pty_parts(
-    session: Arc<crate::daemon::hc::Session>,
-    reader: crate::daemon::hc::HcReader,
-    pid: Option<u32>,
-    integration_dir: Option<PathBuf>,
-) -> PtyParts {
-    use crate::daemon::hc;
-    PtyParts {
+    Ok(PtyParts {
         master: Box::new(hc::HcMaster(session.clone())),
         child: Arc::new(Mutex::new(Box::new(hc::HcChild {
             session: session.clone(),
-            pid,
+            pid: terminal.pid,
         }))),
-        shell_pid: pid,
+        shell_pid: terminal.pid,
         integration_dir,
         hc: Some(session.clone()),
         fallback_reason: None,
         reader_handle: Box::new(reader),
         writer: Arc::new(Mutex::new(Box::new(hc::HcWriter(session)))),
         fresh_conpty: false,
-    }
+    })
 }
 
 fn start_herdr_terminal(
@@ -1780,81 +1770,6 @@ impl DaemonPane {
             &crate::core::config::Config::load(),
             on_dead,
         )
-    }
-
-    pub(crate) fn attach_hc_worker(
-        id: u64,
-        core: Arc<crate::daemon::hc::Core>,
-        owner: String,
-        terminal: crate::daemon::hc::Terminal,
-        on_dead: impl FnOnce() + Send + 'static,
-    ) -> anyhow::Result<Arc<Self>> {
-        anyhow::ensure!(
-            terminal.state == "live",
-            "hc worker {} is not live",
-            terminal.address
-        );
-        let size = WinSize {
-            cols: terminal.cols.unwrap_or(80),
-            rows: terminal.rows.unwrap_or(24),
-            cell_w: 0,
-            cell_h: 0,
-        };
-        let cwd = terminal
-            .foreground
-            .as_ref()
-            .filter(|fg| !fg.cwd.is_empty())
-            .map(|fg| PathBuf::from(&fg.cwd))
-            .or_else(|| (!terminal.cwd.is_empty()).then(|| PathBuf::from(&terminal.cwd)));
-        let title = terminal
-            .name
-            .as_deref()
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned);
-        let shell_spec = terminal.argv.first().map(|program| ShellSpec {
-            program: program.clone(),
-            args: terminal.argv[1..].to_vec(),
-            args_are_hitty_defaults: false,
-        });
-        let pid = terminal.pid;
-        let (session, reader) =
-            crate::daemon::hc::Session::attach_worker(core, id, owner, &terminal, size, 2000)?;
-        let parts = hc_pty_parts(session, reader, pid, None);
-        Ok(Self::over_pty(
-            parts,
-            PaneState {
-                id,
-                ring: ReplayRing::new(size),
-                subscriber: None,
-                subscriber_epoch: 0,
-                observers: Vec::new(),
-                observer_seq: 0,
-                cwd,
-                osc_title: title,
-                shell: ShellState::default(),
-                ssh_phase: None,
-                managed_ssh: None,
-                pending_ssh_resume: None,
-                shell_spec,
-                remote: None,
-                agent: None,
-                foreground_app: None,
-                agent_input_suspended: false,
-                agent_session: None,
-                last_agent_activity: None,
-                last_terminal_activity_ms: None,
-                agent_reply: None,
-                agent_turns: 0,
-                requests: Default::default(),
-                agent_argv: None,
-                ended_agent: None,
-                command_input: CommandInput::default(),
-                alive: true,
-                exit_code: None,
-            },
-            None,
-            on_dead,
-        ))
     }
 
     pub(super) fn spawn_with_terminal(
@@ -2913,7 +2828,6 @@ impl DaemonPane {
         text: String,
         caller: String,
     ) -> std::io::Result<crate::daemon::collaboration::PromptSendResult> {
-        use crate::core::cli_agent::AgentStatus;
         use crate::daemon::collaboration::PromptSendResult;
         if text.len() > 256 * 1024 {
             return Err(std::io::Error::new(
@@ -2929,13 +2843,8 @@ impl DaemonPane {
         } else {
             "native"
         };
-        {
-            let st = self.state.lock().unwrap();
-            if !st.alive {
-                return Err(std::io::Error::other("pane has exited; nothing was sent"));
-            }
-        }
         if let Some(hc) = hc {
+            check_prompt_target(&self.state.lock().unwrap(), false)?;
             let mut result = hc.prompt(text, caller).map_err(std::io::Error::other)?;
             result.pane = self.id;
             return Ok(result);
@@ -2943,30 +2852,7 @@ impl DaemonPane {
 
         let send = |bytes: &[u8], pasted: bool| -> std::io::Result<(Option<String>, u64)> {
             let mut state = self.state.lock().unwrap();
-            if !state.alive {
-                return Err(std::io::Error::other(if pasted {
-                    "pane exited after paste; Enter was not sent"
-                } else {
-                    "pane has exited; nothing was sent"
-                }));
-            }
-            if let Some(session) = state.agent_session.as_ref() {
-                match session.status {
-                    AgentStatus::Waiting => {
-                        return Err(std::io::Error::other(
-                            "agent is blocked waiting on its user; nothing was sent",
-                        ));
-                    }
-                    AgentStatus::Working => {
-                        return Err(std::io::Error::other(if pasted {
-                            "agent started working after paste; Enter was not sent"
-                        } else {
-                            "agent is working on a turn; wait before prompting"
-                        }));
-                    }
-                    AgentStatus::Idle | AgentStatus::Done => {}
-                }
-            }
+            check_prompt_target(&state, pasted)?;
             let mut writer = self
                 .writer
                 .lock()
@@ -3351,16 +3237,6 @@ impl DaemonPane {
     /// The existing hc terminal, for adapters that must share its identity.
     pub(crate) fn hc_session(&self) -> Option<Arc<crate::daemon::hc::Session>> {
         self.pty()?.hc.clone()
-    }
-
-    pub(crate) fn is_hc_worker_view(&self) -> bool {
-        self.hc_session()
-            .is_some_and(|session| session.is_worker_view())
-    }
-
-    pub(crate) fn hc_terminal_address(&self) -> Option<String> {
-        self.hc_session()
-            .map(|session| session.address().to_string())
     }
 
     pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
@@ -3942,6 +3818,36 @@ fn observe_subscriber(
         gate,
     });
     st.observer_seq
+}
+
+// An agent can remain visible in peers while its editor owns console input.
+// Check the live pane again at submission, including before the native Enter.
+fn check_prompt_target(st: &PaneState, pasted: bool) -> io::Result<()> {
+    use crate::core::cli_agent::AgentStatus;
+    let reason = if !st.alive {
+        "pane has exited"
+    } else if st.agent.is_none() {
+        "no recognized agent in this pane"
+    } else if st.agent_input_suspended {
+        "another program owns the agent's input"
+    } else {
+        match st.agent_session.as_ref().map(|s| s.status) {
+            Some(AgentStatus::Waiting) if !pasted => {
+                return Err(io::Error::other(
+                    "agent is blocked waiting on its user; nothing was sent",
+                ));
+            }
+            Some(AgentStatus::Waiting) => "agent is waiting on its user",
+            Some(AgentStatus::Working) => "agent is working on a turn",
+            Some(AgentStatus::Idle | AgentStatus::Done) | None => return Ok(()),
+        }
+    };
+    let outcome = if pasted {
+        "text was pasted but Enter was not sent; inspect the pane before retrying"
+    } else {
+        "nothing was sent"
+    };
+    Err(io::Error::other(format!("{reason}; {outcome}")))
 }
 
 fn agent_state_snapshot(st: &PaneState) -> Option<crate::daemon::control::PaneAgentState> {
@@ -9445,6 +9351,27 @@ mod tests {
             replay.try_recv(),
             Ok(DaemonMsg::ForegroundApp(None))
         ));
+    }
+
+    #[test]
+    fn a_plain_prompt_requires_an_agent_that_owns_input_even_without_hooks() {
+        use crate::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
+        let mut st = test_state(true);
+        assert!(check_prompt_target(&st, false).is_err());
+        st.agent = Some(CLIAgent::Codex);
+        assert!(check_prompt_target(&st, false).is_ok());
+        apply_agent_input_suspended(&mut st, true);
+        assert!(check_prompt_target(&st, false).is_err());
+        assert!(check_prompt_target(&st, true).is_err());
+        apply_agent_input_suspended(&mut st, false);
+        assert!(check_prompt_target(&st, false).is_ok());
+        st.agent_session = Some(AgentSessionState {
+            status: AgentStatus::Waiting,
+            ..Default::default()
+        });
+        let err = check_prompt_target(&st, true).unwrap_err().to_string();
+        assert!(err.contains("text was pasted"), "{err}");
+        assert!(!err.contains("nothing was sent"), "{err}");
     }
 
     #[test]

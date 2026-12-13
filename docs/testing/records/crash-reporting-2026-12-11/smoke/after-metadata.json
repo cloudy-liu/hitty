@@ -1,0 +1,29 @@
+{
+  "phase": "after",
+  "binary": "C:\\Users\\cloudy\\.t3\\worktrees\\hitty\\fix-crash-reporting-37d6b62150df35ce\\target\\crash-smoke\\bin\\hitty-app.exe",
+  "window_logical_size": [
+    1100,
+    700
+  ],
+  "capture": null,
+  "cli_version": "hitty 0.5.5",
+  "terminal_input_output": "passed",
+  "configuration": "C:\\Users\\cloudy\\AppData\\Local\\Temp\\hitty-bootstrap-smoke-lo0yqk3m",
+  "session_after_gui_restart": "passed",
+  "test_preferences": {
+    "check_for_updates": false,
+    "auto_download_updates": false,
+    "install_cli_on_path": false,
+    "show_tray_icon": false,
+    "shell": {
+      "program": "powershell.exe",
+      "args": [
+        "-NoLogo",
+        "-NoProfile"
+      ]
+    }
+  },
+  "pane_engine": "native",
+  "hc_terminal": null,
+  "cli_wait_free": "passed"
+}

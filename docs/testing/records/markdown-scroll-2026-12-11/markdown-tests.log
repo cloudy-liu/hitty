@@ -1,0 +1,238 @@
+cargo : warning: unused import: `Mutex`
+所在位置 行:2 字符: 503
++ ... -final.exe; cargo test --locked -p hitty --features updater markdown_ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (warning: unused import: `Mutex`:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+ --> crates\hitty-core\src\daemon\duplex.rs:2:22
+  |
+2 | use std::sync::{Arc, Mutex};
+  |                      ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `Path`
+ --> crates\hitty-core\src\host\server.rs:3:17
+  |
+3 | use std::path::{Path, PathBuf};
+  |                 ^^^^
+
+warning: variable does not need to be mutable
+   --> crates\hitty-core\src\core\git\diff.rs:919:9
+    |
+919 |     let mut push_char = |bytes: &mut Vec<u8>, ch: char| {
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `parse_listen_addr` is never used
+   --> crates\hitty-core\src\daemon\procinfo.rs:470:4
+    |
+470 | fn parse_listen_addr(name: &str) -> Option<(&str, u16)> {
+    |    ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:204:15
+    |
+204 | pub(crate) fn foreground_argv(pid: i32) -> Option<Vec<String>> {
+    |               ^^^^^^^^^^^^^^^
+
+warning: function `platform_foreground_argv` is never used
+   --> crates\hitty-core\src\daemon\remote.rs:294:4
+    |
+294 | fn platform_foreground_argv(_pid: i32) -> Option<Vec<String>> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `is_supported_shell` is never used
+    --> crates\hitty-core\src\daemon\spawn.rs:1120:4
+     |
+1120 | fn is_supported_shell(path: &Path) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^
+
+   Compiling hitty v0.5.5 (D:\gh-prj\hitty)
+warning: `hitty-core` (lib) generated 7 warnings (run `cargo fix --lib -p hitty-core` to apply 3 suggestions)
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_updater-5e83b7e034af1b83.lib 和对象 D:\gh-prj\hitty\
+target\debug\deps\hitty_updater-5e83b7e034af1b83.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty` (bin "hitty-updater" test) generated 1 warning
+warning: unused imports: `RegQueryInfoKeyW` and `RegQueryValueExW`
+   --> src\core\explorer_context_menu.rs:161:57
+    |
+161 |         RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
+    |                                                         ^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variants `InstalledOffPath` and `Occupied` are never constructed
+  --> src\core\cli_install.rs:50:5
+   |
+37 | pub enum Outcome {
+   |          ------- variants in this enum
+...
+50 |     InstalledOffPath(PathBuf),
+   |     ^^^^^^^^^^^^^^^^
+...
+56 |     Occupied(PathBuf),
+   |     ^^^^^^^^
+   |
+   = note: `Outcome` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analy
+sis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `probed` is never used
+   --> src\terminal\git_data.rs:397:12
+    |
+373 | impl ScmData {
+    | ------------ method in this implementation
+...
+397 |     pub fn probed(&self, host: HostId, root: &Path) -> bool {
+    |            ^^^^^^
+
+warning: function `t_select` is never used
+    --> src\ui\i18n\mod.rs:1594:8
+     |
+1594 | pub fn t_select(key: L10nKey, branch: &'static str, args: &[(&str, &str)]) -> String {
+     |        ^^^^^^^^
+
+warning: method `profile_is_virtualized` is never used
+   --> src\ui\markdown_preview.rs:977:19
+    |
+595 | impl MarkdownPreview {
+    | -------------------- method in this implementation
+...
+977 |     pub(crate) fn profile_is_virtualized(&self) -> bool {
+    |                   ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: associated function `new` is never used
+    --> src\ui\palette.rs:1107:12
+     |
+1106 | impl PaletteView {
+     | ---------------- associated function in this implementation
+1107 |     pub fn new(commands: Vec<Command>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+     |            ^^^
+
+warning: function `chosen_name_for` is never used
+    --> src\ui\tree_sync.rs:1310:15
+     |
+1310 | pub(crate) fn chosen_name_for(cx: &mut App, client_ws: WorkspaceId) -> Option<String> {
+     |               ^^^^^^^^^^^^^^^
+
+warning: linker stdout: 正在创建库 D:\gh-prj\hitty\target\debug\deps\hitty_app-128518b57cdd0a3c.lib 和对象 D:\gh-prj\hitty\targ
+et\debug\deps\hitty_app-128518b57cdd0a3c.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `hitty` (bin "hitty-app" test) generated 8 warnings (run `cargo fix --bin "hitty-app" -p hitty --tests` to app
+ly 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 03s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.
+1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibi
+lities --id 1`
+     Running unittests src\main.rs (target\debug\deps\hitty_app-128518b57cdd0a3c.exe)
+
+running 89 tests
+test config_reload_tests::markdown_only_reload_keeps_the_current_application_theme_preview ... ok
+test config_reload_tests::markdown_watch_events_are_separate_from_application_changes ... ok
+test core::markdown_document::tests::markdown_links_keep_the_document_directory_and_decode_fragments ... ok
+test core::markdown_document::tests::markdown_links_only_use_the_browser_for_web_urls ... ok
+test core::markdown_document::tests::markdown_svg_accepts_xml_prologs_and_rejects_other_xml ... ok
+test core::markdown_document::tests::markdown_svg_dimensions_bound_the_gpui_render_allocation ... ok
+test core::markdown_document::tests::markdown_windows_relative_paths_are_resolved_on_the_owning_host ... ok
+test core::markdown_frontmatter::tests::invalid_or_nonleading_metadata_stays_unchanged ... ok
+test core::markdown_frontmatter::tests::metadata_accepts_a_bom_trailing_spaces_and_an_eof_delimiter ... ok
+test core::markdown_frontmatter::tests::metadata_escapes_markup_and_preserves_literal_values ... ok
+test core::markdown_frontmatter::tests::metadata_folds_prose_and_keeps_multiline_and_nested_values_readable ... ok
+test core::markdown_frontmatter::tests::metadata_rows_keep_source_order_and_the_document_body ... ok
+test core::markdown_svg::tests::markdown_svg_embedded_font_matches_explicit_font_pixels ... ok
+test core::markdown_svg::tests::markdown_svg_fonts_are_document_scoped_and_ignore_external_urls ... ok
+test core::markdown_svg::tests::markdown_svg_interpolates_numbers_colors_and_existing_attributes ... ok
+test core::markdown_svg::tests::markdown_svg_preserves_static_images_and_bounds_animation ... ok
+test core::markdown_svg::tests::markdown_svg_typing_renders_changing_pixels ... ok
+test core::markdown_theme::github_tests::github_defaults_match_live_site_layout_and_link_behavior ... ok
+test core::markdown_theme::github_tests::github_reading_palette_and_typography_match_the_upstream_css_snapshot ... ok
+test core::markdown_theme::github_tests::github_selection_and_checked_controls_match_pinned_primer_tokens ... ok
+test core::markdown_theme::github_tests::new_theme_fields_reject_invalid_input_and_only_the_builtin_id_is_reserved ... ok
+test core::markdown_theme::tests::formerly_reserved_id_uses_missing_theme_fallback_and_recovers_when_installed ... ok
+test core::markdown_theme::tests::github_is_the_only_builtin_and_missing_custom_themes_fall_back ... ok
+test core::markdown_theme::tests::markdown_config_round_trip_keeps_selection_separate_from_application_theme ... ok
+test core::markdown_theme::tests::markdown_discovery_is_shallow_and_conflicts_exclude_all_sources ... ok
+test core::markdown_theme::tests::markdown_file_rename_and_metadata_edits_do_not_invalidate_rendering ... ok
+test core::markdown_theme::tests::markdown_hot_reload_retains_good_selection_and_recovers_without_reselecting ... ok
+test core::markdown_theme::tests::markdown_missing_theme_reports_its_id_and_recovers ... ok
+test core::markdown_theme::tests::markdown_package_overrides_only_explicit_fields_without_inheriting_authorship ... ok
+test core::markdown_theme::tests::markdown_package_rejects_invalid_fields_and_values ... ok
+test core::markdown_theme::tests::v1_packages_are_untouched_and_recover_when_the_author_upgrades ... ok
+test core::markdown_theme::tests::v2_arrays_replace_defaults_and_null_is_an_explicit_override ... ok
+test core::markdown_theme::tests::v2_empty_variants_use_the_complete_github_style ... ok
+test ui::code_editor::tests::large_markdown_virtualizes_offscreen_blocks_and_keeps_end_navigation ... ok
+test ui::code_editor::tests::markdown_document_links_scroll_to_the_requested_heading_and_keep_reading_position ... ok
+test ui::code_editor::tests::markdown_failed_anchor_does_not_override_later_source_navigation ... ok
+test ui::code_editor::tests::markdown_large_document_frame_profile ... ignored, manual fixed-document frame benchmark; run with --ignored --nocapture
+test ui::code_editor::tests::markdown_link_click_survives_a_frame_between_press_and_release ... ok
+test ui::code_editor::tests::markdown_newer_source_request_supersedes_an_inflight_anchor ... ok
+test ui::code_editor::tests::markdown_open_profile ... ignored, manual Markdown opening and switching profile; run with --ignored --nocapture
+test ui::code_editor::tests::markdown_opening_keeps_an_anchor_while_its_background_parse_is_pending ... ok
+test ui::code_editor::tests::markdown_opens_in_preview_and_preserves_edit_undo_save_and_focus ... ok
+test ui::code_editor::tests::markdown_outline_highlights_reading_position_and_reveals_the_current_heading ... ok
+test ui::code_editor::tests::markdown_outline_tracks_nested_duplicate_headings_after_reflow_and_tab_switches ... ok
+test ui::code_editor::tests::markdown_platform_keys_scroll_without_changing_source ... ok
+test ui::code_editor::tests::markdown_preview_takes_the_open_right_panel_for_its_outline ... ok
+test ui::code_editor::tests::markdown_reactivation_keeps_mode_but_explicit_line_navigation_opens_source ... ok
+test ui::code_editor::tests::markdown_theme_reload_preserves_document_selection_and_scroll ... ok
+test ui::code_editor::tests::one_heading_markdown_leaves_the_right_panel_alone ... ok
+test ui::code_editor::tests::right_panel_markdown_headings_navigate_current_document ... ok
+test ui::code_editor::tests::the_readers_mode_returns_when_markdown_leaves_the_front ... ok
+test ui::markdown_mermaid::tests::builtin_mermaid_matches_live_github_canvas_padding ... ok
+test ui::markdown_mermaid::tests::color_to_hex_formats_opaque_and_translucent ... ok
+test ui::markdown_mermaid::tests::diagram_canvas_matches_the_builtin_and_custom_background_contract ... ok
+test ui::markdown_mermaid::tests::diagram_labels_are_portable_to_the_native_svg_renderer ... ok
+test ui::markdown_mermaid::tests::expanded_keyboard_navigation_reaches_horizontal_overflow ... ok
+test ui::markdown_mermaid::tests::expanded_mermaid_keyboard_wheel_and_reset_repaint_the_diagram ... ok
+test ui::markdown_mermaid::tests::expanded_tall_diagram_opens_at_readable_size_and_scrolls_to_its_end ... ok
+test ui::markdown_mermaid::tests::expanded_zoom_preserves_the_vertical_reading_anchor ... ok
+test ui::markdown_mermaid::tests::fitted_inline_diagrams_can_be_dragged ... ok
+test ui::markdown_mermaid::tests::mermaid_node_labels_stay_inside_their_shapes ... ok
+test ui::markdown_mermaid::tests::mermaid_svg_raster_size_tracks_the_display_scale_factor ... ok
+test ui::markdown_mermaid::tests::mermaid_unmodified_wheel_zooms_a_tall_diagram_at_the_pointer ... ok
+test ui::markdown_mermaid::tests::zoom_preserves_the_diagram_point_under_the_pointer ... ok
+test ui::markdown_preview::tests::fill_and_restore_preserve_a_partial_markdown_selection ... ok
+test ui::markdown_preview::tests::github_code_background_is_inset_only_for_one_light ... ok
+test ui::markdown_preview::tests::github_dark_foreground_alignment_leaves_custom_themes_untouched ... ok
+test ui::markdown_preview::tests::github_dark_neutral_text_can_follow_the_application_foreground ... ok
+test ui::markdown_preview::tests::github_dark_preview_tracks_the_terminal_foreground_after_theme_changes ... ok
+test ui::markdown_preview::tests::github_dark_rust_types_follow_neutral_text_without_changing_keywords ... ok
+test ui::markdown_preview::tests::inline_mermaid_toolbar_preserves_gestures_keyboard_reset_and_copy ... ok
+test ui::markdown_preview::tests::inline_tall_mermaid_keeps_its_height_and_document_scrolling ... ok
+test ui::markdown_preview::tests::markdown_edits_release_image_budget_and_ignore_old_completions ... ok
+test ui::markdown_preview::tests::markdown_heading_fonts_are_optional_and_independent_of_body_and_code ... ok
+test ui::markdown_preview::tests::markdown_mermaid_crlf_fences_reach_the_renderer ... ok
+test ui::markdown_preview::tests::markdown_mermaid_invalid_crlf_source_remains_a_code_block ... ok
+test ui::markdown_preview::tests::markdown_mermaid_theme_switch_replaces_svg_without_reparsing_or_losing_selection ... ok
+test ui::markdown_preview::tests::markdown_remote_image_rejects_http_errors_and_large_bodies ... ok
+test ui::markdown_preview::tests::markdown_remote_svg_uses_the_same_animation_pipeline_as_host_images ... ok
+test ui::markdown_preview::tests::markdown_resources_use_the_owning_host_and_ignore_closed_document_completions ... ok
+test ui::markdown_preview::tests::markdown_scroll_range_ends_at_the_last_block ... ok
+test ui::markdown_preview::tests::markdown_scrollbar_drags_at_the_panel_edge_for_small_and_large_documents ... ok
+test ui::markdown_preview::tests::markdown_skill_frontmatter_is_a_metadata_table ... ok
+test ui::markdown_preview::tests::markdown_table_text_can_be_selected_with_the_mouse ... ok
+test ui::markdown_preview::tests::minimal_v2_has_github_reading_style_at_all_scales_and_modes ... ok
+test ui::markdown_preview::tests::native_github_cjk_uses_noto_at_body_and_heading_weights ... ignored, requires the native Windows font collection with Noto Sans SC
+test ui::markdown_preview::tests::reading_code_matches_live_github_token_styles ... ok
+test ui::outline::tests::markdown_outline_handles_nested_unicode_duplicates_and_code_fences ... ok
+test ui::settings::gpui_tests::unavailable_markdown_selection_requires_an_explicit_github_choice ... ok
+
+test result: ok. 86 passed; 0 failed; 3 ignored; 0 measured; 1844 filtered out; finished in 55.64s
+
+     Running unittests src\bin\hitty-updater.rs (target\debug\deps\hitty_updater-5e83b7e034af1b83.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s

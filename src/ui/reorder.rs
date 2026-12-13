@@ -58,6 +58,7 @@ pub(crate) enum PendingOrder {
     Tabs(Vec<usize>),
     FolderGroups(Vec<usize>, Vec<std::path::PathBuf>),
     PinnedGroups(Vec<String>),
+    Launchers(Vec<usize>),
 }
 
 pub(crate) fn set_pending(state: &ReorderState, surface: &Surface, order: Vec<usize>) {
@@ -73,6 +74,16 @@ pub(crate) fn set_pending_pinned(state: &ReorderState, order: Vec<String>) {
         .filter(|r| r.surface == Surface::PinnedGroups)
     {
         *r.pending.borrow_mut() = Some(PendingOrder::PinnedGroups(order));
+    }
+}
+
+pub(crate) fn set_pending_launchers(state: &ReorderState, order: Vec<usize>) {
+    if let Some(r) = state
+        .borrow()
+        .as_ref()
+        .filter(|r| r.surface == Surface::Launchers)
+    {
+        *r.pending.borrow_mut() = Some(PendingOrder::Launchers(order));
     }
 }
 
@@ -129,6 +140,7 @@ pub(crate) enum Surface {
     SidebarRows(Option<PathBuf>),
     SidebarGroups,
     PinnedGroups,
+    Launchers,
 }
 
 pub(crate) struct Reorder {
@@ -530,5 +542,26 @@ mod tests {
         assert_eq!(r.target(point(px(135.), px(15.))), 0);
         assert_eq!(r.target(point(px(137.), px(15.))), 1);
         assert_eq!(r.order(2), vec![1, 2, 0]);
+    }
+
+    #[test]
+    fn launchers_pending_order_is_scoped_to_launchers_surface() {
+        let mut r = column(3, 40., 0., 0);
+        r.surface = Surface::Launchers;
+        let state: ReorderState = Rc::new(RefCell::new(Some(r)));
+
+        clear_pending(&state);
+        set_pending(&state, &Surface::Strip, vec![2, 1, 0]);
+        assert_eq!(take_pending(&state), None);
+
+        let mut r2 = column(3, 40., 0., 0);
+        r2.surface = Surface::Launchers;
+        *state.borrow_mut() = Some(r2);
+        clear_pending(&state);
+        set_pending_launchers(&state, vec![2, 0, 1]);
+        assert_eq!(
+            take_pending(&state),
+            Some(PendingOrder::Launchers(vec![2, 0, 1]))
+        );
     }
 }

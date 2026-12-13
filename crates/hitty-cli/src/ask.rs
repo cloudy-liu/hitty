@@ -224,10 +224,12 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
         bail!("no live pane %{pane} on this machine — `hitty peers` lists who is around");
     }
     let before = scene.state(pane).cloned();
-    let agent = scene.agent(pane);
-    let agent_slug = agent.map(|a| a.slug());
-    let name = agent.map_or("the agent", |a| a.display_name());
-    let mut reader = ScreenReader::new(pane, agent);
+    let Some(agent) = scene.agent(pane) else {
+        bail!("no recognized agent in pane %{pane} — check `hitty peers` before prompting");
+    };
+    let agent_slug = agent.slug();
+    let name = agent.display_name();
+    let mut reader = ScreenReader::new(pane, Some(agent));
     let standing = reader.status(
         backend,
         scene.title(pane),
@@ -267,9 +269,8 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
                 .is_some_and(|r| r.runtime.engine == "herdr-core");
             if !is_hc && standing.is_none() {
                 bail!(
-                    "nothing says what pane %{pane} is doing — it is a plain shell, or an agent \
-                     with no status hooks (`hitty doctor`) showing a screen hitty cannot read. \
-                     `hitty send` types into a pane like that; `prompt` is for recognized agents"
+                    "cannot confirm {name} is ready in pane %{pane} — inspect it with \
+                     `hitty capture %{pane} --plain` and check hooks with `hitty doctor`"
                 );
             }
         }
@@ -341,7 +342,7 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
     }
     wait_prompt(
         pane,
-        agent,
+        Some(agent),
         &sent,
         &caller,
         before.as_ref().map_or(0, |b| b.turns),
@@ -1314,6 +1315,24 @@ mod tests {
             };
         }
         backend
+    }
+
+    #[test]
+    fn prompt_refuses_a_plain_hc_shell_before_sending() {
+        let mut backend = hc_qoder_backend();
+        backend.machine.panes[1].agent = None;
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        let err = run(&["prompt", "right", "review the diff"], &mut backend)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no recognized agent"), "{err}");
+        assert!(
+            !backend
+                .control_calls
+                .iter()
+                .any(|request| { matches!(request, ControlRequest::AgentPrompt { .. }) })
+        );
+        assert!(backend.sent.is_empty());
     }
 
     #[test]

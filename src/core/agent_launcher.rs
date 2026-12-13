@@ -1,8 +1,11 @@
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::core::cli_agent::CLIAgent;
-use crate::core::config::Config;
+use crate::core::config::{Config, LauncherEntry, unique_launcher_id};
+
+pub const TERMINAL_ICON_SLUG: &str = "terminal";
 
 /// An installed CLI agent detected on the local `PATH`, paired with the safe
 /// default command used when the user has not saved a custom override.
@@ -100,6 +103,197 @@ pub fn settings_launch_agents(detected: &[DetectedAgent], config: &Config) -> Ve
         });
     }
     out
+}
+
+fn first_executable_token(command: &str) -> Option<&str> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        return rest.split('"').next().filter(|s| !s.is_empty());
+    }
+    if let Some(rest) = trimmed.strip_prefix('\'') {
+        return rest.split('\'').next().filter(|s| !s.is_empty());
+    }
+    trimmed.split_whitespace().next()
+}
+
+/// Infers a built-in [`CLIAgent`] from the executable at the front of `command`.
+pub fn infer_agent_from_command(command: &str) -> Option<CLIAgent> {
+    let token = first_executable_token(command)?;
+    let file = token.rsplit(['/', '\\']).next()?;
+    let lower = file.to_ascii_lowercase();
+    let stem = [".exe", ".cmd", ".bat", ".com"]
+        .iter()
+        .find_map(|ext| lower.strip_suffix(ext))
+        .unwrap_or(&lower);
+    CLIAgent::ALL
+        .into_iter()
+        .find(|agent| launch_aliases(*agent).contains(&stem))
+}
+
+/// Resolves the effective icon agent for a launcher row or entry.
+///
+/// An explicit `"terminal"` override forces the generic terminal icon (`None`),
+/// an agent slug forces that agent, and `None` infers from `command`.
+pub fn resolve_launcher_agent(agent: Option<&str>, command: &str) -> Option<CLIAgent> {
+    if let Some(slug) = agent.map(str::trim).filter(|s| !s.is_empty()) {
+        if slug.eq_ignore_ascii_case(TERMINAL_ICON_SLUG) {
+            return None;
+        }
+        if let Some(found) = CLIAgent::from_slug(slug) {
+            return Some(found);
+        }
+    }
+    infer_agent_from_command(command)
+}
+
+fn detected_to_entry(entry: &DetectedAgent, config: &Config) -> LauncherEntry {
+    LauncherEntry {
+        id: entry.agent.slug().to_string(),
+        name: entry.agent.display_name().to_string(),
+        command: effective_launch_command(entry.agent, &entry.default_command, config),
+        agent: Some(entry.agent.slug().to_string()),
+    }
+}
+
+/// Entries rendered in the sidebar folder `+` menu.
+///
+/// Until the user edits launchers (`config.launchers == None`), this reflects
+/// PATH discovery overlaid with legacy `agent_launch_commands`. Once materialized
+/// (`Some(...)`), it returns the user's ordered list verbatim (including `[]`).
+pub fn menu_launchers(detected: &[DetectedAgent], config: &Config) -> Vec<LauncherEntry> {
+    match &config.launchers {
+        Some(entries) => entries
+            .iter()
+            .filter(|e| !e.command.trim().is_empty())
+            .cloned()
+            .collect(),
+        None => detected
+            .iter()
+            .map(|entry| detected_to_entry(entry, config))
+            .collect(),
+    }
+}
+
+/// Initial rows shown in `Settings -> Agents -> Quick launch`.
+///
+/// Before materialization (`None`), includes any undetected agents that have a
+/// saved legacy override in `agent_launch_commands` so editing never drops them.
+pub fn editable_launchers(detected: &[DetectedAgent], config: &Config) -> Vec<LauncherEntry> {
+    match &config.launchers {
+        Some(entries) => entries.clone(),
+        None => settings_launch_agents(detected, config)
+            .iter()
+            .map(|entry| detected_to_entry(entry, config))
+            .collect(),
+    }
+}
+
+/// Builds a new launcher entry for a built-in agent, avoiding ID collisions.
+pub fn builtin_launcher_entry(
+    agent: CLIAgent,
+    existing: &[LauncherEntry],
+    detected: &[DetectedAgent],
+) -> LauncherEntry {
+    let command = detected
+        .iter()
+        .find(|d| d.agent == agent)
+        .map(|d| d.default_command.clone())
+        .unwrap_or_else(|| default_command_for(agent, None));
+    LauncherEntry {
+        id: unique_launcher_id(existing.iter().map(|e| e.id.as_str()), agent.slug()),
+        name: agent.display_name().to_string(),
+        command,
+        agent: Some(agent.slug().to_string()),
+    }
+}
+
+/// Duplicates `entries[index]`, suggesting a YOLO variant when cloning a bare
+/// Claude or Codex launcher for the first time.
+pub fn duplicate_launcher(entries: &[LauncherEntry], index: usize) -> Option<LauncherEntry> {
+    let src = entries.get(index)?;
+    let resolved = resolve_launcher_agent(src.agent.as_deref(), &src.command);
+    let trimmed_cmd = src.command.trim();
+    let (name, command) = if resolved == Some(CLIAgent::Claude)
+        && trimmed_cmd == "claude"
+        && !entries
+            .iter()
+            .any(|e| e.command.contains("--dangerously-skip-permissions"))
+    {
+        (
+            "Claude YOLO".to_string(),
+            "claude --dangerously-skip-permissions".to_string(),
+        )
+    } else if resolved == Some(CLIAgent::Codex)
+        && trimmed_cmd == "codex"
+        && !entries.iter().any(|e| e.command.contains("--yolo"))
+    {
+        ("Codex YOLO".to_string(), "codex --yolo".to_string())
+    } else {
+        (
+            format!("{} (copy)", src.display_name()),
+            trimmed_cmd.to_string(),
+        )
+    };
+    let id = unique_launcher_id(entries.iter().map(|e| e.id.as_str()), &name);
+    Some(LauncherEntry {
+        id,
+        name,
+        command,
+        agent: src.agent.clone(),
+    })
+}
+
+fn represented_agents(entries: &[LauncherEntry]) -> HashSet<String> {
+    entries
+        .iter()
+        .filter_map(|e| resolve_launcher_agent(e.agent.as_deref(), &e.command))
+        .map(|a| a.slug().to_string())
+        .collect()
+}
+
+/// Detected agents not yet represented in `current`, for the `+ Add` menu.
+pub fn missing_detected_agents(
+    current: &[LauncherEntry],
+    detected: &[DetectedAgent],
+) -> Vec<DetectedAgent> {
+    let present = represented_agents(current);
+    detected
+        .iter()
+        .filter(|d| !present.contains(d.agent.slug()))
+        .cloned()
+        .collect()
+}
+
+/// Built-in agents neither detected on PATH nor already in `current`.
+pub fn other_builtin_agents(
+    current: &[LauncherEntry],
+    detected: &[DetectedAgent],
+) -> Vec<CLIAgent> {
+    let present = represented_agents(current);
+    let installed: HashSet<&str> = detected.iter().map(|d| d.agent.slug()).collect();
+    ordered_cli_agents()
+        .into_iter()
+        .filter(|a| !installed.contains(a.slug()) && !present.contains(a.slug()))
+        .collect()
+}
+
+/// Appends any `detected` agents missing from `current` without modifying
+/// existing entries or their order, returning the added display names.
+pub fn scan_new_launchers(
+    current: &mut Vec<LauncherEntry>,
+    detected: &[DetectedAgent],
+) -> Vec<String> {
+    let additions = missing_detected_agents(current, detected);
+    let mut added_names = Vec::with_capacity(additions.len());
+    for detected_agent in additions {
+        let entry = builtin_launcher_entry(detected_agent.agent, current, detected);
+        added_names.push(entry.name.clone());
+        current.push(entry);
+    }
+    added_names
 }
 
 /// Scans the local process `PATH` (and `PATHEXT` on Windows) for installed CLI
@@ -345,5 +539,135 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn infers_and_resolves_launcher_agent_overrides() {
+        assert_eq!(infer_agent_from_command("claude"), Some(CLIAgent::Claude));
+        assert_eq!(
+            infer_agent_from_command("  \"C:\\bin\\claude.exe\" --model sonnet "),
+            Some(CLIAgent::Claude)
+        );
+        assert_eq!(
+            infer_agent_from_command("/usr/local/bin/codex --yolo"),
+            Some(CLIAgent::Codex)
+        );
+        assert_eq!(infer_agent_from_command("agy"), Some(CLIAgent::Antigravity));
+        assert_eq!(infer_agent_from_command("herdr --tab"), None);
+        assert_eq!(infer_agent_from_command("   "), None);
+
+        assert_eq!(resolve_launcher_agent(Some("terminal"), "claude"), None);
+        assert_eq!(
+            resolve_launcher_agent(Some("codex"), "my-wrapper"),
+            Some(CLIAgent::Codex)
+        );
+        assert_eq!(
+            resolve_launcher_agent(None, "codex --yolo"),
+            Some(CLIAgent::Codex)
+        );
+    }
+
+    #[test]
+    fn menu_and_editable_launchers_respect_auto_and_materialized_states() {
+        let detected = vec![
+            DetectedAgent {
+                agent: CLIAgent::Claude,
+                default_command: "claude".into(),
+            },
+            DetectedAgent {
+                agent: CLIAgent::Codex,
+                default_command: "codex".into(),
+            },
+        ];
+        let mut cfg = Config::default();
+        cfg.agent_launch_commands
+            .insert("codex".into(), "codex --yolo".into());
+        cfg.agent_launch_commands
+            .insert("cursor".into(), "cursor-agent --work".into());
+
+        let auto_menu = menu_launchers(&detected, &cfg);
+        assert_eq!(auto_menu.len(), 2);
+        assert_eq!(auto_menu[0].command, "claude");
+        assert_eq!(auto_menu[1].command, "codex --yolo");
+
+        let auto_edit = editable_launchers(&detected, &cfg);
+        assert_eq!(auto_edit.len(), 3);
+        assert_eq!(auto_edit[2].id, "cursor");
+        assert_eq!(auto_edit[2].command, "cursor-agent --work");
+
+        cfg.launchers = Some(vec![LauncherEntry {
+            id: "custom".into(),
+            name: "Herdr".into(),
+            command: "herdr".into(),
+            agent: None,
+        }]);
+        let custom_menu = menu_launchers(&detected, &cfg);
+        assert_eq!(custom_menu.len(), 1);
+        assert_eq!(custom_menu[0].name, "Herdr");
+        assert_eq!(editable_launchers(&detected, &cfg).len(), 1);
+
+        cfg.launchers = Some(Vec::new());
+        assert!(menu_launchers(&detected, &cfg).is_empty());
+        assert!(editable_launchers(&detected, &cfg).is_empty());
+    }
+
+    #[test]
+    fn duplicate_scan_and_add_catalog_operations() {
+        let detected = vec![
+            DetectedAgent {
+                agent: CLIAgent::Claude,
+                default_command: "claude".into(),
+            },
+            DetectedAgent {
+                agent: CLIAgent::Codex,
+                default_command: "codex".into(),
+            },
+            DetectedAgent {
+                agent: CLIAgent::Cursor,
+                default_command: "cursor-agent".into(),
+            },
+        ];
+        let mut entries = vec![
+            LauncherEntry {
+                id: "claude".into(),
+                name: "Claude Code".into(),
+                command: "claude".into(),
+                agent: Some("claude".into()),
+            },
+            LauncherEntry {
+                id: "herdr".into(),
+                name: "Herdr".into(),
+                command: "herdr".into(),
+                agent: None,
+            },
+        ];
+
+        let yolo = duplicate_launcher(&entries, 0).expect("duplicate claude");
+        assert_eq!(yolo.name, "Claude YOLO");
+        assert_eq!(yolo.command, "claude --dangerously-skip-permissions");
+        assert_eq!(yolo.agent.as_deref(), Some("claude"));
+        assert_ne!(yolo.id, "claude");
+        entries.push(yolo);
+
+        let herdr_copy = duplicate_launcher(&entries, 1).expect("duplicate custom");
+        assert_eq!(herdr_copy.name, "Herdr (copy)");
+        assert_eq!(herdr_copy.command, "herdr");
+        assert_ne!(herdr_copy.id, "herdr");
+
+        let missing = missing_detected_agents(&entries, &detected);
+        assert_eq!(
+            missing.iter().map(|d| d.agent).collect::<Vec<_>>(),
+            vec![CLIAgent::Codex, CLIAgent::Cursor]
+        );
+        let others = other_builtin_agents(&entries, &detected);
+        assert!(!others.contains(&CLIAgent::Claude));
+        assert!(!others.contains(&CLIAgent::Codex));
+        assert!(others.contains(&CLIAgent::Antigravity));
+
+        let added = scan_new_launchers(&mut entries, &detected);
+        assert_eq!(added, vec!["Codex".to_string(), "Cursor".to_string()]);
+        assert_eq!(entries.len(), 5);
+        assert_eq!(entries[0].id, "claude");
+        assert!(scan_new_launchers(&mut entries, &detected).is_empty());
     }
 }

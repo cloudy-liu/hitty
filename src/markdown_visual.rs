@@ -193,7 +193,7 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                     }
                     assert!(offsets.iter().copied().reduce(f32::min).unwrap() < -500., "profile must actually scroll");
                     let viewer = cx.update_window(handle.into(), |_, window, cx| {
-                        let (image, code, aspect) = reading.read(cx).diagram_for_profile(1, cx);
+                        let (image, code, aspect) = reading.read(cx).diagram_for_profile(1);
                         if let ImageSource::Image(data) = &image {
                             std::fs::write(output.with_extension("svg"), &data.bytes).unwrap();
                         }
@@ -203,7 +203,18 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                         let _ = window.draw(cx);
                         viewer
                     }).unwrap();
-                    cx.background_executor().timer(Duration::from_millis(400)).await;
+                    // Drag a rendered diagram, including on hidden native windows.
+                    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(50)).await;
+                        let ready = cx.update_window(handle.into(), |_, window, cx| {
+                            window.refresh();
+                            let _ = window.draw(cx);
+                            viewer.read(cx).raster_ready_for_profile()
+                        }).unwrap();
+                        if ready { break; }
+                        assert!(std::time::Instant::now() < deadline, "Diagram raster timed out");
+                    }
                     let mut drag_frames = Vec::new();
                     cx.update_window(handle.into(), |_, window, cx| {
                         // A hidden native window does not receive the idle draws

@@ -1,103 +1,83 @@
 ---
 name: hitty
 disable-model-invocation: true
-description: Coordinate neighboring panes and agents in Hitty after explicit activation.
+description: Talk to agents in neighboring Hitty splits, delegate a review, read progress, or open a split for a new helper.
 ---
 
-# Hitty: workbench and neighbor coordination
+# Hitty split conversations
 
-Activate this skill once per controlling conversation (`/hitty` in Qoder,
-`$hitty` in agents with dollar-sign mentions). Hitty owns the workbench, tabs,
-splits, relative pane discovery, and the clean `hitty` coordination verbs across
-both `herdr-core` (`hc`) and native panes. Keep the user's normal HOME and Agent
-settings.
+Activate once in each conversation that will initiate requests (`/hitty` or
+`$hitty`, depending on the agent). Any pane can initiate. An existing agent
+can receive a plain task and answer in its own pane without activating a skill.
+Keep the user's normal HOME and Agent settings.
 
-## 1. Find yourself and the intended neighbor
+## Find the other pane
 
-Inside a Hitty pane, `HITTY_PANE` identifies the caller and `HITTY_CLI` names
-this version's CLI. Start with one shell call:
+Run the CLI from the initiating Hitty pane. Use the bundled executable for all
+examples below. In PowerShell use `& $env:HITTY_CLI peers --json`. In a POSIX shell use
+`"${HITTY_CLI:-hitty}" peers --json`.
 
-```bash
-"${HITTY_CLI:-hitty}" peers --json
+- `HITTY_PANE` and the top-level `pane` identify the caller. Directions
+  (`left`, `right`, `up`, `down`) are relative to **this caller**, even when
+  the user has focused a different split.
+- For a direction, require the matching `same_tab` peer. For a named agent,
+  match its `agent` field (Qoder uses `qodercli`). When the user names both,
+  require both. If the target is missing or ambiguous, describe what you found
+  and ask which neighbor they meant. Never guess a different agent.
+- Use the returned pane number with a leading `%` for the rest of **this task**.
+  The examples use `%52` as a placeholder. Record its directory, agent and
+  runtime terminal. Recheck the peer before reading the result if the layout
+  changed. Resolve fresh for each new request. Users need no pane numbers.
+
+## Follow the user's intent
+
+**“让右边的 Agent 评审这次改动。”** Pass the actual repository path, comparison
+base or commit, review focus, and expected result in a self-contained prompt.
+Keep reviews read-only. Never assume another pane has your conversation history.
+
+```text
+hitty prompt %52 "Review the diff from origin/main to HEAD in /path/to/repo. Read only. Report bugs with file and line, or say if none." --wait --timeout 180 --json
+hitty capture %52 --plain
 ```
 
-PowerShell: `& $env:HITTY_CLI peers --json`.
+Check the receipt. On a settled turn, read the new answer in that same pane
+and summarize the findings once. Verify the visible text is about this task.
+If output is incomplete, say what is missing. A screen excerpt is not a full
+transcript. The other agent answers normally. Do not set up automatic replies
+or send messages back and forth to acknowledge receipt.
 
-The top-level `pane` and `runtime` describe the caller. Each `peers` entry
-contains `pane`, `direction`, `same_tab`, `agent`, `status`, `title`, `cwd`, and
-`runtime` (`engine`, `terminal`, `owner`, `connection`, optional
-`fallback_reason`). Match both direction and agent in the caller's tab using the
-returned identities — never ask the user for pane numbers or CLI instructions. If
-several panes match or none does, explain the ambiguity.
+**“告诉左边的 Agent 先别改配置。”** For a one-way message, omit `--wait`.
+For example, if the left peer is pane 47, use
+`hitty prompt %47 "Please leave the configuration unchanged." --json`.
+Report whether submission was acknowledged. For a separate follow-up in
+either direction, run `peers` again from the new caller. An agent can delegate
+to another idle neighbor without a designated coordinator.
 
-## 2. Choose the lightest action matching the user's intent
+**“右边进度怎么样了？”** Only use `peers` and `hitty capture %52 --plain`.
+Report the latest visible progress. Never type or press Enter to get an update.
 
-Use `hitty` commands as the default interface for ordinary pane and agent
-coordination. **Do not** load `"$HITTY_HC_CLI" --skill` for routine progress
-checks or neighbor prompts.
+**“在右边开一个 Qoder 帮我评审。”** Only create a split when requested.
+Run `hitty split --h --json` for right or `hitty split --v --json` for below.
+Use the returned pane, check its directory and confirm it is the fresh shell
+you just created. Start the requested interactive agent there, for example
+`hitty send %52 qodercli --enter`. Wait for the matching agent and its ready
+input prompt using `peers` and `capture`. For a fresh hc pane, also check
+`"$HITTY_HC_CLI" get <terminal>` for idle or done using the peer's
+`runtime.terminal` (PowerShell uses `& $env:HITTY_HC_CLI get <terminal>`).
+See [readiness checks](references/delegation.md#2-launch-and-confirm-readiness).
+If it needs trust, login, or approval, let the user
+handle it. Never use `send` to submit the task. Use `prompt` as above.
 
-1. **Read-only progress check** ("what is the right pane doing?", "check its progress"):
-   ```bash
-   "${HITTY_CLI:-hitty}" capture right --plain
-   ```
-   On `herdr-core` alt-screen TUIs where screen capture is truncated, you may
-   additionally run `"$HITTY_HC_CLI" read <terminal> --lines 100` (substituting
-   `runtime.terminal`). Never send input during a read-only check. Distinguish
-   ghost suggestions from known input, and say when the screen cannot tell.
+## Protect the user's input
 
-2. **Delegate a task and summarize** ("ask the right agent to check X and summarize"):
-   Use the Pull default — send a self-contained natural-language task (include
-   paths, branch, expected result, and scope), wait for the turn to settle, read
-   the result, and give the user **one** concise summary:
-   ```bash
-   "${HITTY_CLI:-hitty}" prompt right "Check git branches in /path/to/repo. Read-only." --wait --timeout 180
-   "${HITTY_CLI:-hitty}" capture right --plain
-   ```
-   `hitty prompt` delivers plain text with no `<hc from=...>` wrapper while
-   retaining `herdr-core` draft protection, blocked-screen checks, and `done`
-   continuation. **Do not** instruct the neighbor agent to reply back via
-   `hc send`. Report errors or prerequisites truthfully (e.g. if a directory is
-   not a git repo, state that it is not a git repo — never report "0 branches").
+- An ordinary handoff uses the same Hitty commands on native and herdr-core
+  panes. It needs no separate hc manual, background worker or exact-answer hook.
+- Stop on a plain shell, a busy agent, an external editor, a draft, or an
+  approval screen. Leave permission decisions to the user. Never force input.
+- A send receipt alone does not establish completion. If startup is unconfirmed,
+  the wait times out, or the connection drops, inspect the same pane read-only.
+  Never automatically resend, press another Enter, or start a replacement.
+- Keep unrelated panes and user data intact. Do not install software, change
+  permissions, restart servers, or close panes to resolve an uncertain result.
 
-3. **One-way instruction (fire-and-forget)** ("tell the right agent not to touch X"):
-   ```bash
-   "${HITTY_CLI:-hitty}" prompt right "Do not modify config.rs; keep tests read-only."
-   ```
-   Omit `--wait` when the user did not ask you to wait for or summarize a result.
-
-4. **Open a split or isolated workspace and run an interactive agent**:
-   Use `hitty split --h`/`--v` (for a visible read-only helper) or `hitty new
-   <worktree>` (for any file-writing worker; always give writers their own git
-   worktree), launch the interactive agent with `hitty send` (never `-p`), confirm
-   its readiness using `references/delegation.md`, then
-   coordinate with `hitty prompt` and `hitty capture --plain`. Read
-   `references/commands.md` and `references/delegation.md` for syntax and
-   worktree isolation.
-
-5. **Background `hc run --bg` worker swarms or remote `hc machine` commands**:
-   Use `"${HITTY_CLI:-hitty}" worker ls|show|park|end` to inspect, temporarily
-   attach into a tab or split, park without killing, or end owned `hc`
-   background descendants of this profile's panes (foreign terminals are
-   refused). When the user explicitly needs `hc`-specific child spawning,
-   parent/child `<hc>` notifications, or remote `hc machine` execution on a
-   connected `herdr-core` pane, read `"$HITTY_HC_CLI" --skill` once (PowerShell:
-   `& $env:HITTY_HC_CLI --skill`) and preserve `HC_SESSION`, `HC_SOCKET`, and
-   `XDG_*` variables. If `HITTY_HC_CLI` is absent on an older surviving pane,
-   use Hitty read-only capture and report the limitation.
-
-6. **Hook-correlated exact transcript (`hitty ask`)**:
-   Use `"${HITTY_CLI:-hitty}" ask` only when the workflow strictly requires a
-   complete final reply bound by hooks to a single request and conversation ID
-   (Claude Code, Codex). Read `references/commands.md` for request ID, `resume`,
-   and exit-code rules. Never silently downgrade an `ask` failure to screen text.
-
-## 3. Preserve ongoing work
-
-- Query identities and actual backends before acting; target only the intended pane.
-- Permission and confirmation prompts belong to the user (`waiting` / exit `3`).
-  Never use `--force` or keystrokes to bypass them; explain which pane needs attention.
-- Neither a timeout (exit `124`) nor a lost wait authorizes resending the prompt,
-  pressing an extra Enter, or forcing input — `capture --plain` and inspect first.
-- Clean up only terminals and layout you created. Do not stop or restart the
-  user's Hitty daemon or `herdr-core`, and do not install or update runtimes/skills implicitly.
-- If the Hitty server is unreachable, report it rather than starting a new one.
+See [command details](references/commands.md) for syntax and exit codes.

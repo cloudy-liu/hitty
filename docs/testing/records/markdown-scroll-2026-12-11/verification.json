@@ -1,0 +1,125 @@
+{
+  "baseline_commit": "ecb21dc",
+  "binary_sha256": {
+    "before": "286a29c2b1f46abca22466f0d5309201e159176ff25f4a937f317549ff45142b",
+    "after": "cc5db3fcff1100e770854b1a9c80850d05f8247250673f89f956579cbf335294"
+  },
+  "native_runs": 48,
+  "timed_frames_per_run": 100,
+  "cpu_scope": "input dispatch + synchronous draw; excludes GPU/presentation",
+  "comparisons": [
+    {
+      "case": "medium-prose",
+      "outline": false,
+      "speedup": 4.501552294511832,
+      "before_median_ms": 26.534399999999998,
+      "after_median_ms": 5.894500000000001,
+      "before_worst_ms": 44.694900000000004,
+      "after_worst_ms": 8.6073
+    },
+    {
+      "case": "medium-prose",
+      "outline": true,
+      "speedup": 3.58217276977016,
+      "before_median_ms": 29.4254,
+      "after_median_ms": 8.2144,
+      "before_worst_ms": 44.5068,
+      "after_worst_ms": 11.526299999999999
+    },
+    {
+      "case": "medium-diagrams",
+      "outline": false,
+      "speedup": 5.023537716821299,
+      "before_median_ms": 24.9067,
+      "after_median_ms": 4.957999999999999,
+      "before_worst_ms": 42.0589,
+      "after_worst_ms": 15.653199999999998
+    },
+    {
+      "case": "medium-diagrams",
+      "outline": true,
+      "speedup": 4.1133542888622445,
+      "before_median_ms": 25.3868,
+      "after_median_ms": 6.1718,
+      "before_worst_ms": 35.5118,
+      "after_worst_ms": 16.2062
+    },
+    {
+      "case": "large-navigation",
+      "outline": false,
+      "speedup": 1.3943343218354922,
+      "before_median_ms": 10.720199999999998,
+      "after_median_ms": 7.6884,
+      "before_worst_ms": 2724.9575,
+      "after_worst_ms": 2742.7527999999998
+    },
+    {
+      "case": "large-navigation",
+      "outline": true,
+      "speedup": 1.5453118480398975,
+      "before_median_ms": 15.5548,
+      "after_median_ms": 10.0658,
+      "before_worst_ms": 2747.9938,
+      "after_worst_ms": 2753.5195999999996
+    },
+    {
+      "case": "long-outline",
+      "outline": false,
+      "speedup": 1.1936494735122452,
+      "before_median_ms": 16.0744,
+      "after_median_ms": 13.4666,
+      "before_worst_ms": 23.9433,
+      "after_worst_ms": 20.1746
+    },
+    {
+      "case": "long-outline",
+      "outline": true,
+      "speedup": 6.066138718905708,
+      "before_median_ms": 96.05669999999999,
+      "after_median_ms": 15.8349,
+      "before_worst_ms": 114.93490000000001,
+      "after_worst_ms": 22.0985
+    }
+  ],
+  "tests": {
+    "application-tests.log": {
+      "passed": 1926,
+      "failed": 0,
+      "ignored": 7
+    },
+    "markdown-tests.log": {
+      "passed": 86,
+      "failed": 0,
+      "ignored": 3
+    },
+    "updater-tests.log": {
+      "passed": 32,
+      "failed": 0,
+      "ignored": 1
+    }
+  },
+  "capture_sha256": {
+    "before-light-small-top.png": "a6999af267476c870aa7bb2a2e943900e1b4961e712b7a1004a9e9280a455dc1",
+    "before-light-small-clicked-section.png": "d870c0d46281333d88af481fd0690fcaff5998a5f439dd500d68afb983586879",
+    "before-light-small-reading.png": "785becdfc45067a09413048c7dfddf02b0ae9783d19783205afabf5a700f4ae0",
+    "before-light-small-end.png": "c843117014d562911461a053aec8ae68fe139d88a1afe178d397d478223147f0",
+    "before-light-small-home.png": "909571eb76a1ca6aa02f06bd0f576dabbdad538b50bd26b1a917cc61c4b386d9",
+    "after-light-small-top.png": "c009bd5d11015fc80d24f782a83a188db1c6418db3505ecb1eec2467478feced",
+    "after-light-small-clicked-section.png": "b5b312951da9c683aae4b28f585912977f8df8dcab91d6920237e85450809152",
+    "after-light-small-reading.png": "01f39d898d536b33d741f2f1748114185c5320bcf1f2c0c12c95e3fd30cc7905",
+    "after-light-small-end.png": "4c90ce57e1fca147b8a3a9434b38169f321676bab9a4584e70ada079090deb0f",
+    "after-light-small-home.png": "de9e77f9fa492b5ee9bd55338eeb4f63f18936215eab4d78fd4dc80b0f0ef8b6",
+    "before-dark-large-top.png": "e401747d0fece8c6d4e6294a7bfeefb1ca0b2a501313b4927ffcd723f5601037",
+    "before-dark-large-clicked-section.png": "8d6ad14e521d5e8e4e32625add43de006f7778c14654e2cefcc963735357994e",
+    "before-dark-large-reading.png": "b58398d7263be5f4bd61632e2d1d7fbbcfb752ad0f14a7a3d3d98c42101b2e9b",
+    "before-dark-large-end.png": "97012044c56c60993ff7e9847df7a171d7d343b12d5deaa9f96d78f74d5750a7",
+    "before-dark-large-home.png": "7dfacc857c931e71ae0fb94cebb60d000c5fac8389452220991398ba84986d0d",
+    "after-dark-large-top.png": "e401747d0fece8c6d4e6294a7bfeefb1ca0b2a501313b4927ffcd723f5601037",
+    "after-dark-large-clicked-section.png": "8d6ad14e521d5e8e4e32625add43de006f7778c14654e2cefcc963735357994e",
+    "after-dark-large-reading.png": "b58398d7263be5f4bd61632e2d1d7fbbcfb752ad0f14a7a3d3d98c42101b2e9b",
+    "after-dark-large-end.png": "50afc1b791442781efde1df881a57835fe7fafbc5516f1e301df90f581d169d9",
+    "after-dark-large-home.png": "07d7ae9be389dd9024f4a47af3679b04678508861b5143e90528ab773932f50a"
+  },
+  "native_appearance": "Windows accepted; macOS/Linux not inspected locally",
+  "component_experiment": "Not included in the production dependency pin"
+}

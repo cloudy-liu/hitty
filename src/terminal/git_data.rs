@@ -12,7 +12,7 @@
 //! entries a `git add` touched is a losing game; bumping a counter for the
 //! repository and letting readers notice they are behind is not.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -324,6 +324,8 @@ enum ProbeLanding {
 #[derive(Default)]
 struct RepoWatch {
     sub: Option<Arc<WatchSub>>,
+    owner: Option<gpui::EntityId>,
+    attempt: u64,
     /// A watch is two round trips to open (`rev-parse`, then `watch`), so the
     /// frame after the one that asked must not ask again.
     opening: bool,
@@ -354,6 +356,9 @@ pub struct ScmData {
     /// repo root → its `.git` watch, once someone is looking. A plain map
     /// rather than a [`ByHost`] because this one is mutated in place.
     watches: HashMap<(HostId, PathBuf), RepoWatch>,
+    next_watch_attempt: u64,
+    /// Each window holds the worktrees represented in its open sidebar.
+    badges: HashMap<gpui::EntityId, HashSet<(HostId, PathBuf)>>,
     subs: GitSubscriptions,
     /// Bumped by [`ScmData::clear_host`]. A probe that was in flight across a
     /// disconnect is holding a picture of a machine we have stopped believing,
@@ -433,6 +438,10 @@ impl ScmData {
         self.failed_at.clear_host(host);
         self.network.clear_host(host);
         self.watches.retain(|(held, _), _| *held != host);
+        self.badges.retain(|_, roots| {
+            roots.retain(|(held, _)| *held != host);
+            !roots.is_empty()
+        });
         self.subs.clear_host(host);
         // In-flight probe bookkeeping too: a probe whose landing never runs
         // (its work panicked, say) would otherwise hold `begin` false for
@@ -482,6 +491,43 @@ impl ScmData {
         &mut self.subs
     }
 
+    pub(crate) fn set_badge_repositories(
+        &mut self,
+        owner: gpui::EntityId,
+        wanted: HashSet<(HostId, PathBuf)>,
+    ) {
+        if self.badges.get(&owner) == Some(&wanted) {
+            return;
+        }
+        let previous = self.badges.remove(&owner).unwrap_or_default();
+        for (host, root) in wanted.difference(&previous) {
+            self.subs.acquire(*host, root);
+        }
+        for (host, root) in previous.difference(&wanted) {
+            self.subs.release(*host, root);
+            if !self.is_subscribed(*host, root) {
+                self.drop_watch(*host, root);
+            }
+        }
+        if !wanted.is_empty() {
+            self.badges.insert(owner, wanted);
+        }
+    }
+
+    pub(crate) fn release_window_watches(&mut self, owner: gpui::EntityId) {
+        self.set_badge_repositories(owner, HashSet::new());
+        // The receiver task borrows its window. Remaining windows must install
+        // their own receiver after that window closes, even if a hold remains.
+        self.watches.retain(|_, watch| watch.owner != Some(owner));
+    }
+
+    fn has_detail_subscriber(&self, host: HostId, root: &Path) -> bool {
+        self.subs
+            .held
+            .values()
+            .any(|(held, path)| *held == host && path == root)
+    }
+
     pub fn generation(&self, host: HostId, root: &Path) -> u64 {
         self.subs.generation(host, root)
     }
@@ -529,11 +575,18 @@ impl ScmData {
 
     /// Say a watch is being opened, unless one already is or already exists.
     fn begin_watch_open(&mut self, host: HostId, root: &Path) -> bool {
-        let watch = self.watch_mut(host, root);
-        if watch.opening || watch.sub.is_some() {
+        if self
+            .watches
+            .get(&(host, root.to_path_buf()))
+            .is_some_and(|watch| watch.opening || watch.sub.is_some())
+        {
             return false;
         }
+        self.next_watch_attempt += 1;
+        let attempt = self.next_watch_attempt;
+        let watch = self.watch_mut(host, root);
         watch.opening = true;
+        watch.attempt = attempt;
         true
     }
 
@@ -784,7 +837,14 @@ impl HittyApp {
                 let Some(shared) = crate::ui::host_registry::HostRegistry::get(cx, host) else {
                     return;
                 };
-                app.scm_refresh(shared, root, cx);
+                crate::terminal::git_status::GitStatusCache::refresh_repo(
+                    shared.clone(),
+                    root.clone(),
+                    cx,
+                );
+                if cx.global::<ScmData>().has_detail_subscriber(host, &root) {
+                    app.scm_refresh(shared, root, cx);
+                }
                 cx.notify();
             });
         })
@@ -804,14 +864,34 @@ impl HittyApp {
             (ScmWatcher::FileTree, self.scm_tree_target(window, cx)),
             (ScmWatcher::Editor, self.scm_editor_target(cx)),
         ];
+        let badges = if self.sidebar_open(cx) {
+            self.tabs
+                .iter()
+                .filter_map(|tab| {
+                    let leaf = tab.pane.focused_or_first(window, cx)?;
+                    let view = leaf.read(cx);
+                    let host = view.git_host_id();
+                    let root = cx
+                        .try_global::<crate::terminal::git_status::GitStatusCache>()?
+                        .repo_root_for(host, view.git_status_cwd()?)?;
+                    Some((host, root.to_path_buf()))
+                })
+                .collect::<HashSet<_>>()
+        } else {
+            HashSet::new()
+        };
         // Nothing to watch and nothing being watched, which is every frame of
         // a window whose panel is on another tab. Taking the global mutably
         // here would queue a global-observer effect per frame for no reason.
         if wanted.iter().all(|(_, t)| t.is_none())
+            && badges.is_empty()
             && cx.try_global::<ScmData>().is_none_or(ScmData::is_quiet)
         {
             return;
         }
+        let owner = cx.entity_id();
+        cx.default_global::<ScmData>()
+            .set_badge_repositories(owner, badges);
         for (who, target) in wanted {
             let dropped = cx
                 .default_global::<ScmData>()
@@ -827,7 +907,9 @@ impl HittyApp {
                 continue;
             };
             self.scm_open_watch(shared.clone(), root.clone(), cx);
-            self.scm_refresh(shared, root, cx);
+            if cx.global::<ScmData>().has_detail_subscriber(host, &root) {
+                self.scm_refresh(shared, root, cx);
+            }
         }
     }
 
@@ -933,7 +1015,10 @@ impl HittyApp {
         if !cx.default_global::<ScmData>().begin_watch_open(id, &root) {
             return;
         }
+        let owner = cx.entity_id();
+        cx.default_global::<ScmData>().watch_mut(id, &root).owner = Some(owner);
         let sub_gen = cx.default_global::<ScmData>().generation(id, &root);
+        let attempt = cx.default_global::<ScmData>().watch_mut(id, &root).attempt;
         let wipe = cx.default_global::<ScmData>().wipe;
         let probe_root = root.clone();
         HostOps::run(
@@ -956,7 +1041,7 @@ impl HittyApp {
                 .unwrap_or(None)
             },
             move |app, sub: Option<Arc<WatchSub>>, cx| {
-                app.scm_watch_opened(id, root, sub_gen, wipe, sub, cx)
+                app.scm_watch_opened(id, root, sub_gen, wipe, attempt, sub, cx)
             },
         );
     }
@@ -967,6 +1052,7 @@ impl HittyApp {
         root: PathBuf,
         sub_gen: u64,
         wipe: u64,
+        attempt: u64,
         sub: Option<Arc<WatchSub>>,
         cx: &mut Context<Self>,
     ) {
@@ -979,28 +1065,54 @@ impl HittyApp {
         if data.wipe != wipe
             || data.generation(host, &root) != sub_gen
             || !data.is_subscribed(host, &root)
+            || data
+                .watches
+                .get(&(host, root.clone()))
+                .is_none_or(|watch| watch.attempt != attempt)
         {
-            data.finish_watch_open(host, &root, None, Instant::now());
             return;
         }
         let events = sub.as_ref().map(|sub| sub.events().clone());
         data.finish_watch_open(host, &root, sub, Instant::now());
-        let Some(events) = events else {
-            return;
-        };
+        // Read after installing the watch, covering changes during its opening.
+        self.scm_invalidate(host, &root, cx);
         cx.spawn(async move |app, cx| {
             // The batch is not read. Anything at all under `.git` means the
             // answer to "what does this repository look like" may have moved,
             // and working out which paths imply which parts of the answer
             // would be a second, worse copy of what `git status` already does.
-            while events.recv().await.is_ok() {
-                if app
-                    .update(cx, |app, cx| app.scm_invalidate(host, &root, cx))
-                    .is_err()
+            if let Some(events) = events {
+                while events.recv().await.is_ok() {
+                    if app
+                        .update(cx, |app, cx| app.scm_invalidate(host, &root, cx))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+            // Only unavailable or closed watches retry; healthy watches stay idle.
+            cx.background_executor().timer(WATCH_RETRY).await;
+            let _ = app.update(cx, |app, cx| {
+                let data = cx.default_global::<ScmData>();
+                if data.wipe != wipe
+                    || data.generation(host, &root) != sub_gen
+                    || !data.is_subscribed(host, &root)
+                    || data
+                        .watches
+                        .get(&(host, root.clone()))
+                        .is_none_or(|watch| watch.attempt != attempt || watch.opening)
                 {
                     return;
                 }
-            }
+                data.finish_watch_open(host, &root, None, Instant::now());
+                let Some(shared) = crate::ui::host_registry::HostRegistry::get(cx, host)
+                    .filter(|shared| shared.is_connected())
+                else {
+                    return;
+                };
+                app.scm_open_watch(shared, root, cx);
+            });
         })
         .detach();
     }

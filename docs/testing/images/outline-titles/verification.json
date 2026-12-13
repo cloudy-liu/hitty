@@ -1,0 +1,68 @@
+{
+  "baseline_commit": "93aaac89ce8d865d445fe156a406a04ae07d4e92",
+  "change": "Remove the synthetic H1-H6 prefix and its gap; show heading titles with indentation.",
+  "tests": {
+    "passed": 3,
+    "failed": 0
+  },
+  "native_appearance": "Windows light and dark inspected; macOS/Linux not inspected locally",
+  "pairs": [
+    {
+      "scene": "light-small",
+      "state": "top",
+      "before": {
+        "binary_sha256": "cc5db3fcff1100e770854b1a9c80850d05f8247250673f89f956579cbf335294",
+        "image": "before-light-small-top.png",
+        "sha256": "c009bd5d11015fc80d24f782a83a188db1c6418db3505ecb1eec2467478feced",
+        "capture": "hwnd=17435060 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=236960"
+      },
+      "after": {
+        "binary_sha256": "f325a73ed2a02ba4f43a10a52942b77726921f35461952f7682dc776ebae1aaf",
+        "image": "after-light-small-top.png",
+        "sha256": "bb01dc43e4264581d4434f6c92fc50ba837d53c2534164a5a1257bc96471a7a9",
+        "capture": "hwnd=55117954 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=232354"
+      },
+      "source_sha256": "8baf6a4c90b4c99db987b9578f340b26f76b53cddbd54eaf6377ec42e2a6ebda",
+      "settings": {
+        "width": 1380.0,
+        "height": 760.0,
+        "scale_factor": 2.0,
+        "dark": false,
+        "large": false,
+        "dock": false,
+        "right_panel": true
+      }
+    },
+    {
+      "scene": "dark-large",
+      "state": "end",
+      "before": {
+        "binary_sha256": "cc5db3fcff1100e770854b1a9c80850d05f8247250673f89f956579cbf335294",
+        "image": "before-dark-large-end.png",
+        "sha256": "50afc1b791442781efde1df881a57835fe7fafbc5516f1e301df90f581d169d9",
+        "capture": "hwnd=3803782 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=283968"
+      },
+      "after": {
+        "binary_sha256": "f325a73ed2a02ba4f43a10a52942b77726921f35461952f7682dc776ebae1aaf",
+        "image": "after-dark-large-end.png",
+        "sha256": "f4321e32576445a9feca0d41fd7cbe450e5b611dc1897143e528dcf60f4f789d",
+        "capture": "hwnd=17697204 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=279244",
+        "final_heading_selected_pixel": {
+          "g": 58,
+          "r": 58,
+          "b": 58
+        }
+      },
+      "source_sha256": "954aed9af2f6d83a5acc7ec755088e1c684e4947e8056b073eae788193615d8b",
+      "settings": {
+        "width": 1380.0,
+        "height": 760.0,
+        "scale_factor": 2.0,
+        "dark": true,
+        "large": true,
+        "dock": false,
+        "right_panel": true
+      }
+    }
+  ]
+}

@@ -970,7 +970,7 @@ mod tests {
 /// here — a missing global, a theme token, a slice through the middle of a
 /// character — goes wrong during layout and paint, so these arm the render
 /// probe and insist something was actually drawn.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod detail_gpui_tests {
     use super::*;
     use crate::daemon::protocol::DaemonMsg;
@@ -984,7 +984,8 @@ mod detail_gpui_tests {
         let dir = std::env::temp_dir().join(format!("hitty-detail-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::canonicalize(&dir).unwrap()
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        crate::ui::path_display::readable_path(&dir, HostId::LOCAL).into_owned()
     }
 
     fn git(root: &Path, args: &[&str]) -> String {
@@ -1039,7 +1040,7 @@ mod detail_gpui_tests {
     ) -> (
         Entity<HittyApp>,
         VisualTestContext,
-        std::os::unix::net::UnixStream,
+        crate::daemon::transport::Stream,
     ) {
         let (app, mut vcx, mut pane) = test_window::harness_with_pane(cx);
         DaemonMsg::Cwd(root.to_path_buf())
@@ -1054,6 +1055,7 @@ mod detail_gpui_tests {
         settle(&app, &mut vcx, move |app, _| {
             app.scm.repo.as_ref().is_some_and(|r| r.root == want)
         });
+        test_window::quiesce(&mut vcx, Some(root));
         (app, vcx, pane)
     }
 
@@ -1176,9 +1178,27 @@ mod detail_gpui_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[gpui::test]
+    fn idle_probe_drains_a_delayed_setup_repaint(cx: &mut TestAppContext) {
+        let (app, mut vcx, _pane) = test_window::harness_with_pane(cx);
+        app.update_in(&mut vcx, |_, _, cx| {
+            // Land setup work after the three-second warmup, in the interval
+            // the old probe mistakenly counted as already idle.
+            cx.spawn(async move |app, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(4))
+                    .await;
+                let _ = app.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        });
+        assert_eq!(draws_while_idle(&mut vcx), 0);
+    }
+
     /// Copied from `panel.rs`'s own idle tests: arm the probe, let every timer
     /// the panel owns fire, and count the frames nobody asked for.
     fn draws_while_idle(vcx: &mut VisualTestContext) -> u64 {
+        test_window::quiesce(vcx, None);
         render_probe::arm(200);
         vcx.background_executor.run_until_parked();
         vcx.executor()

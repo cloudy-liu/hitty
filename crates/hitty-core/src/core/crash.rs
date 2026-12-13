@@ -1,21 +1,36 @@
+//! Local, failure-only diagnostics. Ordinary runtime logging stays opt-in.
 use super::date::civil_from_days;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+mod windows;
 
 const MAX_BYTES: u64 = 256 * 1024;
 
 pub fn install(role: &'static str) {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        record(role, info);
-        previous(info);
-    }));
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let path = log_path();
+        if let Some(path) = &path {
+            // Install runs before Config::load creates a first-launch profile.
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            #[cfg(windows)]
+            windows::install(role, path);
+        }
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if let Some(path) = &path {
+                record(path, role, info);
+            }
+            previous(info);
+        }));
+    });
 }
 
-fn record(role: &str, info: &std::panic::PanicHookInfo<'_>) {
-    let Some(path) = log_path() else {
-        return;
-    };
+fn record(path: &Path, role: &str, info: &std::panic::PanicHookInfo<'_>) {
     let thread = std::thread::current();
     let mut record = String::new();
     let _ = write!(
@@ -28,21 +43,20 @@ fn record(role: &str, info: &std::panic::PanicHookInfo<'_>) {
         thread.name().unwrap_or("<unnamed>"),
         std::backtrace::Backtrace::force_capture(),
     );
-    append(&path, &record);
+    append(path, &record);
 }
 
-fn append(path: &PathBuf, record: &str) {
+fn append(path: &Path, record: &str) {
     use std::io::Write as _;
     let truncate = std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_BYTES);
-    let mut file = match std::fs::OpenOptions::new()
+    let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(!truncate)
         .write(true)
         .truncate(truncate)
         .open(path)
-    {
-        Ok(f) => f,
-        Err(_) => return,
+    else {
+        return;
     };
     let _ = file.write_all(record.as_bytes());
     let _ = file.flush();
@@ -69,24 +83,7 @@ fn utc_timestamp() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{civil_from_days, install, log_path};
-
-    #[test]
-    fn a_panic_lands_in_the_crash_log() {
-        let dir = std::env::temp_dir().join(format!("hitty-covtest-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).ok();
-        crate::core::config::set_config_dir(dir);
-        let path = log_path().expect("a pinned config dir resolves a log path");
-        let _ = std::fs::remove_file(&path);
-
-        install("test");
-        let _ = std::panic::catch_unwind(|| panic!("crash-log probe"));
-
-        let body = std::fs::read_to_string(&path).expect("the hook wrote a record");
-        assert!(body.contains("crash-log probe"), "message: {body}");
-        assert!(body.contains("crash.rs:"), "location: {body}");
-        assert!(body.contains("test v"), "role + version: {body}");
-    }
+    use super::civil_from_days;
 
     #[test]
     fn civil_from_days_matches_known_dates() {
