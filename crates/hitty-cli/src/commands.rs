@@ -1029,7 +1029,7 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
 
     /// Where the pane stood the moment we looked. `None` is "no agent state
     /// at all", which is itself a position: an agent appearing is a change.
-    type Cursor = Option<(AgentStatus, u64)>;
+    type Cursor = Option<(AgentStatus, u64, Option<u64>)>;
 
     let pane = crate::target::pane_or_context(args.target.as_deref(), ctx, backend)?;
     if let Some(request) = &args.request {
@@ -1077,6 +1077,7 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
                 AgentStatus::Working => WaitState::Working,
                 AgentStatus::Waiting => WaitState::Waiting,
                 AgentStatus::Done => WaitState::Done,
+                AgentStatus::Error => WaitState::Error,
             },
             // No agent state for the pane: a live one is agentless — a plain
             // shell, or an agent whose hooks never got installed — and a dead
@@ -1089,8 +1090,13 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
 
         // Status is a level, not an edge (see `--changed` in cli.rs): the
         // position we arrived at is last turn's answer until the agent moves.
-        let cursor: Cursor =
-            standing.map(|status| (status, entry.as_ref().map_or(0, |e| e.state.activity)));
+        let cursor: Cursor = standing.map(|status| {
+            (
+                status,
+                entry.as_ref().map_or(0, |e| e.state.activity),
+                entry.as_ref().and_then(|e| e.state.core.as_ref()?.turn),
+            )
+        });
         let baseline = *baseline.get_or_insert(cursor);
         let mut changed = cursor != baseline;
 
@@ -1122,13 +1128,11 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
             matched = args.until.contains(&current);
         }
 
-        // Exit ends every wait, requested or not: whatever the caller was
-        // waiting for can no longer happen, and reporting beats spinning
-        // forever on a ghost. `--changed` does not veto it either — a pane
-        // that was already dead is not going to move.
-        if matched || current == WaitState::Exit {
-            let session = entry.as_ref().map(|e| &e.state);
-            let json = json!({
+        // Keep the success and timeout payloads identical except for the
+        // timeout marker. Native panes keep their existing wire shape.
+        let session = entry.as_ref().map(|e| &e.state);
+        let wait_json = || {
+            let mut result = json!({
                 "pane": pane,
                 "status": current.name(),
                 "matched": matched,
@@ -1142,8 +1146,26 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
                 // The agent's final answer for the turn it last finished, when
                 // its hooks report one — what a caller that sent it a question
                 // came back for. Null while a turn is running.
-                "reply": entry.as_ref().and_then(|e| e.reply.clone()),
+                "reply": entry.as_ref().and_then(|e| e.reply.as_ref()),
             });
+            if let Some(core) = session.and_then(|s| s.core.as_ref()) {
+                result["core"] = json!(core);
+                if matches!(
+                    current,
+                    WaitState::Working | WaitState::Waiting | WaitState::Error
+                ) {
+                    result["reply"] = Value::Null;
+                }
+            }
+            result
+        };
+
+        // Exit ends every wait, requested or not: whatever the caller was
+        // waiting for can no longer happen, and reporting beats spinning
+        // forever on a ghost. `--changed` does not veto it either — a pane
+        // that was already dead is not going to move.
+        if matched || current == WaitState::Exit {
+            let json = wait_json();
             if !matched {
                 // Structured even here: a script has to tell "my peer died"
                 // apart from "the daemon is unreachable", and an anyhow error
@@ -1207,23 +1229,10 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
                 124,
                 Report {
                     human,
-                    // The same shape as a finished wait, plus the flag that
-                    // says the deadline ended it: a consumer written against
-                    // the success path must not find its fields missing on
-                    // exactly the branch it wrote error handling for (#589).
                     json: {
-                        let session = entry.as_ref().map(|e| &e.state);
-                        json!({
-                            "pane": pane,
-                            "status": current.name(),
-                            "matched": false,
-                            "stale": !changed,
-                            "timed_out": true,
-                            "activity": session.map(|s| s.activity),
-                            "message": session.and_then(|s| s.message.clone()),
-                            "session_id": session.and_then(|s| s.session_id.clone()),
-                            "reply": entry.as_ref().and_then(|e| e.reply.clone()),
-                        })
+                        let mut result = wait_json();
+                        result["timed_out"] = Value::Bool(true);
+                        result
                     },
                 },
             ));
@@ -1269,8 +1278,8 @@ fn pane_is_live(backend: &mut dyn Backend, pane: u64) -> Result<bool> {
 fn agents(backend: &mut dyn Backend) -> Result<Outcome> {
     match backend.control(ControlRequest::AgentStates)? {
         ReplyOk::AgentStates(states) => {
-            // AgentStates only contains panes that have already emitted a hook
-            // event. The machine snapshot independently records the daemon's
+            // AgentStates includes hook sessions and live Core reports.
+            // The machine snapshot independently records the daemon's
             // foreground-process detection, including a supported agent that
             // has not been able to report yet.
             let machine = fetch_machine(backend).ok();

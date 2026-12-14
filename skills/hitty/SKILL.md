@@ -61,9 +61,9 @@ Run `hitty split --h --json` for right or `hitty split --v --json` for below.
 Use the returned pane, check its directory and confirm it is the fresh shell
 you just created. Start the requested interactive agent there, for example
 `hitty send %52 qodercli --enter`. Wait for the matching agent and its ready
-input prompt using `peers` and `capture`. For a fresh hc pane, also check
-`"$HITTY_HC_CLI" get <terminal>` for idle or done using the peer's
-`runtime.terminal` (PowerShell uses `& $env:HITTY_HC_CLI get <terminal>`).
+input prompt using `peers` and `capture`. For a fresh hc pane, confirm
+`core.state` is `idle` or `done` in `peers --json`. A missing Core report
+leaves readiness unconfirmed. A turn can advance when approval is needed.
 See [readiness checks](references/delegation.md#2-launch-and-confirm-readiness).
 If it needs trust, login, or approval, let the user
 handle it. Never use `send` to submit the task. Use `prompt` as above.
@@ -72,7 +72,7 @@ handle it. Never use `send` to submit the task. Use `prompt` as above.
 
 - An ordinary handoff uses the same Hitty commands on native and herdr-core
   panes. It needs no separate hc manual, background worker or exact-answer hook.
-- Stop on a plain shell, a busy agent, an external editor, a draft, or an
+- Stop on a plain shell, a busy or errored agent, an editor, a draft, or an
   approval screen. Leave permission decisions to the user. Never force input.
 - A send receipt alone does not establish completion. If startup is unconfirmed,
   the wait times out, or the connection drops, inspect the same pane read-only.

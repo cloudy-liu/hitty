@@ -790,6 +790,7 @@ struct PaneState {
     remote: Option<RemoteContext>,
     agent: Option<crate::core::cli_agent::CLIAgent>,
     foreground_app: Option<crate::core::foreground_app::ForegroundApp>,
+    core_report: Option<crate::core::cli_agent::CoreAgentReport>,
     agent_input_suspended: bool,
     agent_argv: Option<Vec<String>>,
     agent_session: Option<crate::core::cli_agent::AgentSessionState>,
@@ -1854,6 +1855,7 @@ impl DaemonPane {
                 remote: spawn.remote.clone(),
                 agent: None,
                 foreground_app: None,
+                core_report: None,
                 agent_input_suspended: false,
                 agent_session: None,
                 last_agent_activity: None,
@@ -1924,6 +1926,9 @@ impl DaemonPane {
             broker: None,
         });
 
+        if let Some(session) = pane.hc_session() {
+            session.observe_pane(&pane);
+        }
         let death = Arc::new(DeathReporter::new(on_dead));
         death.probe_exit_code({
             let child = child.clone();
@@ -2116,6 +2121,7 @@ impl DaemonPane {
                 remote: carried.remote,
                 agent: carried.agent,
                 foreground_app: carried.foreground_app,
+                core_report: None,
                 agent_input_suspended: false,
                 agent_session: carried.agent_session,
                 last_agent_activity: None,
@@ -2178,6 +2184,7 @@ impl DaemonPane {
             remote: Some(remote),
             agent: None,
             foreground_app: None,
+            core_report: None,
             agent_input_suspended: false,
             agent_session: None,
             last_agent_activity: None,
@@ -3055,8 +3062,7 @@ impl DaemonPane {
         }
         let facts = observed_facts(&state).agent;
         crate::core::machine::observe_pane(state.id, |record| record.agent = facts);
-        let session = state.agent_session.clone();
-        notify(&mut state, DaemonMsg::AgentStatus(session));
+        publish_agent_status(&mut state);
     }
 
     pub fn report_agent_event(&self, pid: u32, body: &str) -> Result<(), String> {
@@ -3080,9 +3086,12 @@ impl DaemonPane {
             return Ok(());
         }
         let before = observed_facts(&st);
+        // A repeated Stop can fill in a missing reply. Do not let it
+        // publish idle again after the terminal has started another turn.
+        let duplicate = duplicate_stop(&st, &event);
         apply_socket_agent_event(&mut st, body, &self.gate)?;
         let after = observed_facts(&st);
-        let publication = self.hc_session().and_then(|hc| {
+        let publication = self.hc_session().filter(|_| !duplicate).and_then(|hc| {
             crate::core::agent_hooks::hc_status_sequence(
                 st.agent,
                 st.agent_session.as_ref().map(|s| s.status),
@@ -3231,6 +3240,21 @@ impl DaemonPane {
         match &self.backend {
             PaneBackend::Pty(p) => Some(p),
             PaneBackend::NativeSsh(_) => None,
+        }
+    }
+
+    pub(super) fn refresh_core_report(&self) {
+        let Some(hc) = self.hc_session() else { return };
+        let mut st = self.state.lock().unwrap();
+        if !st.alive || self.shutting_down.load(Ordering::SeqCst) {
+            return;
+        }
+        let report = hc.agent_report(st.id);
+        if st.core_report != report {
+            st.core_report = report;
+            if st.agent.is_some() {
+                publish_agent_status(&mut st);
+            }
         }
     }
 
@@ -3785,8 +3809,8 @@ fn replay_state(st: &PaneState, subscriber: &Sender<DaemonMsg>) {
     if st.foreground_app.is_some() {
         let _ = subscriber.send(DaemonMsg::ForegroundApp(st.foreground_app));
     }
-    if st.agent_session.is_some() {
-        let _ = subscriber.send(DaemonMsg::AgentStatus(st.agent_session.clone()));
+    if let Some(session) = published_session(st) {
+        let _ = subscriber.send(DaemonMsg::AgentStatus(Some(session)));
     }
     if !st.alive {
         let _ = subscriber.send(DaemonMsg::Exited { code: st.exit_code });
@@ -3837,6 +3861,7 @@ fn check_prompt_target(st: &PaneState, pasted: bool) -> io::Result<()> {
                     "agent is blocked waiting on its user; nothing was sent",
                 ));
             }
+            Some(AgentStatus::Error) => "agent reported an error",
             Some(AgentStatus::Waiting) => "agent is waiting on its user",
             Some(AgentStatus::Working) => "agent is working on a turn",
             Some(AgentStatus::Idle | AgentStatus::Done) | None => return Ok(()),
@@ -3850,16 +3875,43 @@ fn check_prompt_target(st: &PaneState, pasted: bool) -> io::Result<()> {
     Err(io::Error::other(format!("{reason}; {outcome}")))
 }
 
-fn agent_state_snapshot(st: &PaneState) -> Option<crate::daemon::control::PaneAgentState> {
-    st.agent_session
-        .clone()
-        .map(|state| crate::daemon::control::PaneAgentState {
-            pane_id: st.id,
-            agent: st.agent,
-            state,
-            reply: st.agent_reply.clone(),
-            turns: st.agent_turns,
+// A Core status describes a terminal, not a conversation. Project it only
+// onto the current foreground agent, without altering hook bookkeeping.
+fn current_report(st: &PaneState) -> Option<&crate::core::cli_agent::CoreAgentReport> {
+    let agent = st.agent?;
+    st.core_report.as_ref().filter(|r| {
+        r.app.as_deref().is_none_or(|app| {
+            app.is_empty()
+                || app.eq_ignore_ascii_case(agent.slug())
+                || app.eq_ignore_ascii_case(agent.display_name())
+                || agent
+                    .aliases()
+                    .iter()
+                    .any(|name| app.eq_ignore_ascii_case(name))
         })
+    })
+}
+
+fn published_session(st: &PaneState) -> Option<crate::core::cli_agent::AgentSessionState> {
+    let mut session = st.agent_session.clone();
+    if let Some(report) = current_report(st) {
+        session.get_or_insert_with(Default::default).core = Some(report.clone());
+    }
+    session
+}
+
+fn publish_agent_status(st: &mut PaneState) {
+    notify(st, DaemonMsg::AgentStatus(published_session(st)));
+}
+
+fn agent_state_snapshot(st: &PaneState) -> Option<crate::daemon::control::PaneAgentState> {
+    published_session(st).map(|state| crate::daemon::control::PaneAgentState {
+        pane_id: st.id,
+        agent: st.agent,
+        state,
+        reply: st.agent_reply.clone(),
+        turns: st.agent_turns,
+    })
 }
 
 /// What the daemon has learned about a pane that the machine tree wants to
@@ -4040,6 +4092,7 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
 }
 
 fn end_agent(st: &mut PaneState) {
+    st.core_report = None;
     st.requests.ended("exited");
     apply_agent_input_suspended(st, false);
     if let Some(agent) = st.agent {
@@ -4072,6 +4125,16 @@ fn agent_from_shell_mark(
     let cmd = shell.command.as_deref()?;
     let agent = crate::core::cli_agent::CLIAgent::detect_from_command_with(cmd, custom)?;
     Some((agent, crate::core::cli_agent::command_argv(cmd)))
+}
+
+fn duplicate_stop(st: &PaneState, event: &crate::core::cli_agent::AgentEvent) -> bool {
+    use crate::core::cli_agent::{AgentEventKind, AgentStatus};
+    event.kind == AgentEventKind::Stop
+        && event.agent.is_none_or(|agent| st.agent == Some(agent))
+        && st
+            .agent_session
+            .as_ref()
+            .is_some_and(|s| s.status == AgentStatus::Done)
 }
 
 fn apply_agent_signals(
@@ -4143,6 +4206,9 @@ fn apply_agent_signals(
         if let Some(agent) = event.agent
             && st.agent != Some(agent)
         {
+            if st.agent.is_some() {
+                st.core_report = None;
+            }
             // Hook identity is stronger than a stale pane value. Reset the
             // old session before applying this event so the two agents cannot
             // share an id/status/launch argv.
@@ -4152,11 +4218,7 @@ fn apply_agent_signals(
             st.agent = Some(agent);
             notify(st, DaemonMsg::Agent(Some(agent)));
         }
-        let duplicate_stop = event.kind == AgentEventKind::Stop
-            && st
-                .agent_session
-                .as_ref()
-                .is_some_and(|session| session.status == crate::core::cli_agent::AgentStatus::Done);
+        let duplicate_stop = duplicate_stop(st, event);
         let session = st
             .agent_session
             .get_or_insert_with(AgentSessionState::default);
@@ -4218,7 +4280,7 @@ fn apply_agent_signals(
     }
 
     if st.agent_session != before {
-        notify(st, DaemonMsg::AgentStatus(st.agent_session.clone()));
+        publish_agent_status(st);
     }
     session_ended && st.agent.is_none()
 }
@@ -4399,7 +4461,11 @@ fn apply_agent(
     }
     // Identity changed — including A → B, not just A → none. A leftover
     // Claude session must not sit under a process-detected Cursor icon.
-    if st.agent_session.is_some() {
+    let had_status = st.agent_session.is_some() || current_report(st).is_some();
+    if st.agent.is_some() {
+        st.core_report = None;
+    }
+    if had_status {
         st.requests.session(None);
         st.agent_session = None;
         notify(st, DaemonMsg::AgentStatus(None));
@@ -4409,6 +4475,9 @@ fn apply_agent(
     notify(st, DaemonMsg::Agent(agent));
     st.agent = agent;
     stamp_launch_argv(st, argv);
+    if st.agent_session.is_none() && current_report(st).is_some() {
+        publish_agent_status(st);
+    }
 }
 
 fn dismiss_pending_restore_on_submit(pane: u64, bytes: &[u8]) {
@@ -4483,7 +4552,7 @@ fn remember_agent_resume(
     let facts = observed_facts(st).agent;
     crate::core::machine::observe_pane(st.id, |pane| pane.agent = facts);
     notify(st, DaemonMsg::Agent(st.agent));
-    notify(st, DaemonMsg::AgentStatus(st.agent_session.clone()));
+    publish_agent_status(st);
     Ok(())
 }
 
@@ -4525,7 +4594,7 @@ fn stamp_launch_argv(st: &mut PaneState, argv: Option<Vec<String>>) {
                 .as_ref()
                 .and_then(|s| s.session_id.as_deref()),
         );
-        notify(st, DaemonMsg::AgentStatus(st.agent_session.clone()));
+        publish_agent_status(st);
     }
 }
 
@@ -4566,7 +4635,7 @@ fn note_agent_input(st: &mut PaneState, bytes: &[u8]) {
         session.unstarted = false;
         let facts = observed_facts(st).agent;
         crate::core::machine::observe_pane(st.id, |record| record.agent = facts);
-        notify(st, DaemonMsg::AgentStatus(st.agent_session.clone()));
+        publish_agent_status(st);
     }
 }
 
@@ -7645,6 +7714,7 @@ mod tests {
             remote: None,
             agent: None,
             foreground_app: None,
+            core_report: None,
             agent_input_suspended: false,
             agent_session: None,
             last_agent_activity: None,
@@ -9201,6 +9271,7 @@ mod tests {
         assert!(!sess.rich);
 
         st.agent_session = Some(AgentSessionState {
+            core: None,
             status: AgentStatus::Working,
             message: None,
             session_id: Some("sid".into()),
@@ -9669,6 +9740,32 @@ mod tests {
             dead_rx.try_recv().is_err(),
             "an attached death is still the detach path's to reclaim"
         );
+    }
+
+    #[test]
+    fn runtime_status_is_scoped_to_the_agent_and_keeps_hook_history_separate() {
+        use crate::core::cli_agent::{AgentStatus, CLIAgent, CoreAgentReport};
+        let mut st = test_state(true);
+        st.core_report = Some(CoreAgentReport {
+            state: "working".into(),
+            app: Some("claude".into()),
+            turn: Some(7),
+            ..Default::default()
+        });
+        assert!(agent_state_snapshot(&st).is_none());
+        st.agent = Some(CLIAgent::Codex);
+        assert!(agent_state_snapshot(&st).is_none());
+        st.agent = Some(CLIAgent::Claude);
+        let snap = agent_state_snapshot(&st).unwrap();
+        assert_eq!(
+            snap.state.core.unwrap().status(),
+            Some(AgentStatus::Working)
+        );
+        assert!(!snap.state.rich);
+        assert_eq!(snap.turns, 0);
+        assert!(st.agent_session.is_none());
+        apply_agent(&mut st, None);
+        assert!(st.core_report.is_none());
     }
 
     #[test]

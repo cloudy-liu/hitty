@@ -492,7 +492,30 @@ implied by the passing runtime checks:
 - Draft PR #46 and Issue #23 track the current-head CI and package results.
   Milestone D real-agent roundtrips remain open.
 
-The candidate workspace version is 0.5.5; release notes remain unreleased.
+## Visible split status on the 0.5.6 base
+
+The Windows check uses private hc 0.1.21 and a controlled foreground process
+named `claude.exe`. It emits OSC 7501 without conversation hooks or visible
+status text. The `core_status_without_hooks` CLI test starts it in the right
+split, then reads `peers`, `agents` and `wait` from the left. It checks
+working, a permission block, resumed work, completion, error and clearing.
+The raw report is available as `core` in peers and wait, and `state.core` in
+agents. Clearing the report restores ordinary status detection. An increase
+in `core.turn` alone never establishes that an answer arrived.
+
+A separate PrintWindow check uses isolated profiles, the same PowerShell
+command, dark theme, window size and display scale. The workspace names
+are generated on launch. The first row shows a permission request and the
+second shows an error. Both previously appeared idle on `6f1a3e6`.
+
+| Before | After |
+| --- | --- |
+| [<img width="360" alt="Permission request labeled idle" src="images/core-status/before-blocked.png">](images/core-status/before-blocked.png) | [<img width="360" alt="Permission request labeled input" src="images/core-status/after-blocked.png">](images/core-status/after-blocked.png) |
+| [<img width="360" alt="Failed turn labeled idle" src="images/core-status/before-error.png">](images/core-status/before-error.png) | [<img width="360" alt="Failed turn labeled error" src="images/core-status/after-error.png">](images/core-status/after-error.png) |
+
+These checks cover status propagation with a controlled process. Live
+provider acceptance and delivery of desktop notifications remain open.
+The integrated branch contains the 0.5.6 release from main.
 Maintainer acceptance is pending. Follow the
 [release procedure](../maintenance/hitty-release.md) to tag the accepted commit
 after review, verify the complete draft and then publish explicitly.

@@ -1872,6 +1872,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::TrayAgentNeedsInput => "需要输入",
         L10nKey::AgentStatusWorking => "运行中",
         L10nKey::AgentStatusWaiting => "需要输入",
+        L10nKey::AgentStatusError => "错误",
         L10nKey::AgentStatusDone => "已完成",
         L10nKey::AgentStatusIdle => "空闲",
         L10nKey::AgentStatusUnknown => "无法判断当前状态，打开终端查看",

@@ -27,6 +27,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::core::cli_agent::CoreAgentReport;
 use crate::daemon::collaboration::{PromptSendResult, PromptWaitResult};
 use crate::daemon::protocol::WinSize;
 use portable_pty::{Child, ChildKiller, ExitStatus, MasterPty, PtySize};
@@ -114,17 +115,14 @@ pub(crate) struct Terminal {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum TerminalStatus {
-    Object {
-        #[serde(default)]
-        state: String,
-    },
+    Object(CoreAgentReport),
     Word(String),
 }
 
 impl TerminalStatus {
     pub(crate) fn state(&self) -> &str {
         match self {
-            TerminalStatus::Object { state } => state.as_str(),
+            TerminalStatus::Object(report) => report.state.as_str(),
             TerminalStatus::Word(state) => state.as_str(),
         }
     }
@@ -142,6 +140,7 @@ pub(crate) struct Foreground {
 struct Mirror {
     seq: u64,
     terminals: HashMap<String, Terminal>,
+    panes: HashMap<String, std::sync::Weak<super::pane::DaemonPane>>,
     revision: u64,
 }
 
@@ -669,6 +668,17 @@ impl Core {
                     }
                     core.apply_event(event, epoch);
                 }
+                // On transport loss the normal reader reattaches and
+                // refreshes from a fresh snapshot. Withdraw the old status.
+                let mut mirror = core.mirror.lock().unwrap();
+                if core.epoch.load(Ordering::SeqCst) == epoch {
+                    for terminal in mirror.terminals.values_mut() {
+                        terminal.status = None;
+                        terminal.turn = None;
+                    }
+                    drop(mirror);
+                    core.refresh_panes(None);
+                }
             })?;
         Ok(())
     }
@@ -683,6 +693,26 @@ impl Core {
             .filter(|t| !t.address.contains('/') && t.labels.get(LABEL_OWNER) == Some(&owner))
             .cloned()
             .collect()
+    }
+
+    fn refresh_panes(&self, address: Option<&str>) {
+        // Never enter a pane under the mirror lock. Hooks and input can
+        // consult the same mirror while holding the pane lock.
+        let panes: Vec<_> = {
+            let mirror = self.mirror.lock().unwrap();
+            match address {
+                Some(key) => mirror
+                    .panes
+                    .get(key)
+                    .and_then(|p| p.upgrade())
+                    .into_iter()
+                    .collect(),
+                None => mirror.panes.values().filter_map(|p| p.upgrade()).collect(),
+            }
+        };
+        for pane in panes {
+            pane.refresh_core_report();
+        }
     }
 
     fn apply_event(&self, event: Value, epoch: u64) {
@@ -722,6 +752,19 @@ impl Core {
                         t.exit_code = data["exit_code"].as_i64().map(|v| v as i32);
                         t.pid = None;
                         t.foreground = None;
+                        t.status = None;
+                        t.turn = None;
+                    }
+                }
+                Some("status") => {
+                    if let Some(t) = mirror.terminals.get_mut(address) {
+                        // A null status is Core's explicit clear event.
+                        t.status = serde_json::from_value(data["status"].clone()).ok();
+                    }
+                }
+                Some("turn") => {
+                    if let Some(t) = mirror.terminals.get_mut(address) {
+                        t.turn = data["turn"].as_u64();
                     }
                 }
                 Some("foreground") => {
@@ -754,7 +797,25 @@ impl Core {
             return;
         }
         mirror.revision += 1;
+        drop(mirror);
         self.changed.notify_all();
+        if event["method"] == "missed" {
+            self.refresh_panes(None);
+        } else if matches!(
+            p["type"].as_str(),
+            Some(
+                "status"
+                    | "turn"
+                    | "labels"
+                    | "removed"
+                    | "lost"
+                    | "finished"
+                    | "restarted"
+                    | "created"
+            )
+        ) {
+            self.refresh_panes(p["terminal"].as_str());
+        }
     }
 
     fn terminal_fact(&self, address: &str) -> Option<Terminal> {
@@ -1356,6 +1417,37 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(crate) fn observe_pane(&self, pane: &Arc<super::pane::DaemonPane>) {
+        let mut mirror = self.core.mirror.lock().unwrap();
+        mirror.panes.retain(|_, p| p.strong_count() > 0);
+        mirror
+            .panes
+            .insert(self.address.clone(), Arc::downgrade(pane));
+        drop(mirror);
+        pane.refresh_core_report();
+    }
+
+    pub(crate) fn agent_report(&self, id: u64) -> Option<CoreAgentReport> {
+        let (pane, owner) = self.identity.as_ref()?;
+        if *pane != id || !self.connected() || self.detached.load(Ordering::SeqCst) {
+            return None;
+        }
+        let mirror = self.core.mirror.lock().unwrap();
+        let t = mirror.terminals.get(&self.address)?;
+        if t.state != "live" || t.pid.is_none() || !super::hc_lifecycle::owns(t, id, owner) {
+            return None;
+        }
+        let mut report = match t.status.as_ref()? {
+            TerminalStatus::Object(r) => r.clone(),
+            TerminalStatus::Word(word) => CoreAgentReport {
+                state: word.clone(),
+                ..Default::default()
+            },
+        };
+        report.turn = t.turn;
+        Some(report)
+    }
+
     pub(crate) fn send_guarded(
         &self,
         text: String,
@@ -1414,6 +1506,10 @@ impl Session {
             "hc terminal has no live program"
         );
         match terminal.status.as_ref().map(TerminalStatus::state) {
+            Some("error") => anyhow::bail!(
+                "hc terminal {} reported an error; nothing was sent",
+                self.address
+            ),
             Some("blocked") => anyhow::bail!(
                 "hc terminal {} is blocked waiting on its user; nothing was sent",
                 self.address
@@ -1528,11 +1624,15 @@ impl Session {
             .ok_or_else(|| anyhow::anyhow!("hc terminal has no live program"))
     }
 
-    pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
-        let connected = self.bound.lock().unwrap().is_some_and(|(epoch, _)| {
+    fn connected(&self) -> bool {
+        self.bound.lock().unwrap().is_some_and(|(epoch, _)| {
             epoch == self.core.epoch.load(Ordering::SeqCst)
                 && self.core.alive.load(Ordering::SeqCst)
-        });
+        })
+    }
+
+    pub(crate) fn runtime(&self) -> crate::daemon::protocol::PaneRuntime {
+        let connected = self.connected();
         crate::daemon::protocol::PaneRuntime {
             engine: "herdr-core".into(),
             terminal: Some(self.address.clone()),
@@ -1807,6 +1907,7 @@ impl HcReader {
         if let Some((epoch, channel)) = session.bound.lock().unwrap().take() {
             session.core.detach(channel, epoch);
         }
+        session.core.refresh_panes(Some(&session.address));
         while !session.detached.load(Ordering::SeqCst) {
             if session.core.ensure_connected().is_ok() {
                 let terminal = if session.core.watching.load(Ordering::SeqCst) {
@@ -1846,6 +1947,7 @@ impl HcReader {
                                 *session.bound.lock().unwrap() = Some((epoch, channel));
                                 self.rx = rx;
                                 session.available.notify_all();
+                                session.core.refresh_panes(Some(&session.address));
                                 return true;
                             }
                             Err(e) if gone(&e) => return false,
@@ -2922,13 +3024,40 @@ pub(crate) mod tests {
         events.send(event(23, "restarted", "t5", added)).unwrap();
         wait(&|| core.terminal_fact("t5").is_some_and(|t| t.pid == Some(600)));
         events
-            .send(event(24, "finished", "t5", json!({"exit_code": 3})))
+            .send(event(
+                24,
+                "status",
+                "t5",
+                json!({"status": {
+                    "state":"blocked","kind":"permission","app":"claude"
+                }}),
+            ))
+            .unwrap();
+        events
+            .send(event(23, "status", "t5", json!({"status":"done"})))
+            .unwrap();
+        events
+            .send(event(25, "turn", "t5", json!({"turn":7})))
+            .unwrap();
+        wait(&|| core.terminal_fact("t5").is_some_and(|t| t.turn == Some(7)));
+        let t = core.terminal_fact("t5").unwrap();
+        assert_eq!(
+            t.status.as_ref().map(TerminalStatus::state),
+            Some("blocked")
+        );
+        events
+            .send(event(26, "status", "t5", json!({"status":null})))
+            .unwrap();
+        wait(&|| core.terminal_fact("t5").is_some_and(|t| t.status.is_none()));
+        events
+            .send(event(27, "finished", "t5", json!({"exit_code": 3})))
             .unwrap();
         wait(&|| {
-            core.terminal_fact("t5")
-                .is_some_and(|t| t.state == "finished" && t.exit_code == Some(3))
+            core.terminal_fact("t5").is_some_and(|t| {
+                t.state == "finished" && t.exit_code == Some(3) && t.turn.is_none()
+            })
         });
-        events.send(event(25, "removed", "t5", json!({}))).unwrap();
+        events.send(event(28, "removed", "t5", json!({}))).unwrap();
         wait(&|| core.owned_terminals().is_empty());
         drop(events);
         fake.join().unwrap();

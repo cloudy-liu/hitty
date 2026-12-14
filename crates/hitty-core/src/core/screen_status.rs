@@ -166,6 +166,18 @@ pub fn merge(
     screen: Option<ScreenStatus>,
 ) -> Option<AgentStatus> {
     let hooked = hook.filter(|s| s.rich).map(|s| s.status);
+    if let Some(status) = hook.and_then(|s| s.core.as_ref()).and_then(|r| r.status()) {
+        // A visible permission prompt must still stop input. The bridge
+        // publishes a hook's completed turn as idle for guarded sends.
+        let visible = screen.filter(|s| s.evidenced).and_then(|s| s.status);
+        return Some(match (status, visible) {
+            (AgentStatus::Error | AgentStatus::Waiting, _) => status,
+            (_, Some(AgentStatus::Waiting)) => AgentStatus::Waiting,
+            (AgentStatus::Idle, Some(AgentStatus::Working)) => AgentStatus::Working,
+            (AgentStatus::Idle, _) if hooked == Some(AgentStatus::Done) => AgentStatus::Done,
+            _ => status,
+        });
+    }
     if hooked.is_some() && hooks_are_authority(agent) {
         return hooked;
     }
@@ -1349,6 +1361,28 @@ mod tests {
             status,
             rich,
             ..AgentSessionState::default()
+        }
+    }
+
+    #[test]
+    fn core_status_merges_without_inventing_a_completed_turn() {
+        let mut hook = session(AgentStatus::Done, true);
+        for (raw, screen, expected) in [
+            ("working", AgentStatus::Idle, AgentStatus::Working),
+            ("working", AgentStatus::Waiting, AgentStatus::Waiting),
+            ("blocked", AgentStatus::Idle, AgentStatus::Waiting),
+            ("error", AgentStatus::Waiting, AgentStatus::Error),
+            ("idle", AgentStatus::Idle, AgentStatus::Done),
+        ] {
+            hook.core = Some(crate::core::cli_agent::CoreAgentReport {
+                state: raw.into(),
+                turn: Some(42),
+                ..Default::default()
+            });
+            assert_eq!(
+                merge(CLIAgent::Claude, Some(&hook), evidenced(screen)),
+                Some(expected)
+            );
         }
     }
 

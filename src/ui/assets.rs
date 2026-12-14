@@ -101,6 +101,7 @@ fn agent_icon(path: &str) -> Option<&'static [u8]> {
         "icons/status/blocked.svg" => include_bytes!("../../assets/icons/status/blocked.svg"),
         "icons/status/working.svg" => include_bytes!("../../assets/icons/status/working.svg"),
         "icons/status/done.svg" => include_bytes!("../../assets/icons/status/done.svg"),
+        "icons/status/error.svg" => include_bytes!("../../assets/icons/status/error.svg"),
         "icons/status/idle.svg" => include_bytes!("../../assets/icons/status/idle.svg"),
         "icons/status/unknown.svg" => include_bytes!("../../assets/icons/status/unknown.svg"),
         "icons/agents/claude.svg" => include_bytes!("../../assets/icons/agents/claude.svg"),

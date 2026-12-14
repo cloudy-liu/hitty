@@ -53,7 +53,9 @@ impl ScreenReader {
     ) -> Option<AgentStatus> {
         self.seen.clear();
         let Some(agent) = self.agent.filter(|a| screen_status::has_manifest(*a)) else {
-            return hook.map(|s| s.status);
+            return hook
+                .and_then(|s| s.core.as_ref()?.status())
+                .or_else(|| hook.map(|s| s.status));
         };
         // A resize starts an empty/delta segment, not an independent screen.
         // The bounded replay ring is needed to reconstruct the current grid.

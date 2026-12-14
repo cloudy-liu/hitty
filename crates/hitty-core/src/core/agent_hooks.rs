@@ -100,6 +100,7 @@ pub(crate) fn hc_status_sequence(
         AgentStatus::Idle | AgentStatus::Done => "idle",
         AgentStatus::Working => "working",
         AgentStatus::Waiting => "blocked",
+        AgentStatus::Error => "error",
     };
     let kind = match event {
         AgentEventKind::PermissionRequest => ":kind=permission",

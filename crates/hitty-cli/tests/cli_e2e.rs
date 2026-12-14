@@ -52,6 +52,27 @@ fn main() {
         run_paste_aware_fixture();
         return;
     }
+    if std::env::args().any(|arg| arg == "--core-status-fixture") {
+        // No hook and no visible state words. Only the real Core event
+        // stream can tell the CLI and the pane subscriber what happened.
+        let mut last = String::new();
+        loop {
+            if let Ok(state) = std::fs::read_to_string("fixture-state")
+                && !state.is_empty()
+                && last != state
+            {
+                let kind = if state == "blocked" {
+                    ":kind=permission"
+                } else {
+                    ""
+                };
+                print!("\x1b]7501;state={state}:app=claude{kind}\x1b\\");
+                std::io::stdout().flush().unwrap();
+                last = state;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
     if std::env::args().any(|arg| arg == AGENT_FIXTURE_ARG) {
         run_agent_fixture();
         return;
@@ -66,6 +87,7 @@ fn main() {
 
     let tests: &[(&str, fn(&Daemon))] = &[
         ("ls_on_an_empty_server", ls_on_an_empty_server),
+        ("core_status_without_hooks", core_status_without_hooks),
         (
             "new_builds_a_workspace_with_a_live_pane",
             new_builds_a_workspace_with_a_live_pane,
@@ -359,6 +381,8 @@ fn run_agent_fixture() {
         if prompt == "PLAIN_PROMPT_FIRST" {
             print!("\x1b]7501;state=done\x1b\\");
             std::io::stdout().flush().expect("flush done state");
+            // A duplicate hook must leave the independent done report intact.
+            report(stop.clone());
         }
         if question == "DUPLICATE_STOP" {
             stop["reply"] = "DUPLICATE_ANSWER".into();
@@ -1421,6 +1445,89 @@ fn ask_reaches_the_agent_on_the_right_and_returns_its_answer(daemon: &Daemon) {
     );
 }
 
+fn core_status_without_hooks(daemon: &Daemon) {
+    if std::env::var_os("HITTY_CLI_E2E_HC").is_none() {
+        return;
+    }
+    let dir = daemon.dir.path();
+    let exe = if cfg!(windows) {
+        "claude.exe"
+    } else {
+        "claude"
+    };
+    std::fs::copy(std::env::current_exe().unwrap(), dir.join(exe)).unwrap();
+    let ws = daemon.run_json(&["new", dir.to_str().unwrap()]);
+    let caller = ws["pane"].as_u64().unwrap();
+    let from_left = |args: &[&str]| {
+        let out = daemon
+            .cli(args)
+            .env("HITTY_PANE", caller.to_string())
+            .env("HITTY_WS", ws["id"].as_str().unwrap())
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let right = from_left(&["split", "--h"])["pane"].as_u64().unwrap();
+    let addr = format!("%{right}");
+    daemon.run_ok(&[
+        "send",
+        &addr,
+        &format!("./{exe} --core-status-fixture"),
+        "--enter",
+    ]);
+    for (state, expected) in [
+        ("working", "working"),
+        ("blocked", "waiting"),
+        ("working", "working"),
+        ("done", "done"),
+        ("error", "error"),
+        ("clear", "idle"),
+    ] {
+        std::fs::write(dir.join("fixture-state"), state).unwrap();
+        let waited = from_left(&[
+            "wait",
+            "right",
+            "--until",
+            expected,
+            "--timeout",
+            "12",
+            "--interval",
+            "100",
+        ]);
+        assert_eq!(waited["status"], expected);
+        let peers = from_left(&["peers"]);
+        let peer = peers["peers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pane"] == right)
+            .unwrap();
+        assert_eq!(peer["status"], expected, "{peers}");
+        assert_eq!(peer["runtime"]["engine"], "herdr-core");
+        let agents = daemon.run_json(&["agents"]);
+        let target = agents["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pane_id"] == right);
+        if state == "clear" {
+            assert!(target.is_none_or(|a| a["state"]["core"].is_null()));
+            assert!(peer["core"].is_null());
+            continue;
+        }
+        let target = target.unwrap_or_else(|| panic!("{state}: {agents}"));
+        assert_eq!(waited["core"]["state"], state);
+        assert_eq!(peer["core"]["state"], state);
+        assert_eq!(target["status"], expected, "{agents}");
+        assert_ne!(target["state"]["rich"], true);
+        if state == "blocked" {
+            assert_eq!(target["state"]["core"]["kind"], "permission");
+        }
+    }
+}
+
 fn prompt_reaches_the_agent_cleanly_and_settles_from_done(daemon: &Daemon) {
     use hitty_core::core::machine::{Axis, PaneSeed};
     use hitty_core::daemon::control::ControlRequest;
@@ -1571,7 +1678,24 @@ fn prompt_reaches_the_agent_cleanly_and_settles_from_done(daemon: &Daemon) {
     assert!(!text.contains("[hitty ask"), "{text}");
 
     if std::env::var_os("HITTY_CLI_E2E_HC").is_some() {
-        std::thread::sleep(Duration::from_millis(200));
+        let deadline = Instant::now() + READY_WITHIN;
+        loop {
+            let peers = json_of(&["peers", "--json"]);
+            let peer = peers["peers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["pane"] == agent)
+                .unwrap();
+            if peer["core"]["state"] == "done" {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "duplicate Stop replaced Core done: {peers}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     // Immediately prompt again from standing `done` state.

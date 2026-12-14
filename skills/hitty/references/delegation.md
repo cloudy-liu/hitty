@@ -35,8 +35,9 @@ Use the selected agent's supported interactive command; reserve print mode for
 explicitly non-interactive work. A running process or visible splash screen is
 not proof that the agent can accept its first prompt.
 
-For an hc pane, use the `runtime.terminal` returned by peers and inspect its
-bound runtime before assigning the initial task:
+For a new hc pane, read the selected peer's `core.state` in
+`hitty peers --json`. If it is missing, use that peer's `runtime.terminal`
+to inspect its bound runtime:
 
 ```bash
 "$HITTY_HC_CLI" get "$TERMINAL"

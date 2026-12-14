@@ -472,6 +472,7 @@ fn most_urgent_agent_row(
     let urgency = |status: AgentStatus| match status {
         AgentStatus::Waiting => 3,
         AgentStatus::Working => 2,
+        AgentStatus::Error => 4,
         AgentStatus::Done => 1,
         AgentStatus::Idle => 0,
     };
@@ -11380,6 +11381,7 @@ mod run_badge_gpui_tests {
 
     fn report(stream: &mut crate::daemon::transport::Stream, status: AgentStatus) {
         DaemonMsg::AgentStatus(Some(AgentSessionState {
+            core: None,
             status,
             message: None,
             session_id: Some("run-badge-test".into()),

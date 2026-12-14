@@ -1135,6 +1135,7 @@ l10n_keys! {
     AgentStatusWorking,
     AgentStatusWaiting,
     AgentStatusDone,
+    AgentStatusError,
     AgentStatusIdle,
     AgentStatusUnknown,
     NotifyCommandFinished,

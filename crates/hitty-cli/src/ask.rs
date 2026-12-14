@@ -80,7 +80,7 @@ pub fn peers(ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
                         .or_else(|| cwd.as_deref().map(|c| output::path_leaf(c).to_string()))
                         .unwrap_or_else(|| "-".to_string()),
                 ]);
-                list.push(json!({
+                let mut peer = json!({
                     "pane": pane,
                     "direction": side.map(|s| s.name()),
                     "same_tab": here,
@@ -90,7 +90,11 @@ pub fn peers(ctx: &Context, backend: &mut dyn Backend) -> Result<Outcome> {
                     "title": title,
                     "cwd": cwd,
                     "runtime": record.map(|p| &p.runtime),
-                }));
+                });
+                if let Some(core) = scene.state(pane).and_then(|s| s.state.core.as_ref()) {
+                    peer["core"] = json!(core);
+                }
+                list.push(peer);
             }
         }
     }
@@ -166,6 +170,7 @@ pub fn ask(args: AskArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Ou
     match standing {
         // Typing into a turn in progress queues behind it at best, and the
         // answer that comes back first belongs to somebody else's question.
+        AgentStatus::Error => bail!("pane %{pane} reported an error; inspect it before sending"),
         AgentStatus::Working => bail!(
             "{name} in pane %{pane} is in the middle of a turn — wait for it \
              (`hitty wait %{pane} --until done,waiting`) and ask again"
@@ -259,6 +264,7 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
                 },
             ));
         }
+        Some(AgentStatus::Error) => bail!("pane %{pane} reported an error; nothing was sent"),
         Some(AgentStatus::Working) => bail!(
             "{name} in pane %{pane} is mid-turn — wait for it (`hitty wait %{pane} --until \
              done,waiting`) before prompting"
@@ -476,7 +482,12 @@ fn wait_prompt(
         if standing == Some(AgentStatus::Working) {
             saw_working = true;
         }
-        if standing == Some(AgentStatus::Waiting) {
+        let failed = wait_res.as_ref().is_some_and(|r| {
+            r.ended
+                && (matches!(r.status.as_deref(), Some("error" | "exited"))
+                    || r.reason.as_deref() == Some("exit"))
+        });
+        if !failed && standing == Some(AgentStatus::Waiting) {
             return Ok(Outcome::Exit(
                 EXIT_NEEDS_USER,
                 Report {
@@ -1664,6 +1675,38 @@ mod tests {
             },
             reply: None,
             turns,
+        }
+    }
+
+    #[test]
+    fn confirmed_core_failure_outranks_a_stale_waiting_hook() {
+        for status in ["error", "exited"] {
+            let mut backend = hc_qoder_backend();
+            backend.capture_segments = shows("\u{25c7} Ready\n");
+            backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+            backend.replies.push_back(prompt_output(json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "status": "working", "turn": 1, "started": true,
+            })));
+            backend.replies.push_back(prompt_output(json!({
+                "pane": 52, "engine": "herdr-core", "terminal": "t2",
+                "ended": true, "reason": "status", "status": status, "turn": 2,
+            })));
+            backend
+                .replies
+                .push_back(ReplyOk::AgentStates(vec![qoder_hook(
+                    AgentStatus::Waiting,
+                    0,
+                )]));
+            let (code, result) = json_of(
+                run(
+                    &["prompt", "right", "hello", "--wait", "--timeout", "0"],
+                    &mut backend,
+                )
+                .unwrap(),
+            );
+            assert_eq!(code, 1, "{result}");
+            assert_eq!(result["status"], status);
         }
     }
 

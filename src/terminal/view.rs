@@ -4039,6 +4039,7 @@ impl TerminalView {
                     self.notify_agent_event(agent_name, &body, window, cx);
                 }
             }
+            Some(AgentStatus::Error) => self.agent_turn_started = None,
             Some(AgentStatus::Done) if self.agent_turn_started.is_some() => {
                 let body = match self.agent_turn_started.take() {
                     Some(start) => {
@@ -15145,6 +15146,7 @@ mod agent_notification_tests {
         cx: &mut TestAppContext,
     ) {
         DaemonMsg::AgentStatus(Some(AgentSessionState {
+            core: None,
             status,
             rich: true,
             session_id: Some("live-sound".into()),

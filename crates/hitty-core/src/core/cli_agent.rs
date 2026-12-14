@@ -1207,6 +1207,7 @@ pub enum AgentStatus {
     Working,
     Waiting,
     Done,
+    Error,
 }
 
 impl AgentStatus {
@@ -1217,12 +1218,45 @@ impl AgentStatus {
             AgentStatus::Working => "working",
             AgentStatus::Waiting => "waiting",
             AgentStatus::Done => "done",
+            AgentStatus::Error => "error",
+        }
+    }
+}
+
+/// Runtime observations for the current terminal. Kept separate from
+/// conversation hooks so a Core turn never fabricates a reply or session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoreAgentReport {
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub msg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u64>,
+}
+
+impl CoreAgentReport {
+    pub fn status(&self) -> Option<AgentStatus> {
+        match self.state.as_str() {
+            "idle" => Some(AgentStatus::Idle),
+            "working" => Some(AgentStatus::Working),
+            "blocked" => Some(AgentStatus::Waiting),
+            "done" => Some(AgentStatus::Done),
+            "error" => Some(AgentStatus::Error),
+            _ => None,
         }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSessionState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core: Option<CoreAgentReport>,
     #[serde(default = "AgentSessionState::default_status")]
     pub status: AgentStatus,
     #[serde(default)]

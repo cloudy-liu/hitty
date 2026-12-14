@@ -184,26 +184,28 @@ you rarely need to check that by hand, because that is exactly what
 
 ### `hitty agents`
 Every pane running a recognised coding agent. Table: `PANE AGENT STATUS
-MESSAGE`, status one of `idle` / `working` / `waiting` / `done`.
+MESSAGE`, status one of `idle` / `working` / `waiting` / `done` / `error`.
 JSON: `{"agents":[...]}`, plus `"diagnostics"` when an agent is running whose
 status hooks are missing or outdated — the reason an agent can sit in one status
 forever. Each diagnostic is
 `{"kind":"agent_status_hooks_unavailable","agent","hooks_state","action"}`.
 
-Reported agents keep their original `state.status`; top-level `status` and the
-human table use the same screen reconciliation as peers. `runtime` identifies
-the actual backend. Hook installation does not establish full-answer support.
+Use top-level `status` for the same reading as the sidebar and peers.
+`state.core` carries the current Core report. `state.status` retains the
+hook value and can be a default when `rich` is false. `runtime` identifies
+the actual backend. A Core report alone cannot supply a correlated answer.
 
 ### `hitty peers`
 
 The panes around the calling pane, and every agent elsewhere on the machine.
 Table: `PANE WHERE AGENT STATUS TITLE`. WHERE is `left` / `right` / `up` /
 `down` for the pane a direction names, `this tab` for one further off in the
-same tab, and `@N` for an agent in another tab. STATUS is the one the window shows: the
-agent's hooks merged with a reading of its screen, so an agent with no hooks
-has one and a permission prompt reads `waiting`. `-` means neither says
-anything. Each agent pane costs one screen capture.
-JSON: `{"pane","runtime","peers":[{"pane","direction","same_tab","tab","agent","status","title","cwd","runtime"}]}`.
+same tab, and `@N` for an agent in another tab. STATUS combines Core, hooks and the visible
+screen. A permission prompt reads `waiting`. Stop on `error` and inspect the
+pane without typing. A dash means no status is available.
+The optional `core` object includes `state` and may include `turn`, `app`,
+`kind`, `msg` and `progress`. A turn can advance on a permission request.
+JSON: `{"pane","runtime","peers":[{"pane","direction","same_tab","tab","agent","status","core","title","cwd","runtime"}]}`.
 The caller and each peer expose their actual `runtime`: `engine`, optional
 `terminal`, `owner`, `connection`, and `fallback_reason`. A native fallback
 keeps `engine: "native"`. `terminal` is an hc address, not a Hitty pane ID.
@@ -328,19 +330,19 @@ primitive: `hitty wait %3 && hitty capture %3 --plain`.
 
 | Flag | Default | |
 |---|---|---|
-| `--until` | `waiting,done,exit` | Comma-separated; see the states below |
+| `--until` | `waiting,done,error,exit` | Comma-separated; see the states below |
 | `--changed` | off | Only wake on a state the pane moved into *after* the wait began |
 | `--timeout` | none | Give up after N seconds, exiting 124 |
 | `--interval` | 500 | Poll interval in ms (50–3,600,000) |
 
 | State | Means |
 |---|---|
-| `idle` `working` `waiting` `done` | The agent's own status, from its hooks |
+| `idle` `working` `waiting` `done` `error` | The same status as peers |
 | `no-agent` | Nothing reports status here — a plain shell, or hooks not installed |
 | `free` | The foreground command has exited; the pane is back to its bare shell |
 | `exit` | The pane is gone. Ends every wait whether asked for or not |
 
-JSON: `{"pane","status","matched","stale","activity","message","session_id","reply"}`.
+JSON: `{"pane","status","matched","stale","activity","core","message","session_id","reply"}`.
 `reply` is the agent's final answer for the turn it last finished, when its
 hook reports one (Claude Code, Codex); `null` otherwise and while a turn runs.
 `stale: true` means the pane was already in that state when the wait began, so

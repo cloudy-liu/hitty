@@ -1987,6 +1987,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::TrayAgentNeedsInput => "needs input",
         L10nKey::AgentStatusWorking => "Working",
         L10nKey::AgentStatusWaiting => "Needs input",
+        L10nKey::AgentStatusError => "Error",
         L10nKey::AgentStatusDone => "Done",
         L10nKey::AgentStatusIdle => "Idle",
         L10nKey::AgentStatusUnknown => "Status unavailable. Open the terminal to check.",

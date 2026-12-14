@@ -1951,6 +1951,7 @@ mod tests {
                 rich: true,
                 cwd: Some("/repo/.claude/worktrees/fix-x".into()),
                 activity: 12,
+                core: None,
                 unstarted: false,
             })),
             DaemonMsg::AgentStatus(None),

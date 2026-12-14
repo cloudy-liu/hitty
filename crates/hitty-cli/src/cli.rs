@@ -281,6 +281,8 @@ pub enum WaitState {
     Working,
     Waiting,
     Done,
+    /// The Core agent reported an error.
+    Error,
     /// Nothing is reporting agent status in this pane — a plain shell, or an
     /// agent whose hooks are not installed. Watch `Free` for those.
     #[value(name = "no-agent")]
@@ -301,6 +303,7 @@ impl WaitState {
             WaitState::Working => "working",
             WaitState::Waiting => "waiting",
             WaitState::Done => "done",
+            WaitState::Error => "error",
             WaitState::NoAgent => "no-agent",
             WaitState::Free => "free",
             WaitState::Exit => "exit",
@@ -329,7 +332,7 @@ pub struct WaitArgs {
         long,
         value_name = "STATE,…",
         value_delimiter = ',',
-        default_values = ["waiting", "done", "exit"],
+        default_values = ["waiting", "done", "error", "exit"],
         help = "States that end the wait; `free` waits for a plain command to finish"
     )]
     pub until: Vec<WaitState>,

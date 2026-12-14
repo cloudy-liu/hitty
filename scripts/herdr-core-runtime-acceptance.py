@@ -161,6 +161,7 @@ fn main() {
     ]
     cli_cases = {
         "real-core-collaboration": ("ask_reaches", ["ask_reaches_the_agent_on_the_right_and_returns_its_answer"]),
+        "real-core-status": ("core_status_without_hooks", ["core_status_without_hooks"]),
         "real-core-split-prompt": ("prompt_reaches", ["prompt_reaches_the_agent_cleanly_and_settles_from_done"]),
         "real-core-screen-permission": ("screen_only_permission", [
             "screen_only_permission_cancels_a_queued_ask",

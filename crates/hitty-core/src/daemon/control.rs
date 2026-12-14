@@ -1630,6 +1630,7 @@ mod tests {
                 pane_id: 9,
                 agent: Some(crate::core::cli_agent::CLIAgent::Claude),
                 state: crate::core::cli_agent::AgentSessionState {
+                    core: None,
                     status: crate::core::cli_agent::AgentStatus::Waiting,
                     message: Some("needs permission".into()),
                     session_id: Some("sess-1".into()),
