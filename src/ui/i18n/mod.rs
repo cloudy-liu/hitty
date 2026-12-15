@@ -867,6 +867,7 @@ l10n_keys! {
     EditorEdit,
     EditorPreview,
     EditorHtmlSaveFirst,
+    EditorHtmlPreviewOnly,
     EditorHtmlFailed,
     EditorWrapOn,
     EditorWrapOff,

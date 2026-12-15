@@ -1259,6 +1259,9 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::EditorHtmlSaveFirst => {
             "ブラウザーでプレビューする前にファイルを保存してください。"
         }
+        L10nKey::EditorHtmlPreviewOnly => {
+            "{limit} MiB を超える HTML ファイルはプレビュー専用です。ソースは編集できません。"
+        }
         L10nKey::EditorHtmlFailed => {
             #[cfg(windows)]
             {
@@ -1266,7 +1269,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
             }
             #[cfg(not(windows))]
             {
-                "HTML プレビューを開けません。ソースの編集を続けられます。{error}"
+                "HTML プレビューを開けません。{error}"
             }
         }
         L10nKey::EditorWrapOn => "折り返し: オン",

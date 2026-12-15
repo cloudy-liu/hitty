@@ -9409,13 +9409,10 @@ mod gpui_tests {
         let report = |status: AgentStatus, daemon: &mut UnixStream| {
             DaemonMsg::AgentStatus(Some(AgentSessionState {
                 status,
-                message: None,
                 session_id: Some("sid-abc".into()),
                 launch_argv: Some(vec!["claude".into()]),
-                unstarted: false,
                 rich: true,
-                cwd: None,
-                activity: 0,
+                ..Default::default()
             }))
             .encode(daemon)
             .unwrap();
@@ -9465,13 +9462,10 @@ mod gpui_tests {
 
         DaemonMsg::AgentStatus(Some(AgentSessionState {
             status: AgentStatus::Idle,
-            message: None,
             session_id: Some("sid-abc".into()),
             launch_argv: Some(vec!["claude".into()]),
-            unstarted: false,
             rich: true,
-            cwd: None,
-            activity: 0,
+            ..Default::default()
         }))
         .encode(&mut daemon)
         .unwrap();
@@ -9521,13 +9515,10 @@ mod gpui_tests {
 
         DaemonMsg::AgentStatus(Some(AgentSessionState {
             status,
-            message: None,
             session_id: Some("sid-abc".into()),
             launch_argv: Some(vec!["claude".into()]),
-            unstarted: false,
             rich: true,
-            cwd: None,
-            activity: 0,
+            ..Default::default()
         }))
         .encode(daemon)
         .unwrap();
@@ -9637,13 +9628,11 @@ mod gpui_tests {
             .unwrap();
         DaemonMsg::AgentStatus(Some(AgentSessionState {
             status: AgentStatus::Working,
-            message: None,
             session_id: Some("sid-wt".into()),
             launch_argv: Some(vec!["claude".into()]),
-            unstarted: false,
             rich: true,
             cwd: Some(working_in.clone()),
-            activity: 0,
+            ..Default::default()
         }))
         .encode(&mut daemon)
         .unwrap();

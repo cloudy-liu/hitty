@@ -1132,6 +1132,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::EditorEdit => "编辑",
         L10nKey::EditorPreview => "预览",
         L10nKey::EditorHtmlSaveFirst => "请先保存文件，再使用浏览器预览。",
+        L10nKey::EditorHtmlPreviewOnly => "超过 {limit} MiB 的 HTML 文件仅支持预览，无法编辑源码。",
         L10nKey::EditorHtmlFailed => {
             #[cfg(windows)]
             {
@@ -1139,7 +1140,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
             }
             #[cfg(not(windows))]
             {
-                "无法打开 HTML 预览，你可以继续编辑源码。{error}"
+                "无法打开 HTML 预览。{error}"
             }
         }
         L10nKey::EditorWrapOn => "自动换行：开",

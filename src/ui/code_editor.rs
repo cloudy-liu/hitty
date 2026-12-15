@@ -27,6 +27,13 @@ use crate::ui::i18n::{L10nKey, t, t_fmt};
 
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
+fn html_source_limit_message() -> String {
+    t_fmt(
+        L10nKey::EditorHtmlPreviewOnly,
+        &[("limit", &(MAX_FILE_BYTES / (1024 * 1024)).to_string())],
+    )
+}
+
 /// File-tab labels follow the UI scale: 13px at the default 16px rem.
 const FILE_TAB_TEXT: f32 = 13. / 16.;
 
@@ -67,6 +74,10 @@ pub(crate) struct OpenFile {
     /// saveable however the window's own machine has changed underneath it.
     pub(crate) host: SharedHost,
     pub(crate) input: Entity<InputState>,
+    /// Large local HTML keeps the input entity for tab and WebView identity.
+    /// Its empty buffer must never be shown as source or written to disk.
+    preview_only: bool,
+    show_source_limit: bool,
     pub(crate) dirty: bool,
     disk_mtime: Option<MTime>,
     edit_seq: u64,
@@ -150,6 +161,16 @@ impl TabCode {
 
     pub(crate) fn active_file(&self) -> Option<&OpenFile> {
         self.files.get(self.active)
+    }
+
+    fn active_file_mut(&mut self) -> Option<&mut OpenFile> {
+        self.files.get_mut(self.active)
+    }
+
+    fn file_index(&self, host: HostId, path: &Path) -> Option<usize> {
+        self.files
+            .iter()
+            .position(|f| f.host.id() == host && f.path == path)
     }
 
     pub(crate) fn active_display_path(&self, tree_host: HostId) -> Option<PathBuf> {
@@ -299,10 +320,12 @@ pub(crate) fn language_for_path(path: &Path) -> &'static str {
     }
 }
 
+fn supports_html_preview(host: HostId, path: &Path) -> bool {
+    cfg!(any(windows, target_os = "macos")) && host.is_local() && language_for_path(path) == "html"
+}
+
 fn can_preview_html(file: &OpenFile) -> bool {
-    cfg!(any(windows, target_os = "macos"))
-        && file.host.id().is_local()
-        && language_for_path(&file.path) == "html"
+    supports_html_preview(file.host.id(), &file.path)
 }
 
 /// How many frames a jump-to-line may wait for the editor to be laid out.
@@ -358,8 +381,27 @@ fn is_archive(path: &Path) -> bool {
         })
 }
 
+struct LoadedDocument {
+    path: PathBuf,
+    text: String,
+    preview_only: bool,
+    mtime: Option<MTime>,
+}
+
+impl LoadedDocument {
+    fn new(path: PathBuf, source: Option<String>, mtime: Option<MTime>) -> Self {
+        Self {
+            path,
+            preview_only: source.is_none(),
+            text: source.unwrap_or_default(),
+            mtime,
+        }
+    }
+}
+
 enum EditorOpenError {
     Binary(String),
+    HtmlPreviewOnly,
     Message(String),
 }
 
@@ -597,8 +639,6 @@ impl HittyApp {
 
     fn apply_editor_navigation(
         &mut self,
-        host: HostId,
-        opened: &Path,
         navigation: Option<EditorNavigation>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -606,15 +646,16 @@ impl HittyApp {
         let Some(navigation) = navigation else {
             return;
         };
-        let Some(file) = self.tab_code_mut().and_then(|c| {
-            c.files
-                .iter_mut()
-                .find(|f| f.host.id() == host && f.path == *opened)
-        }) else {
+        // Both reopen and install select the target, including canonicalized links.
+        let Some(file) = self.tab_code_mut().and_then(TabCode::active_file_mut) else {
             return;
         };
         match navigation {
             EditorNavigation::Source { line, column } => {
+                if file.preview_only {
+                    self.editor_show_source_limit(window, cx);
+                    return;
+                }
                 file.prepare_source(cx);
                 let input = file.input.clone();
                 file.preview = false;
@@ -690,18 +731,30 @@ impl HittyApp {
         if self.tabs.get(self.active).is_none() {
             return;
         }
-        if self.editor_activate_open(host.id(), path, window, cx) {
-            self.raise_code_overlay();
-            self.apply_editor_navigation(host.id(), path, navigation, window, cx);
+        let host_id = host.id();
+        let source_requested = matches!(navigation, Some(EditorNavigation::Source { .. }));
+        // Activating a background preview can navigate the WebView and run
+        // page scripts. A source link must leave that tab in the background.
+        if source_requested
+            && self.tab_code().is_some_and(|code| {
+                code.file_index(host_id, path)
+                    .is_some_and(|ix| code.files[ix].preview_only)
+            })
+        {
+            self.editor_show_source_limit(window, cx);
             return;
         }
-        let host_id = host.id();
+        if self.editor_activate_open(host_id, path, window, cx) {
+            self.raise_code_overlay();
+            self.apply_editor_navigation(navigation, window, cx);
+            return;
+        }
         let p = path.to_path_buf();
         HostOps::run_in(
             host.clone(),
             window,
             cx,
-            move |h| -> Result<(PathBuf, String, Option<MTime>), EditorOpenError> {
+            move |h| -> Result<LoadedDocument, EditorOpenError> {
                 let path = h.canonicalize(&p).unwrap_or(p);
                 let display_path = crate::ui::path_display::readable_path(&path, host_id)
                     .display()
@@ -722,6 +775,12 @@ impl HittyApp {
                     return Err(EditorOpenError::Binary(display_path));
                 }
                 if meta.len > MAX_FILE_BYTES {
+                    if !meta.is_dir && supports_html_preview(host_id, &path) {
+                        if source_requested {
+                            return Err(EditorOpenError::HtmlPreviewOnly);
+                        }
+                        return Ok(LoadedDocument::new(path, None, meta.mtime));
+                    }
                     return Err(t_fmt(
                         L10nKey::EditorFileTooLarge,
                         &[
@@ -746,22 +805,23 @@ impl HittyApp {
                 }
                 let text = String::from_utf8(bytes)
                     .map_err(|_| t_fmt(L10nKey::EditorNotUtf8, &[("path", &display_path)]))?;
-                Ok((path, text, meta.mtime))
+                Ok(LoadedDocument::new(path, Some(text), meta.mtime))
             },
             move |app, opened, window, cx| {
                 if app.editor.open_seq != open_seq {
                     return;
                 }
                 match opened {
-                    Ok((path, text, mtime)) => {
+                    Ok(document) => {
                         app.raise_code_overlay();
-                        app.editor_install_file(host, path.clone(), text, mtime, window, cx);
-                        // Apply this request to the canonical path returned by
-                        // its Host, including when the link named a symlink.
-                        app.apply_editor_navigation(host_id, &path, navigation, window, cx);
+                        app.editor_install_document(host, document, window, cx);
+                        app.apply_editor_navigation(navigation, window, cx);
                     }
                     Err(EditorOpenError::Binary(path)) => {
                         app.editor_binary_file_notice(&path, window, cx);
+                    }
+                    Err(EditorOpenError::HtmlPreviewOnly) => {
+                        app.editor_show_source_limit(window, cx)
                     }
                     Err(EditorOpenError::Message(message)) => window.push_notification(message, cx),
                 }
@@ -834,11 +894,7 @@ impl HittyApp {
         let Some(code) = self.tab_code_mut() else {
             return false;
         };
-        let Some(ix) = code
-            .files
-            .iter()
-            .position(|f| f.host.id() == host && f.path == *path)
-        else {
+        let Some(ix) = code.file_index(host, path) else {
             return false;
         };
         code.visible = true;
@@ -849,15 +905,19 @@ impl HittyApp {
         true
     }
 
-    fn editor_install_file(
+    fn editor_install_document(
         &mut self,
         host: SharedHost,
-        path: PathBuf,
-        text: String,
-        mtime: Option<MTime>,
+        document: LoadedDocument,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let LoadedDocument {
+            path,
+            text,
+            preview_only,
+            mtime,
+        } = document;
         let host_id = host.id();
         if self.editor_activate_open(host_id, &path, window, cx) {
             return;
@@ -919,9 +979,7 @@ impl HittyApp {
                 )
             })
         });
-        let preview = reading.is_some();
-        #[cfg(any(windows, target_os = "macos"))]
-        let preview = preview || (language == "html" && host.id().is_local());
+        let preview = reading.is_some() || supports_html_preview(host_id, &path);
         let tab = self
             .tabs
             .get_mut(self.active)
@@ -932,6 +990,8 @@ impl HittyApp {
             path,
             host,
             input,
+            preview_only,
+            show_source_limit: false,
             dirty: false,
             disk_mtime: mtime,
             edit_seq: 0,
@@ -1017,6 +1077,9 @@ impl HittyApp {
                 }
                 return;
             }
+            if f.preview_only {
+                return;
+            }
             if f.preview
                 && let Some(reading) = &f.reading
             {
@@ -1028,23 +1091,43 @@ impl HittyApp {
         }
     }
 
+    fn editor_show_source_limit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A native browser covers notifications. Put the message above it.
+        if self.document_front() == Some(super::app::OverlayTop::Code)
+            && let Some(file) = self.tab_code_mut().and_then(TabCode::active_file_mut)
+            && file.preview
+            && can_preview_html(file)
+        {
+            file.show_source_limit = true;
+            cx.notify();
+        } else {
+            window.push_notification(html_source_limit_message(), cx);
+        }
+    }
+
     pub(crate) fn editor_toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(any(windows, target_os = "macos"))]
         if let Some(file) = self
-            .tab_code()
-            .and_then(|code| code.active_file())
+            .tab_code_mut()
+            .and_then(TabCode::active_file_mut)
             .filter(|file| can_preview_html(file))
         {
-            let preview = !file.preview;
-            if preview {
-                if file.dirty {
-                    window.push_notification(t(L10nKey::EditorHtmlSaveFirst), cx);
-                    return;
-                }
+            if file.preview && file.preview_only {
+                self.editor_show_source_limit(window, cx);
+                return;
             }
-            if let Some(code) = self.tab_code_mut() {
-                code.files[code.active].preview = preview;
+            if !file.preview && file.dirty {
+                window.push_notification(t(L10nKey::EditorHtmlSaveFirst), cx);
+                return;
             }
+            // A successful save can grow the file past the editor limit.
+            // Leave edits alone until the user leaves the clean source view.
+            if !file.preview && file.input.read(cx).text().len() as u64 > MAX_FILE_BYTES {
+                file.preview_only = true;
+                file.input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+            }
+            file.preview = !file.preview;
             self.editor_sync_html_preview(false, window, cx);
             self.focus_editor(window, cx);
             cx.notify();
@@ -1525,12 +1608,13 @@ impl HittyApp {
     ) {
         // The file's own host, not the active one: the buffer keeps pointing
         // at the machine it was read from, however the focus has moved since.
-        let Some(host) = self.editor_file_mut(id).map(|f| f.host.clone()) else {
-            return;
-        };
         let Some(f) = self.editor_file_mut(id) else {
             return;
         };
+        if f.preview_only {
+            return;
+        }
+        let host = f.host.clone();
         f.save_then_close |= then_close;
         if f.saving.is_some() {
             f.save_pending = true;
@@ -1830,38 +1914,56 @@ impl HittyApp {
         let id = f.input.entity_id();
         f.reload_seq = f.reload_seq.wrapping_add(1);
         let seq = f.reload_seq;
+        let edit_seq = f.edit_seq;
+        let html = can_preview_html(f);
         HostOps::run_in(
             host,
             window,
             cx,
             move |h| {
-                let bytes = h.read_file(&target, MAX_FILE_BYTES)?;
-                let text = String::from_utf8(bytes).map_err(|_| {
-                    std::io::Error::new(std::io::ErrorKind::InvalidData, "not valid UTF-8")
-                })?;
+                let source = match h.read_file(&target, MAX_FILE_BYTES) {
+                    Ok(bytes) => Some(String::from_utf8(bytes).map_err(|_| {
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, "not valid UTF-8")
+                    })?),
+                    Err(e) if html && e.kind() == std::io::ErrorKind::FileTooLarge => None,
+                    Err(e) => return Err(e),
+                };
                 let mtime = h.stat(&target).ok().and_then(|m| m.mtime);
-                Ok((text, mtime))
+                Ok(LoadedDocument::new(target, source, mtime))
             },
-            move |app, result: std::io::Result<(String, Option<MTime>)>, window, cx| {
+            move |app, result: std::io::Result<LoadedDocument>, window, cx| {
                 let Some(f) = app.editor_file_mut(id) else {
                     return;
                 };
                 if f.reload_seq != seq {
                     return;
                 }
-                let Ok((text, mtime)) = result else {
+                if html && f.edit_seq != edit_seq {
+                    f.conflict = true;
+                    cx.notify();
+                    return;
+                }
+                let Ok(document) = result else {
                     // A failed reload did not edit the buffer. Preserve its
                     // dirty state so a deleted, unedited file can still close.
                     f.conflict = false;
                     cx.notify();
                     return;
                 };
-                f.disk_mtime = mtime;
+                f.disk_mtime = document.mtime;
                 f.dirty = false;
                 f.conflict = false;
+                if f.preview_only && document.preview_only {
+                    return;
+                }
+                f.preview_only = document.preview_only;
+                f.show_source_limit = false;
                 f.edit_seq = f.edit_seq.wrapping_add(1);
                 let input = f.input.clone();
-                input.update(cx, |input, cx| input.set_value(text, window, cx));
+                if f.preview_only && input.read(cx).focus_handle(cx).contains_focused(window, cx) {
+                    window.blur();
+                }
+                input.update(cx, |input, cx| input.set_value(document.text, window, cx));
                 cx.notify();
             },
         );
@@ -1883,7 +1985,8 @@ impl HittyApp {
         if !self.code_panel_visible() {
             return None;
         }
-        let body = match self.tab_code().and_then(|c| c.active_file()) {
+        let active = self.tab_code().and_then(TabCode::active_file);
+        let body = match active {
             None => self.render_editor_empty(cx).into_any_element(),
             #[cfg(any(windows, target_os = "macos"))]
             Some(f) if f.preview && can_preview_html(f) => self
@@ -1892,6 +1995,17 @@ impl HittyApp {
                 .as_ref()
                 .map(|html| html.clone().into_any_element())
                 .unwrap_or_else(|| div().into_any_element()),
+            // Browser startup/navigation failed. The preview toggle can retry.
+            Some(f) if f.preview_only => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_4()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(html_source_limit_message())
+                .into_any_element(),
             Some(f) if f.preview => {
                 let reading = f.reading.as_ref().expect("Markdown preview state").clone();
                 let revision = f.edit_seq;
@@ -1924,21 +2038,47 @@ impl HittyApp {
                     .into_any_element()
             }
         };
-        let conflict_banner = self
-            .tab_code()
-            .and_then(|c| c.active_file())
+        let conflict_banner = active
             .filter(|f| f.conflict)
             .map(|_| self.render_editor_conflict_banner(cx));
 
         let header = chrome
             .renders_own_header()
             .then(|| self.render_editor_header(chrome, window, cx));
+        let show_limit = active.is_some_and(|f| f.preview && f.show_source_limit);
         let editor_col = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
             .children(header)
             .child(self.render_editor_breadcrumb(window, cx))
+            .when(show_limit, |col| {
+                col.child(
+                    h_flex()
+                        .flex_none()
+                        .px_3()
+                        .py_1()
+                        .gap_2()
+                        .text_sm()
+                        .bg(cx.theme().muted)
+                        .child(div().flex_1().child(html_source_limit_message()))
+                        .child(
+                            Button::new("dismiss-html-limit")
+                                .icon(IconName::Close)
+                                .tooltip(t(L10nKey::Dismiss))
+                                .ghost()
+                                .xsmall()
+                                .on_click(cx.listener(|app, _, _, cx| {
+                                    if let Some(file) =
+                                        app.tab_code_mut().and_then(TabCode::active_file_mut)
+                                    {
+                                        file.show_source_limit = false;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
+                )
+            })
             .when_some(conflict_banner, |this, b| this.child(b))
             .child(
                 div()
@@ -1985,9 +2125,7 @@ impl HittyApp {
                 }))
                 .child(h_flex().flex_1().min_h_0().w_full().child(editor_col))
                 .when(
-                    self.tab_code()
-                        .and_then(|code| code.active_file())
-                        .is_some_and(|file| !file.preview),
+                    active.is_some_and(|file| !file.preview && !file.preview_only),
                     |shell| shell.child(self.render_code_status_bar(window, cx)),
                 )
                 .into_any_element(),
@@ -2648,6 +2786,25 @@ impl HittyApp {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
+
+    impl HittyApp {
+        fn editor_install_file(
+            &mut self,
+            host: SharedHost,
+            path: PathBuf,
+            text: String,
+            mtime: Option<MTime>,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            self.editor_install_document(
+                host,
+                LoadedDocument::new(path, Some(text), mtime),
+                window,
+                cx,
+            );
+        }
+    }
 
     fn packed(color: gpui::Hsla) -> u32 {
         let color = crate::terminal::palette::hsla_to_rgb(color);
@@ -4651,6 +4808,146 @@ mod tests {
     }
 
     #[cfg(any(windows, target_os = "macos"))]
+    fn active_document(app: &HittyApp) -> &OpenFile {
+        app.tab_code()
+            .and_then(TabCode::active_file)
+            .expect("open document")
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[gpui::test]
+    fn large_local_html_previews_without_exposing_or_saving_empty_source(cx: &mut TestAppContext) {
+        let (app, mut vcx) = markdown_window(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.HTM");
+        let mut page = b"<!doctype html><h1>Report</h1>".to_vec();
+        page.resize(MAX_FILE_BYTES as usize + 1, b' ');
+        std::fs::write(&path, &page).unwrap();
+        let path = path.canonicalize().unwrap();
+        let host = hitty_core::host::local::LocalHost::new();
+        app.update_in(&mut vcx, |app, window, cx| {
+            // The test window has no native browser. Inspect the pending request.
+            app.editor.html_loading = true;
+            app.editor_open_on_host(host.clone(), &path, window, cx);
+        });
+        wait_for_markdown(&mut vcx, |vcx| {
+            app.read_with(vcx, |app, _| app.editor_desired_html().is_some())
+        });
+        app.update_in(&mut vcx, |app, window, cx| {
+            let file = active_document(app);
+            assert!(file.preview_only && file.preview);
+            assert_eq!(file.input.read(cx).text().len(), 0);
+            let desired = Some((file.input.entity_id(), path.clone()));
+            assert_eq!(app.editor_desired_html(), desired);
+            app.editor_toggle_preview(window, cx);
+            assert_eq!(app.editor_desired_html(), desired);
+            assert!(active_document(app).show_source_limit);
+            app.open_file_in_editor_at(&path, Some(2), None, window, cx);
+            assert_eq!(app.editor_desired_html(), desired);
+            app.editor_fallback_html_source();
+            assert!(app.editor_desired_html().is_none());
+            app.editor_save_active(window, cx);
+            let file = active_document(app);
+            assert!(file.preview_only && !file.dirty && file.saving.is_none());
+            app.editor_toggle_preview(window, cx);
+            assert_eq!(app.editor_desired_html(), desired);
+        });
+        assert_eq!(std::fs::read(&path).unwrap(), page);
+
+        // A regenerated report can cross the limit in either direction.
+        std::fs::write(&path, "<h1>Small</h1>").unwrap();
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor_reload_from_disk(app.active, 0, window, cx);
+        });
+        wait_for_markdown(&mut vcx, |vcx| {
+            app.read_with(vcx, |app, _| !active_document(app).preview_only)
+        });
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor_toggle_preview(window, cx);
+            let file = active_document(app);
+            assert!(!file.preview);
+            assert_eq!(file.input.read(cx).text().to_string(), "<h1>Small</h1>");
+            std::fs::write(&path, &page).unwrap();
+            app.editor_reload_from_disk(app.active, 0, window, cx);
+        });
+        wait_for_markdown(&mut vcx, |vcx| {
+            app.read_with(vcx, |app, _| active_document(app).preview_only)
+        });
+        assert!(vcx.debug_bounds("editor-status-bar").is_none());
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[gpui::test]
+    fn large_html_saved_in_the_editor_cannot_be_reactivated_by_source_links(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, mut vcx) = markdown_window(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let report = dir.path().canonicalize().unwrap().join("report.html");
+        let other = dir.path().join("notes.txt");
+        let host = hitty_core::host::local::LocalHost::new();
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor.html_loading = true;
+            let page = format!("{:127}\n", "<p>Report</p>").repeat(MAX_FILE_BYTES as usize / 128);
+            app.editor_install_file(host.clone(), report.clone(), page, None, window, cx);
+            app.editor_toggle_preview(window, cx);
+        });
+        vcx.simulate_keystrokes("x");
+        app.update_in(&mut vcx, |app, window, cx| {
+            assert!(active_document(app).dirty);
+            app.editor_toggle_preview(window, cx);
+            assert!(!active_document(app).preview);
+            app.editor_save_active(window, cx);
+        });
+        wait_for_markdown(&mut vcx, |vcx| {
+            app.read_with(vcx, |app, _| !active_document(app).dirty)
+        });
+        assert!(report.metadata().unwrap().len() > MAX_FILE_BYTES);
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.editor_toggle_preview(window, cx);
+            app.editor_toggle_preview(window, cx);
+            assert!(active_document(app).show_source_limit);
+            app.editor_install_file(host, other.clone(), String::new(), None, window, cx);
+            app.open_file_in_editor_at(&report, None, Some(5), window, cx);
+            assert_eq!(active_document(app).path, other);
+            assert!(app.editor_desired_html().is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn large_source_requests_do_not_open_a_browser_or_editor(cx: &mut TestAppContext) {
+        let (app, mut vcx) = markdown_window(cx);
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!supports_html_preview(HostId(1), Path::new("report.html")));
+        for (name, line) in [("report.html", Some(1)), ("report.txt", None)] {
+            let path = dir.path().join(name);
+            std::fs::File::create(&path)
+                .unwrap()
+                .set_len(MAX_FILE_BYTES + 1)
+                .unwrap();
+            app.update_in(&mut vcx, |app, window, cx| {
+                gpui_component::Root::read(window, cx)
+                    .notification
+                    .clone()
+                    .update(cx, |list, cx| list.clear(window, cx));
+                app.open_file_in_editor_at(&path, line, None, window, cx);
+            });
+            wait_for_markdown(&mut vcx, |vcx| {
+                vcx.update(|window, cx| {
+                    !gpui_component::Root::read(window, cx)
+                        .notification
+                        .read(cx)
+                        .notifications()
+                        .is_empty()
+                })
+            });
+            app.read_with(&vcx, |app, _| {
+                assert!(app.tab_code().and_then(|code| code.active_file()).is_none());
+            });
+        }
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
     #[gpui::test]
     fn html_preview_is_default_and_source_edits_require_saving(cx: &mut TestAppContext) {
         let (app, mut vcx) = markdown_window(cx);
@@ -4715,8 +5012,6 @@ mod tests {
             assert!(app.tab_code().unwrap().active_file().unwrap().preview);
             assert!(app.editor_needs_html_preview_sync());
             app.apply_editor_navigation(
-                HostId::LOCAL,
-                &path,
                 Some(EditorNavigation::Source { line: 1, column: 1 }),
                 window,
                 cx,
