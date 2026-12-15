@@ -27,7 +27,7 @@ use gpui_component::{
 use crate::core::markdown_document::{self, Target};
 use crate::core::{
     config::Config,
-    markdown_frontmatter,
+    markdown_frontmatter, markdown_table,
     markdown_theme::{self, Color, Entry, Registry, Snapshot, Theme},
 };
 use crate::ui::i18n::{L10nKey, t};
@@ -1355,6 +1355,7 @@ impl MarkdownPreview {
         self.restore_position = self.reading_position(cx).or(self.last_position);
         self.virtualized = content.len() >= 8 * 1024;
         let content = markdown_frontmatter::preprocess(&content);
+        let content = markdown_table::escape_code_pipes(&content);
         self.diagram_generation = self.diagram_generation.wrapping_add(1);
         self.diagram_task.take();
         self.diagram_views.clear();
@@ -2972,6 +2973,45 @@ mod tests {
                 layout
             );
         }
+    }
+
+    #[gpui::test]
+    fn markdown_table_code_pipes_survive_preview_and_copy(cx: &mut TestAppContext) {
+        let (app, mut vcx) = crate::ui::app::test_window::harness(cx);
+        let content = include_str!("../../tests/fixtures/markdown/table-code-pipes.md");
+        let source = vcx.update(|window, cx| {
+            cx.new(|cx| {
+                let mut source = InputState::new(window, cx).multi_line(true);
+                source.set_value(content, window, cx);
+                source
+            })
+        });
+        let reading = vcx.new(|cx| {
+            MarkdownPreview::new(
+                source.clone(),
+                hitty_core::host::local::LocalHost::new(),
+                PathBuf::from("/repo/trace.md"),
+                app.downgrade(),
+                true,
+                cx,
+            )
+        });
+        let text = reading.read_with(&vcx, |reading, _| reading.text.clone());
+        settle(&mut vcx, |cx| {
+            text.update(cx, |text, cx| text.select_all(cx));
+            text.read_with(cx, |text, _| text.selected_text().contains("52270"))
+        });
+        let selected = text.read_with(&vcx, |text, _| text.selected_text());
+        assert!(
+            selected.contains("H:service report touchId:123, type: down|I42"),
+            "{selected:?}"
+        );
+        assert!(selected.contains("H:register listener|I31 (escaped)"));
+        assert!(selected.contains("touchType:2|M0538 after DispatchTouchEvent"));
+        assert_eq!(
+            source.read_with(&vcx, |source, _| source.text().to_string()),
+            content
+        );
     }
 
     #[gpui::test]
