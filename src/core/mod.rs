@@ -13,6 +13,7 @@ pub mod keychain;
 pub mod markdown_document;
 pub mod markdown_frontmatter;
 pub mod markdown_svg;
+pub mod markdown_table;
 pub mod markdown_theme;
 pub mod open_in;
 pub mod rate_meter;
