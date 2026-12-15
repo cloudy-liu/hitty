@@ -1150,6 +1150,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::EditorEdit => "Edit",
         L10nKey::EditorPreview => "Preview",
         L10nKey::EditorHtmlSaveFirst => "Save this file before previewing it in the browser.",
+        L10nKey::EditorHtmlPreviewOnly => "HTML files over 4 MiB are preview-only.",
         L10nKey::EditorHtmlFailed => {
             #[cfg(windows)]
             {
@@ -1157,7 +1158,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
             }
             #[cfg(not(windows))]
             {
-                "Could not open HTML preview. You can continue editing the source. {error}"
+                "Could not open HTML preview. {error}"
             }
         }
         L10nKey::EditorWrapOn => "Wrap: on",
