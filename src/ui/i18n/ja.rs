@@ -1212,7 +1212,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
             "ブラウザーでプレビューする前にファイルを保存してください。"
         }
         L10nKey::EditorHtmlPreviewOnly => {
-            "4 MiB を超える HTML ファイルはプレビュー専用です。ソースは編集できません。"
+            "{limit} MiB を超える HTML ファイルはプレビュー専用です。ソースは編集できません。"
         }
         L10nKey::EditorHtmlFailed => {
             #[cfg(windows)]

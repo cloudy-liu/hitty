@@ -1150,7 +1150,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::EditorEdit => "Edit",
         L10nKey::EditorPreview => "Preview",
         L10nKey::EditorHtmlSaveFirst => "Save this file before previewing it in the browser.",
-        L10nKey::EditorHtmlPreviewOnly => "HTML files over 4 MiB are preview-only.",
+        L10nKey::EditorHtmlPreviewOnly => "HTML files over {limit} MiB are preview-only.",
         L10nKey::EditorHtmlFailed => {
             #[cfg(windows)]
             {
