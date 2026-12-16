@@ -1504,6 +1504,7 @@ fn core_status_without_hooks(daemon: &Daemon) {
             .iter()
             .find(|p| p["pane"] == right)
             .unwrap();
+        assert_eq!(peer["agent"], "claude", "{peers}");
         assert_eq!(peer["status"], expected, "{peers}");
         assert_eq!(peer["runtime"]["engine"], "herdr-core");
         let agents = daemon.run_json(&["agents"]);

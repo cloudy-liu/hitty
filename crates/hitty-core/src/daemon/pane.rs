@@ -3256,6 +3256,23 @@ impl DaemonPane {
                 publish_agent_status(&mut st);
             }
         }
+        // A quiet agent can emit its only status before Core identifies the
+        // foreground process. Retry on either event, even for an unchanged
+        // report. Only the live process may establish the missing identity.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if st.agent.is_none()
+            && st.core_report.is_some()
+            && let Some(pid) = hc.foreground_pid().and_then(|p| i32::try_from(p).ok())
+            && let Some(detected) = agent_for_pid(pid)
+        {
+            apply_agent(&mut st, Some(detected));
+            if st.agent.is_some() {
+                let id = st.id;
+                let facts = observed_facts(&st);
+                drop(st);
+                publish_facts(id, true, facts, true, false);
+            }
+        }
     }
 
     /// The existing hc terminal, for adapters that must share its identity.
@@ -4852,25 +4869,24 @@ fn foreground_remote_context(
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+fn agent_for_pid(pid: i32) -> Option<(crate::core::cli_agent::CLIAgent, Vec<String>)> {
+    let argv = crate::daemon::remote::foreground_argv(pid)?;
+    let agent = crate::core::cli_agent::CLIAgent::detect_from_argv_with(
+        &argv,
+        crate::core::config::agent_commands_cached(),
+    )?;
+    Some((agent, argv))
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn foreground_agent(
     master: &Mutex<Option<Box<dyn MasterPty + Send>>>,
     _shell_pid: Option<u32>,
     _process_agent_seen: &Mutex<Option<crate::core::cli_agent::CLIAgent>>,
     _state: &Mutex<PaneState>,
 ) -> Option<Option<(crate::core::cli_agent::CLIAgent, Vec<String>)>> {
-    let detect = || {
-        let pid = master
-            .lock()
-            .ok()
-            .and_then(|m| m.as_ref().and_then(|m| m.process_group_leader()))?;
-        let argv = crate::daemon::remote::foreground_argv(pid)?;
-        let agent = crate::core::cli_agent::CLIAgent::detect_from_argv_with(
-            &argv,
-            crate::core::config::agent_commands_cached(),
-        )?;
-        Some((agent, argv))
-    };
-    Some(detect())
+    let pid = pty_foreground_pgid(master);
+    Some(pid.and_then(agent_for_pid))
 }
 
 #[cfg(windows)]

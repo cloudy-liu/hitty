@@ -805,6 +805,7 @@ impl Core {
             p["type"].as_str(),
             Some(
                 "status"
+                    | "foreground"
                     | "turn"
                     | "labels"
                     | "removed"
