@@ -2154,6 +2154,7 @@ impl HittyApp {
             false => FileIcon::for_file(&row.entry.name),
         };
 
+        let name = SharedString::from(row.entry.name.clone());
         let label: AnyElement = if renaming {
             let input = self.file_tree.editing.as_ref().unwrap().input().clone();
             div()
@@ -2182,7 +2183,7 @@ impl HittyApp {
                 .when(row.is_root, |d| {
                     d.text_size(rems(HEADING)).text_color(muted)
                 })
-                .child(SharedString::from(row.entry.name.clone()))
+                .child(name.clone())
                 .into_any_element()
         };
 
@@ -2236,10 +2237,21 @@ impl HittyApp {
                 )
             })
             .child(label)
-            .when(row.entry.is_symlink, |d| {
-                d.tooltip(|window, cx| {
-                    gpui_component::tooltip::Tooltip::new(t(L10nKey::TreeSymbolicLink))
-                        .build(window, cx)
+            .when(!renaming, |d| {
+                let is_symlink = row.entry.is_symlink;
+                d.tooltip(move |window, cx| {
+                    let text = if is_symlink {
+                        format!("{name}\n{}", t(L10nKey::TreeSymbolicLink)).into()
+                    } else {
+                        name.clone()
+                    };
+                    gpui_component::tooltip::Tooltip::element(move |window, _| {
+                        // Constrain the text itself so even unbroken names wrap.
+                        let width =
+                            (window.viewport_size().width * 0.8).min(window.rem_size() * 32.);
+                        div().max_w(width).whitespace_normal().child(text.clone())
+                    })
+                    .build(window, cx)
                 })
             })
             // Two indicators, two columns, two shapes. The dot is an unsaved
@@ -3232,6 +3244,46 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+
+    #[gpui::test]
+    fn file_name_tooltip_waits_for_hover_and_skips_rename(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("right-panel-compact-before-light.png");
+        std::fs::write(&file, []).unwrap();
+        let (app, mut vcx, _pane) = files_panel(cx, root.path());
+        app.update_in(&mut vcx, |app, window, cx| {
+            app.file_tree_begin_edit(TreeEditKind::Rename, &file, false, window, cx);
+        });
+        vcx.run_until_parked();
+        let position = vcx.debug_bounds("file-tree-edit-input").unwrap().center();
+        let visible = std::rc::Rc::new(std::cell::Cell::new(false));
+        let _subscription = vcx.update(|window, cx| {
+            let visible = visible.clone();
+            gpui_component::Root::observe_tooltip_bounds(window, cx, move |bounds, _| {
+                visible.set(bounds.is_some());
+            })
+            .unwrap()
+        });
+        let hover = |vcx: &mut gpui::VisualTestContext| {
+            vcx.simulate_mouse_move(position, None, gpui::Modifiers::none());
+            vcx.run_until_parked();
+            assert!(!visible.get());
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            vcx.run_until_parked();
+        };
+        hover(&mut vcx);
+        assert!(!visible.get(), "the rename input should stay unobstructed");
+
+        vcx.simulate_mouse_move(gpui::point(px(1.), px(1.)), None, gpui::Modifiers::none());
+        app.update(&mut vcx, |app, cx| app.file_tree_cancel_edit(cx));
+        vcx.run_until_parked();
+        hover(&mut vcx);
+        assert!(
+            visible.get(),
+            "the same row should show its name after editing"
+        );
     }
 
     #[gpui::test]
