@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Install and enable herdr-core from Settings for new local terminals, or
+  reuse a compatible installation without upgrading the shared core
+  (cloudy-liu/hitty#46).
+- Preserve hc terminal identity through reconnects and backend selection
+  changes, report the actual engine, and retain disconnected close requests
+  (cloudy-liu/hitty#46).
+- Find neighboring Agents with `hitty peers`, send review requests with
+  `hitty prompt`, and inspect the target pane without resending the task.
+  Permission prompts stay with the user (cloudy-liu/hitty#46).
+
 ## v0.5.6 - 2026-12-12
 
 - Zoom Markdown and HTML images in a full-viewport lightbox via double-click or the corner expand button (cloudy-liu/hitty#88).

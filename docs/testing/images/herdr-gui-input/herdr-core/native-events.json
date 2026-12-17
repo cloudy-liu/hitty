@@ -1,0 +1,794 @@
+[
+  {
+    "scene": "01-ready",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=50216",
+    "gui": {
+      "sequence": 1,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 1,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "ime-01-composing",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=53412",
+    "gui": {
+      "sequence": 11,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 1,
+          "editor_active": true,
+          "marked_text": "zhong'wen",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "ime-02-committed",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=54042",
+    "gui": {
+      "sequence": 14,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 1,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "ime-03-output",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=64124",
+    "gui": {
+      "sequence": 16,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_IME_中文_73196                                                                    \nGUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "02-tab-menu",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=86939",
+    "gui": {
+      "sequence": 22,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_IME_中文_73196                                                                    \nGUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ hitty-startup-fixture                                                                      \n73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 7,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "03-history-up",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=105650",
+    "gui": {
+      "sequence": 32,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_IME_中文_73196                                                                    \nGUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ hitty-startup-fixture                                                                      \n73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ type hc-completion-alpha.txt                                                               \nGUI_COMPLETION_ALPHA                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 13,
+          "editor_active": false,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "04-history-draft",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=105274",
+    "gui": {
+      "sequence": 34,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_IME_中文_73196                                                                    \nGUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ hitty-startup-fixture                                                                      \n73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ type hc-completion-alpha.txt                                                               \nGUI_COMPLETION_ALPHA                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 13,
+          "editor_active": false,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "05-suggestion",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=132983",
+    "gui": {
+      "sequence": 41,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_IME_中文_73196                                                                    \nGUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ hitty-startup-fixture                                                                      \n73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ type hc-completion-alpha.txt                                                               \nGUI_COMPLETION_ALPHA                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 19,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "06-history-search",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=156535",
+    "gui": {
+      "sequence": 47,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_IME_中文_73196                                                                    \nGUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ hitty-startup-fixture                                                                      \n73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ type hc-completion-alpha.txt                                                               \nGUI_COMPLETION_ALPHA                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 22,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "07-unicode-paste",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=149726",
+    "gui": {
+      "sequence": 52,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "GUI_IME_中文_73196                                                                           \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ hitty-startup-fixture                                                                      \n73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ type hc-completion-alpha.txt                                                               \nGUI_COMPLETION_ALPHA                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            ",
+          "at_prompt": true,
+          "prompt_seq": 25,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "08-shift-enter",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=151608",
+    "gui": {
+      "sequence": 58,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "73421                                                                                        \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ type hc-completion-alpha.txt                                                               \nGUI_COMPLETION_ALPHA                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_PASTE_中文_73196                                                                  \nGUI_PASTE_中文_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            ",
+          "at_prompt": true,
+          "prompt_seq": 28,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "09-tabs-split-focus",
+    "capture": "hwnd=2492824 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=82174",
+    "gui": {
+      "sequence": 79,
+      "focused": 2,
+      "active_tab": 1,
+      "tabs": 2,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "GUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_PASTE_中文_73196                                                                  \nGUI_PASTE_中文_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_AFTER_CANCEL                                                                      \nGUI_AFTER_CANCEL                                                                             \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            ",
+          "at_prompt": true,
+          "prompt_seq": 32,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        },
+        {
+          "pane_id": 2,
+          "screen": "t                                            \n$ echo GUI_NEW_TAB                           \nGUI_NEW_TAB                                  \n                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/projec\nt                                            \n$                                            \n                                             \n$                                            \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            45,
+            31
+          ]
+        },
+        {
+          "pane_id": 3,
+          "screen": "                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/projec\nt                                            \n$ echo GUI_SPLIT                             \nGUI_SPLIT                                    \n                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/projec\nt                                            \n$                                            \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             \n                                             ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            45,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 2,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t2",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        },
+        {
+          "pane": 3,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t3",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        },
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 3
+    }
+  },
+  {
+    "scene": "10-resize",
+    "capture": "hwnd=2492824 client=1774x1187 frame=1778x1189 printwindow=True pointer=move=1200,30 size=88969",
+    "gui": {
+      "sequence": 81,
+      "focused": 2,
+      "active_tab": 1,
+      "tabs": 2,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "GUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_PASTE_中文_73196                                                                  \nGUI_PASTE_中文_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_AFTER_CANCEL                                                                      \nGUI_AFTER_CANCEL                                                                             \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            ",
+          "at_prompt": true,
+          "prompt_seq": 32,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        },
+        {
+          "pane_id": 2,
+          "screen": "inal3/project                    \n$ echo GUI_NEW_TAB               \nGUI_NEW_TAB                      \n                                 \nD:/gh-prj/hitty-gui-hc-20261129-f\ninal3/project                    \n$                                \n                                 \n$                                \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            33,
+            26
+          ]
+        },
+        {
+          "pane_id": 3,
+          "screen": "                                 \nD:/gh-prj/hitty-gui-hc-20261129-f\ninal3/project                    \n$ echo GUI_SPLIT                 \nGUI_SPLIT                        \n                                 \nD:/gh-prj/hitty-gui-hc-20261129-f\ninal3/project                    \n$                                \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            33,
+            26
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 2,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t2",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        },
+        {
+          "pane": 3,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t3",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        },
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 3
+    }
+  },
+  {
+    "scene": "11-light-theme",
+    "capture": "hwnd=2492824 client=1774x1187 frame=1778x1189 printwindow=True pointer=move=1200,30 size=74402",
+    "gui": {
+      "sequence": 83,
+      "focused": 2,
+      "active_tab": 1,
+      "tabs": 2,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "GUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_DRAFT_51927                                                                       \nGUI_DRAFT_51927                                                                              \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_SUGGESTION_73196                                                                  \nGUI_SUGGESTION_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_HISTORY_51927                                                                     \nGUI_HISTORY_51927                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_PASTE_中文_73196                                                                  \nGUI_PASTE_中文_73196                                                                         \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$ echo GUI_AFTER_CANCEL                                                                      \nGUI_AFTER_CANCEL                                                                             \n                                                                                             \nD:/gh-prj/hitty-gui-hc-20261129-final3/project                                               \n$                                                                                            ",
+          "at_prompt": true,
+          "prompt_seq": 32,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        },
+        {
+          "pane_id": 2,
+          "screen": "inal3/project                    \n$ echo GUI_NEW_TAB               \nGUI_NEW_TAB                      \n                                 \nD:/gh-prj/hitty-gui-hc-20261129-f\ninal3/project                    \n$                                \n                                 \n$                                \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            33,
+            26
+          ]
+        },
+        {
+          "pane_id": 3,
+          "screen": "                                 \nD:/gh-prj/hitty-gui-hc-20261129-f\ninal3/project                    \n$ echo GUI_SPLIT                 \nGUI_SPLIT                        \n                                 \nD:/gh-prj/hitty-gui-hc-20261129-f\ninal3/project                    \n$                                \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 \n                                 ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            33,
+            26
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 2,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t2",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        },
+        {
+          "pane": 3,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t3",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        },
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "d6d2e05d-de43-4882-bb6e-a7f645c8e457",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-hc-20261129-final3\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "08bfa47ad5c78dba",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 3
+    }
+  }
+]

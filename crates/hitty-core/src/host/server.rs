@@ -38,6 +38,71 @@ pub trait PaneDirectory: Send + Sync {
         None
     }
     fn remember_screen_activity(&self, _pane: u64, _activity: machine::AgentActivity) {}
+    fn supports_collaboration(&self) -> bool {
+        false
+    }
+    fn supports_screen_block(&self) -> bool {
+        false
+    }
+    fn supports_prompt(&self) -> bool {
+        false
+    }
+    fn agent_screen_blocked(
+        &self,
+        _pane: u64,
+        _request: &str,
+        _session: &str,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "screen-block cancellation unavailable",
+        ))
+    }
+    fn agent_send(
+        &self,
+        _pane: u64,
+        _request: String,
+        _session: String,
+        _text: String,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent collaboration unavailable",
+        ))
+    }
+    fn agent_wait(
+        &self,
+        _pane: u64,
+        _request: &str,
+        _timeout_ms: u64,
+    ) -> io::Result<crate::daemon::collaboration::RequestResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent collaboration unavailable",
+        ))
+    }
+    fn agent_prompt(
+        &self,
+        _pane: u64,
+        _text: String,
+        _caller: String,
+    ) -> io::Result<crate::daemon::collaboration::PromptSendResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent prompt unavailable",
+        ))
+    }
+    fn agent_prompt_wait(
+        &self,
+        _pane: u64,
+        _caller: String,
+        _timeout_ms: u64,
+    ) -> io::Result<crate::daemon::collaboration::PromptWaitResult> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "agent prompt unavailable",
+        ))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -383,6 +448,23 @@ fn handshake<R: Read>(
         features.push(feature::MACHINE_TREE.to_string());
         features.push(feature::PANE_ACTIVITY.to_string());
     }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_collaboration())
+    {
+        features.push(feature::AGENT_COLLABORATION.into());
+    }
+    if services
+        .panes
+        .as_ref()
+        .is_some_and(|p| p.supports_screen_block())
+    {
+        features.push(feature::AGENT_SCREEN_BLOCK.into());
+    }
+    if services.panes.as_ref().is_some_and(|p| p.supports_prompt()) {
+        features.push(feature::AGENT_PROMPT.into());
+    }
     // The pane daemon's features ride along, same as `protocol_version` above:
     // a pane connection answers exactly one message, so a client that wanted
     // them from `ClientMsg::Version` would pay a whole routed connection — for
@@ -569,6 +651,7 @@ fn machine_with_live_panes(conn: &Conn) -> io::Result<machine::Machine> {
         record.cwd = info.cwd.map(|p| p.to_string_lossy().into_owned());
         record.title = info.title;
         record.osc_title = info.osc_title;
+        record.runtime = info.runtime;
         record.live = info.alive;
     }
     Ok(machine)
@@ -880,6 +963,98 @@ fn run_request(
             (ReplyOk::Unit, Vec::new())
         }
 
+        ControlRequest::AgentSend {
+            pane,
+            request_id,
+            session_id,
+            text,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_send(pane, request_id, session_id, text)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentWait {
+            pane,
+            request_id,
+            timeout_ms,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_wait(pane, &request_id, timeout_ms)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentScreenBlocked {
+            pane,
+            request_id,
+            session_id,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_screen_blocked(pane, &request_id, &session_id)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentPrompt { pane, text, caller } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_prompt(pane, text, caller)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
+        ControlRequest::AgentPromptWait {
+            pane,
+            caller,
+            timeout_ms,
+        } => {
+            let panes = conn
+                .panes
+                .as_ref()
+                .ok_or_else(|| io::Error::other("no pane service"))?;
+            let result = panes.agent_prompt_wait(pane, caller, timeout_ms)?;
+            (
+                ReplyOk::Output(crate::host::Output {
+                    status: Some(0),
+                    stdout: serde_json::to_vec(&result)?,
+                    stderr: Vec::new(),
+                }),
+                Vec::new(),
+            )
+        }
         ControlRequest::AgentStates => (
             ReplyOk::AgentStates(
                 conn.panes
@@ -967,11 +1142,19 @@ impl Conn {
         };
         let (agent, terminal) = directory.recent_pane_activity(pane).unwrap_or_default();
         let managed = directory.managed_ssh(pane);
-        if agent.is_some() || terminal.is_some() || managed.is_some() {
+        let runtime = directory
+            .panes()
+            .into_iter()
+            .find(|p| p.pane_id == pane)
+            .map(|p| p.runtime);
+        if agent.is_some() || terminal.is_some() || managed.is_some() || runtime.is_some() {
             let machine = self.machine()?;
             let persist_backing = managed.is_some();
             machine.note_pane_facts(pane, |record| {
                 record.note_activity(agent, terminal);
+                if let Some(runtime) = runtime {
+                    record.runtime = runtime;
+                }
                 if let Some(backing) = managed
                     && let Some(spec) = record.ssh_spec.as_mut()
                 {
@@ -1738,6 +1921,8 @@ mod aggregate_tests {
                     session_id: Some("sess-7".into()),
                     ..Default::default()
                 },
+                reply: None,
+                turns: 0,
             }]
         }
     }
@@ -1870,6 +2055,7 @@ mod aggregate_tests {
                     osc_title: Some("nvim ~/repo/hitty".into()),
                     alive: true,
                     owner: None,
+                    runtime: Default::default(),
                 }],
             })),
         };

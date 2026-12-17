@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-29",
+  "timezone": "Asia/Shanghai",
+  "product_source": "d08ed46",
+  "runtime_version": "0.1.21",
+  "workspace": "06b769e3-63f7-4843-8593-7501187eaaa9",
+  "owner": "8517d8503db9bf25",
+  "programs": {
+    "hitty-app": {
+      "path": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\bin\\hitty-app.exe",
+      "sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+    },
+    "hitty-cli": {
+      "path": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\bin\\hitty.exe",
+      "sha256": "d8b02df299bb28677f7fb44b3d2b46156ff9bac1bf7b098a7cf5fcd898842a59"
+    },
+    "hitty-server": {
+      "path": "D:\\gh-prj\\hitty-hc-accept-20261129-4f9109e8\\agents\\bin\\hitty-server.exe",
+      "sha256": "4b2203b99da3d8609d6a3866c84d99802e86caf46e34db88c5aaaf0c662cc5e5"
+    },
+    "claude": {
+      "path": "<user-home>\\.local\\bin\\claude.exe",
+      "sha256": "e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320",
+      "version": "2.1.332 (Claude Code)"
+    },
+    "codex": {
+      "path": "<user-home>\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe",
+      "sha256": "3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6",
+      "version": "codex-cli 0.172.0"
+    }
+  },
+  "images": {
+    "corrected-a-live.png": {
+      "width": 2304,
+      "height": 1502,
+      "sha256": "491d4c212a83a9daefb03b6e560f6ca85f9db3db401a5231155edd0da57c012c",
+      "capture": "PrintWindow; same owned window at 200 percent scale; no pointer"
+    },
+    "corrected-large-not-submitted.png": {
+      "width": 2304,
+      "height": 1502,
+      "sha256": "427089db49cd433609af01b62e6b4de557d28914683da9ebeb1f52ce4d09864b",
+      "capture": "PrintWindow; same owned window at 200 percent scale; no pointer"
+    },
+    "corrected-permission-live.png": {
+      "width": 2304,
+      "height": 1502,
+      "sha256": "c337245f7fba5bbfffb65d905aa21e084d15b2685eca98c9285bf8d1450212c9",
+      "capture": "PrintWindow; same owned window at 200 percent scale; no pointer"
+    },
+    "corrected-shared-live.png": {
+      "width": 2304,
+      "height": 1502,
+      "sha256": "3b40d2930d08961fc73b9387d64ac3ea8cae3df15e67cdd0cc4c7b042c7c74f7",
+      "capture": "PrintWindow; same owned window at 200 percent scale; no pointer"
+    },
+    "corrected-shared-distinct-live.png": {
+      "width": 2304,
+      "height": 1502,
+      "sha256": "dac0c2752e7c8ce10b04b93fc0e86fe065aff2a184f80d5634e54087b17d3af7",
+      "capture": "PrintWindow; same owned window at 200 percent scale; no pointer"
+    }
+  }
+}

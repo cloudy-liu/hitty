@@ -310,6 +310,8 @@ pub struct PaneRecord {
     pub shell: Option<ShellSpec>,
     #[serde(default)]
     pub live: bool,
+    #[serde(default)]
+    pub runtime: crate::daemon::protocol::PaneRuntime,
 }
 
 impl PaneRecord {
@@ -326,6 +328,7 @@ impl PaneRecord {
             foreground_app: None,
             shell: None,
             live: false,
+            runtime: Default::default(),
         }
     }
 
@@ -454,6 +457,7 @@ impl PaneSeed {
             foreground_app: None,
             shell: self.shell,
             live,
+            runtime: Default::default(),
         }
     }
 }

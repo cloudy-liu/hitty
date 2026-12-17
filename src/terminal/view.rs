@@ -1053,11 +1053,12 @@ impl TerminalView {
         workspace: Option<crate::terminal::PaneWorkspace>,
         working_directory: Option<std::path::PathBuf>,
         restore_pane: Option<u64>,
+        reserved_pane: Option<u64>,
         shell: Option<ShellSpec>,
         owner: Option<crate::core::session::WorkspaceId>,
     ) -> anyhow::Result<ShellParts> {
         let route = crate::terminal::PaneRoute::for_workspace(workspace.as_ref());
-        let attached = match restore_pane {
+        let attached = match restore_pane.filter(|_| reserved_pane.is_none()) {
             Some(id) => match RemoteTerminal::attach_on(&route, TermSize::new(80, 24), 8, 17, id) {
                 Ok(terminal) => Some((terminal, id, None)),
                 Err(e) if crate::terminal::attach_unanswered(&e) => {
@@ -1078,6 +1079,43 @@ impl TerminalView {
         let (terminal, pane_id, shell_spec) = match attached {
             Some(parts) => parts,
             None => {
+                if let Some(pane_id) = reserved_pane {
+                    let request = crate::daemon::protocol::SpawnRequest {
+                        cwd: working_directory,
+                        size: crate::daemon::protocol::WinSize {
+                            cols: 80,
+                            rows: 24,
+                            cell_w: 8,
+                            cell_h: 17,
+                        },
+                        shell: shell.clone(),
+                        owner: owner.map(|id| id.to_string()),
+                        workspace: owner.map(|id| id.to_string()),
+                        restore: restore_pane.filter(|id| *id != pane_id).map(|pane_id| {
+                            crate::daemon::protocol::RestoreFrom {
+                                pane_id,
+                                banner: Some(
+                                    crate::ui::i18n::t(
+                                        crate::ui::i18n::L10nKey::PaneRestoredScreenBanner,
+                                    )
+                                    .to_string(),
+                                ),
+                            }
+                        }),
+                        recoverable_errors: true,
+                    };
+                    let (terminal, pane_id) =
+                        RemoteTerminal::spawn_reserved_on(&route, pane_id, request)?;
+                    return Ok(ShellParts {
+                        terminal,
+                        pane_id,
+                        shell_spec: shell,
+                        workspace,
+                        restored: false,
+                        owner,
+                        initial_history: None,
+                    });
+                }
                 // The pane this one stands in for is gone, but its screen may
                 // not be: if the daemon kept a copy, the new pane opens showing
                 // it, under a line saying the shell below is new. Asking costs
@@ -4001,6 +4039,7 @@ impl TerminalView {
                     self.notify_agent_event(agent_name, &body, window, cx);
                 }
             }
+            Some(AgentStatus::Error) => self.agent_turn_started = None,
             Some(AgentStatus::Done) if self.agent_turn_started.is_some() => {
                 let body = match self.agent_turn_started.take() {
                     Some(start) => {
@@ -9370,13 +9409,10 @@ mod gpui_tests {
         let report = |status: AgentStatus, daemon: &mut UnixStream| {
             DaemonMsg::AgentStatus(Some(AgentSessionState {
                 status,
-                message: None,
                 session_id: Some("sid-abc".into()),
                 launch_argv: Some(vec!["claude".into()]),
-                unstarted: false,
                 rich: true,
-                cwd: None,
-                activity: 0,
+                ..Default::default()
             }))
             .encode(daemon)
             .unwrap();
@@ -9426,13 +9462,10 @@ mod gpui_tests {
 
         DaemonMsg::AgentStatus(Some(AgentSessionState {
             status: AgentStatus::Idle,
-            message: None,
             session_id: Some("sid-abc".into()),
             launch_argv: Some(vec!["claude".into()]),
-            unstarted: false,
             rich: true,
-            cwd: None,
-            activity: 0,
+            ..Default::default()
         }))
         .encode(&mut daemon)
         .unwrap();
@@ -9482,13 +9515,10 @@ mod gpui_tests {
 
         DaemonMsg::AgentStatus(Some(AgentSessionState {
             status,
-            message: None,
             session_id: Some("sid-abc".into()),
             launch_argv: Some(vec!["claude".into()]),
-            unstarted: false,
             rich: true,
-            cwd: None,
-            activity: 0,
+            ..Default::default()
         }))
         .encode(daemon)
         .unwrap();
@@ -9598,13 +9628,11 @@ mod gpui_tests {
             .unwrap();
         DaemonMsg::AgentStatus(Some(AgentSessionState {
             status: AgentStatus::Working,
-            message: None,
             session_id: Some("sid-wt".into()),
             launch_argv: Some(vec!["claude".into()]),
-            unstarted: false,
             rich: true,
             cwd: Some(working_in.clone()),
-            activity: 0,
+            ..Default::default()
         }))
         .encode(&mut daemon)
         .unwrap();
@@ -15107,6 +15135,7 @@ mod agent_notification_tests {
         cx: &mut TestAppContext,
     ) {
         DaemonMsg::AgentStatus(Some(AgentSessionState {
+            core: None,
             status,
             rich: true,
             session_id: Some("live-sound".into()),

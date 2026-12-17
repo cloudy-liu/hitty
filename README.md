@@ -89,6 +89,25 @@ PowerShell and Clink history remain available through history search.
 Choose the shell, arguments, fonts, theme, and shortcuts that fit your workflow.
 [Shell integration](docs/reference/shell-integration.mdx) · [Prompt editing](docs/terminal/prompt.mdx)
 
+### Choose herdr-core for local terminals
+
+Open **Settings → Terminal → Terminal engine** to enable an installed compatible
+herdr-core, or install and enable the verified official distribution. New local
+panes use the selected engine with your existing shell and startup configuration.
+Existing panes keep their engine and running tasks; SSH and WSL keep their
+current backends.
+
+Hitty reconnects hc panes to their original terminals and reports their actual
+engine through `hitty pane ls --json`. It reuses the shared core and manages only
+its own terminals. Installation, compatibility checks, and fallback behavior are
+described in [Terminal engine settings](docs/customization/settings.mdx#terminal-engine).
+
+With the supported Agent hooks installed, `hitty ask right "review my diff"`
+sends a task to the neighboring Agent and returns its complete, correlated
+answer. A timeout returns a request ID for `hitty wait %PANE --request ID`, which
+continues waiting without resending. Permission prompts remain with the user.
+[Agent collaboration](docs/cli/reference.mdx)
+
 ### Read, edit, and review beside your terminal
 
 Keep several files open in document tabs, with separate edits and preview modes.

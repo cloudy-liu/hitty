@@ -1,4 +1,5 @@
 mod address;
+mod ask;
 mod backend;
 mod cli;
 mod commands;
@@ -8,7 +9,9 @@ mod output;
 mod resolve;
 mod screen;
 mod server;
+mod status;
 mod stdio;
+mod target;
 #[cfg(test)]
 mod testbed;
 

@@ -13,6 +13,8 @@ use std::{
 
 use crate::{core::config::Config, terminal::view::TerminalView, ui::app::HittyApp};
 
+mod gui;
+
 thread_local! {
     static BUTTONS: RefCell<BTreeMap<PathBuf, Bounds<Pixels>>> = RefCell::new(BTreeMap::new());
 }
@@ -51,6 +53,8 @@ struct Options {
     samples: usize,
     budget_ms: Option<f64>,
     hold_seconds: Option<u64>,
+    /// Optional native input acceptance driver, under the owned test profile.
+    gui_control: Option<PathBuf>,
 }
 
 fn millis(started: Instant) -> f64 {
@@ -68,14 +72,27 @@ fn screen(view: &TerminalView) -> String {
     use alacritty_terminal::{
         grid::Dimensions,
         index::{Column, Line},
+        term::cell::Flags,
     };
     let term = view.terminal.term.lock();
     let grid = term.grid();
     (0..grid.screen_lines())
         .map(|row| {
-            (0..grid.columns())
-                .map(|col| grid[Line(row as i32)][Column(col)].c)
-                .collect::<String>()
+            let mut text = String::with_capacity(grid.columns());
+            for col in 0..grid.columns() {
+                let cell = &grid[Line(row as i32)][Column(col)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                text.push(cell.c);
+                if let Some(zerowidth) = cell.zerowidth() {
+                    text.extend(zerowidth);
+                }
+            }
+            text
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -182,6 +199,11 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 let outcome: anyhow::Result<()> = async {
                     let first = wait_prompt(&app, &[], cx).await?;
                     results.push(serde_json::json!({"entry":"cold_fixture", "daemon_ms":daemon_ms, "prompt_ms":millis(started)}));
+                    if let Some(control) = &options.gui_control {
+                        gui::run(&app, handle.into(), control, options.hold_seconds.unwrap_or(900), cx).await?;
+                        results.push(serde_json::json!({"entry":"gui_input", "result":"completed"}));
+                        return Ok(());
+                    }
                     // Let sidebar repository detection and the first frame settle
                     // outside the additional-pane timing interval.
                     cx.background_executor().timer(Duration::from_secs(1)).await;

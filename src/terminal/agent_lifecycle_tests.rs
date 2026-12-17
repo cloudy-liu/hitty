@@ -156,6 +156,7 @@ fn report(
 ) {
     report_session(
         Some(AgentSessionState {
+            core: None,
             status,
             rich: true,
             session_id: Some("lifecycle".into()),
@@ -386,6 +387,7 @@ fn agent_lifecycle_new_session_does_not_finish_previous_work(cx: &mut TestAppCon
     report(AgentStatus::Working, &mut daemon, window, &view, cx);
     report_session(None, &mut daemon, window, &view, cx);
     let mut snapshot = AgentSessionState {
+        core: None,
         status: AgentStatus::Done,
         rich: true,
         session_id: Some("different-session".into()),

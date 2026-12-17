@@ -1,0 +1,182 @@
+[
+  {
+    "scene": "01-ready",
+    "capture": "hwnd=985294 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=50766",
+    "gui": {
+      "sequence": 1,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 1,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "3928ccd6-0091-42eb-8ea1-ae4ab47d7f73",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "202b46046582a622",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "02-before-disconnect",
+    "capture": "hwnd=985294 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=66193",
+    "gui": {
+      "sequence": 5,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$ echo GUI_BEFORE_DISCONNECT                                                                 \nGUI_BEFORE_DISCONNECT                                                                        \n                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "3928ccd6-0091-42eb-8ea1-ae4ab47d7f73",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "202b46046582a622",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "03-input-error",
+    "capture": "hwnd=985294 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=79279",
+    "gui": {
+      "sequence": 21,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$ echo GUI_BEFORE_DISCONNECT                                                                 \nGUI_BEFORE_DISCONNECT                                                                        \n                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$                                                                                            \n[Hitty: pane 1 input delivery failed: hc pane is reconnecting; delivery may be partial; input\n was not retried]                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 4,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "3928ccd6-0091-42eb-8ea1-ae4ab47d7f73",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "202b46046582a622",
+            "connection": "reconnecting"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  },
+  {
+    "scene": "04-reconnected",
+    "capture": "hwnd=985294 client=2200x1400 frame=2204x1402 printwindow=True pointer=move=1200,30 size=80270",
+    "gui": {
+      "sequence": 25,
+      "focused": 1,
+      "active_tab": 0,
+      "tabs": 1,
+      "panes": [
+        {
+          "pane_id": 1,
+          "screen": "                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$ echo GUI_BEFORE_DISCONNECT                                                                 \nGUI_BEFORE_DISCONNECT                                                                        \n                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$ echo GUI_AFTER_RECONNECT                                                                   \nGUI_AFTER_RECONNECT                                                                          \n                                                                                             \nD:/gh-prj/hitty-gui-disconnect-20261129-02/project                                           \n$                                                                                            \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             \n                                                                                             ",
+          "at_prompt": true,
+          "prompt_seq": 7,
+          "editor_active": true,
+          "marked_text": "",
+          "dimensions": [
+            93,
+            31
+          ]
+        }
+      ],
+      "display_scale": 2.0
+    },
+    "diagnostics": {
+      "panes": [
+        {
+          "pane": 1,
+          "workspace": null,
+          "orphan": true,
+          "owner": "3928ccd6-0091-42eb-8ea1-ae4ab47d7f73",
+          "title": "",
+          "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+          "live": true,
+          "runtime": {
+            "engine": "herdr-core",
+            "terminal": "t1",
+            "owner": "202b46046582a622",
+            "connection": "connected"
+          }
+        }
+      ],
+      "orphans": 1
+    }
+  }
+]
