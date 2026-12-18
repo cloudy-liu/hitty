@@ -751,6 +751,9 @@ struct PaneState {
     observers: Vec<Observer>,
     observer_seq: u64,
     cwd: Option<PathBuf>,
+    /// Saved only while an in-pane SSH login owns the terminal. Remote
+    /// directory reports must never replace the local return directory.
+    pre_ssh_cwd: Option<PathBuf>,
     /// The last title the pane reported over OSC 0/2, for the machine tree to
     /// record. See [`crate::core::machine::PaneRecord::osc_title`].
     osc_title: Option<String>,
@@ -1120,6 +1123,7 @@ pub struct Carried {
     pub size: WinSize,
     pub ring: Vec<crate::daemon::scrollback::Segment>,
     pub cwd: Option<PathBuf>,
+    pub pre_ssh_cwd: Option<PathBuf>,
     pub osc_title: Option<String>,
     /// What the pane is running. Nothing on the other side of the exec can work
     /// it out again — the command line belongs to a child this image never
@@ -1700,6 +1704,7 @@ impl DaemonPane {
                 observers: Vec::new(),
                 observer_seq: 0,
                 cwd: spawn.initial_cwd,
+                pre_ssh_cwd: None,
                 osc_title: restored_title,
                 shell: ShellState::default(),
                 ssh_phase: None,
@@ -1878,6 +1883,7 @@ impl DaemonPane {
             size: st.ring.tail_size(),
             ring: st.ring.snapshot(),
             cwd: st.cwd.clone(),
+            pre_ssh_cwd: st.pre_ssh_cwd.clone(),
             osc_title: st.osc_title.clone(),
             shell_spec: st.shell_spec.clone(),
             shell_active: st.shell.active,
@@ -1946,6 +1952,7 @@ impl DaemonPane {
                 observers: Vec::new(),
                 observer_seq: 0,
                 cwd: carried.cwd,
+                pre_ssh_cwd: carried.pre_ssh_cwd,
                 osc_title: carried.osc_title,
                 shell_spec: carried.shell_spec,
                 shell: ShellState {
@@ -2012,6 +2019,7 @@ impl DaemonPane {
             // it is, `ssh_spec` already says.
             shell_spec: None,
             cwd: remote_start_dir.as_ref().map(PathBuf::from),
+            pre_ssh_cwd: None,
             osc_title: None,
             shell: ShellState::default(),
             ssh_phase: None,
@@ -2229,6 +2237,9 @@ impl DaemonPane {
                             // whole chunk is sent as one `Output`; only a chunk with
                             // graphics splits into interleaved frames.
                             let mut frames: Vec<GraphicsFrame> = Vec::new();
+                            // The Windows monitor can detect a login between reads.
+                            #[cfg(windows)]
+                            graphics.set_local(state.lock().unwrap().remote.is_none());
                             let passthrough: std::borrow::Cow<[u8]> = match graphics.sniff(raw) {
                                 Sniffed::Plain(b) => std::borrow::Cow::Borrowed(b),
                                 Sniffed::Segments(segs) => {
@@ -2335,7 +2346,7 @@ impl DaemonPane {
                                 signals.shell.push(sniffer.shell.clone());
                             }
 
-                            let remote = if poll_now {
+                            let remote = if poll_now || signals.cwd.is_some() || !signals.shell.is_empty() {
                                 let managed = {
                                     let st = state.lock().unwrap();
                                     st.remote
@@ -2372,6 +2383,11 @@ impl DaemonPane {
                             if let Some(app) = app {
                                 apply_foreground_app(&mut st, app);
                             }
+                            // A prompt and its directory can arrive in the same
+                            // read that first reveals the SSH transition.
+                            if let Some(remote) = remote {
+                                apply_remote_context(&mut st, remote);
+                            }
                             let (agent_ended, command_started) = apply_signals(&mut st, signals);
                             if st.agent.is_none() {
                                 output_activity = None;
@@ -2383,9 +2399,6 @@ impl DaemonPane {
                                 if observation.feed(bytes, size) {
                                     note_terminal_activity(&mut st);
                                 }
-                            }
-                            if let Some(remote) = remote {
-                                apply_remote_context(&mut st, remote);
                             }
                             // Keep kitty file/shm transfer gated on the pane's
                             // *current* locality: an `ssh` that just took the PTY
@@ -2859,12 +2872,26 @@ impl DaemonPane {
                     }
                     // An idle editor may emit no more output after taking or
                     // returning console input. Refresh independently of reads.
+                    let previous = state.lock().unwrap().remote.clone();
+                    let procs = crate::daemon::winproc::snapshot();
+                    let ssh = previous
+                        .as_ref()
+                        .is_none_or(|ctx| ctx.kind == RemoteKind::Ssh)
+                        .then(|| crate::daemon::winproc::foreground_ssh(&procs, pid));
                     let (detected, suspended) = crate::daemon::winproc::foreground_agent_input(
+                        &procs,
                         pid,
                         crate::core::config::agent_commands_cached(),
                     );
                     let mut st = state.lock().unwrap();
                     let before = observed_facts(&st);
+                    // A silent pane has no reader poll. Discard this snapshot
+                    // if the reader already observed a transition during it.
+                    if st.remote == previous
+                        && let Some(ssh) = ssh
+                    {
+                        apply_remote_context(&mut st, ssh);
+                    }
                     // The first TUI frame can arrive before its process scan
                     // is due. An idle agent then emits no more output to trigger
                     // detection, so the monitor also establishes its identity.
@@ -3680,9 +3707,21 @@ fn apply_remote_context(st: &mut PaneState, remote: Option<RemoteContext>) {
     if st.remote == remote {
         return;
     }
-    st.cwd = None;
+    if st.remote.is_none() {
+        st.pre_ssh_cwd = st.cwd.take();
+    } else {
+        st.cwd = None;
+    }
+    // Clients invalidate cwd on each context change. Restore it afterwards
+    // even when an agent keeps the shell from printing another prompt.
     notify(st, DaemonMsg::RemoteContext(remote.clone()));
     st.remote = remote;
+    if st.remote.is_none() {
+        st.cwd = st.pre_ssh_cwd.take();
+        if let Some(cwd) = &st.cwd {
+            notify(st, DaemonMsg::Cwd(cwd.clone()));
+        }
+    }
 }
 
 fn apply_foreground_app(
@@ -4071,7 +4110,7 @@ fn foreground_remote_context(
     _master: &Mutex<Option<Box<dyn MasterPty + Send>>>,
     shell_pid: Option<u32>,
 ) -> Option<RemoteContext> {
-    crate::daemon::winproc::foreground_ssh(shell_pid?)
+    crate::daemon::winproc::foreground_ssh(&crate::daemon::winproc::snapshot(), shell_pid?)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -6915,6 +6954,7 @@ mod tests {
             observer_seq: 0,
             shell_spec: None,
             cwd: None,
+            pre_ssh_cwd: None,
             osc_title: None,
             shell: ShellState::default(),
             ssh_phase: None,
@@ -8550,6 +8590,33 @@ mod tests {
     }
 
     #[test]
+    fn ssh_exit_restores_local_cwd_without_another_prompt() {
+        let mut st = test_state(true);
+        let local = PathBuf::from("/work/repo");
+        st.cwd = Some(local.clone());
+        let (tx, rx) = mpsc::channel();
+        st.subscriber = Some(tx);
+        apply_remote_context(
+            &mut st,
+            Some(RemoteContext {
+                kind: RemoteKind::Ssh,
+                argv: vec!["ssh".into(), "dev".into()],
+                target: "dev".into(),
+            }),
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(DaemonMsg::RemoteContext(Some(_)))
+        ));
+        assert_eq!(st.cwd, None);
+        st.cwd = Some(PathBuf::from("/remote"));
+        apply_remote_context(&mut st, None);
+        assert!(matches!(rx.try_recv(), Ok(DaemonMsg::RemoteContext(None))));
+        assert_eq!(st.cwd, Some(local.clone()));
+        assert!(matches!(rx.try_recv(), Ok(DaemonMsg::Cwd(path)) if path == local));
+    }
+
+    #[test]
     fn probed_cwd_absent_leaves_the_reported_cwd_alone() {
         let mut st = test_state(true);
         st.cwd = Some(PathBuf::from("/work"));
@@ -9353,6 +9420,43 @@ mod tests {
         push_image_frame(&mut frames, vec![0u8; MAX_FRAME + 1]);
         assert_eq!(frames.len(), 1, "only the in-budget frame is queued");
         assert!(matches!(&frames[0], GraphicsFrame::Image(f) if f.len() == MAX_FRAME));
+    }
+
+    #[test]
+    fn ssh_exit_and_a_new_local_cwd_in_one_read_keep_the_new_directory() {
+        let state = Arc::new(Mutex::new(test_state(true)));
+        state.lock().unwrap().cwd = Some(PathBuf::from("/local"));
+        let reads = std::io::Cursor::new(b"\x1b]7;file://host/remote\x07")
+            .chain(std::io::Cursor::new(b"\x1b]7;file://host/next\x07"));
+        let first = AtomicBool::new(true);
+        DaemonPane::spawn_reader(
+            state.clone(),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(OutputGate::new()),
+            Box::new(reads),
+            null_writer(),
+            StartupQuery::new(false),
+            |_| false,
+            ForegroundProbes {
+                remote: Box::new(move || {
+                    first.swap(false, Ordering::SeqCst).then(|| RemoteContext {
+                        kind: RemoteKind::Ssh,
+                        argv: vec!["ssh".into(), "dev".into()],
+                        target: "dev".into(),
+                    })
+                }),
+                agent: Box::new(|| None),
+                app: Box::new(|| None),
+                cwd: Box::new(|| None),
+            },
+            Arc::new(DeathReporter::new(|| {})),
+        )
+        .join()
+        .unwrap();
+
+        let st = state.lock().unwrap();
+        assert!(st.remote.is_none());
+        assert_eq!(st.cwd.as_deref(), Some(Path::new("/next")));
     }
 
     #[test]
