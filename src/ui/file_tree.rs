@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod native_drag;
+
 use crate::core::config::RightPanelTab;
 use crate::core::git::status::{DecoStatus, DirRollup, StatusIndex};
 use crate::terminal::git_data::index_of;
@@ -242,6 +244,7 @@ impl SearchState {
 }
 
 pub(crate) struct FileTreeState {
+    drag_source: native_drag::Source,
     children: ByHost<PathBuf, Vec<TreeEntry>>,
     loads: InFlight<DirKey>,
     /// Directories whose last listing came back as a failure rather than as an
@@ -287,6 +290,7 @@ impl FileTreeState {
         })
         .detach();
         Self {
+            drag_source: native_drag::Source::default(),
             watch_host: None,
             children: ByHost::default(),
             loads: InFlight::default(),
@@ -1237,6 +1241,12 @@ impl HittyApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if ev.keystroke.key == "escape"
+            && (self.file_tree.drag_source.cancel() || cx.stop_active_drag(window))
+        {
+            cx.stop_propagation();
+            return;
+        }
         let rows = self.file_tree_selection_rows(cx);
         let Some(code) = self.tab_code() else { return };
         if rows.is_empty() {
@@ -1770,6 +1780,9 @@ impl HittyApp {
         let query = self.file_tree_query(cx);
         let host = self.active_host(cx);
         let host_id = self.spawn_host(cx);
+        if host_id.is_local() {
+            self.file_tree.drag_source.prepare(window, cx);
+        }
         if let Some(host) = host.clone() {
             self.file_tree_sync_watch(host, cx);
         }
@@ -2280,24 +2293,64 @@ impl HittyApp {
                     let selection = row.selection();
                     move |this, event: &gpui::MouseDownEvent, window, cx| {
                         this.file_tree.focus_handle.focus(window, cx);
-                        this.file_tree_select(
-                            &selection,
-                            event.modifiers.shift,
-                            event.modifiers.secondary(),
-                            cx,
-                        );
-                        if !event.modifiers.shift && !event.modifiers.secondary() {
-                            this.file_tree_activate(&selection, is_dir, window, cx);
+                        // Keep an existing group intact until we know whether this is a drag.
+                        let additive = event.modifiers.secondary();
+                        if !selected || event.modifiers.shift || additive {
+                            this.file_tree_select(&selection, event.modifiers.shift, additive, cx);
+                        } else if let Some(code) = this.tab_code_mut() {
+                            code.selected = Some(selection.clone());
+                            cx.notify();
                         }
                     }
                 }),
             )
-            .on_drag(ExternalPaths(vec![path.clone()].into()), {
-                let name = row.entry.name.clone();
-                move |_, _, _, cx| {
-                    let name = name.clone();
-                    cx.new(|_| DragGhost { name, icon })
+            .on_click(cx.listener({
+                let selection = row.selection();
+                move |this, event: &gpui::ClickEvent, window, cx| {
+                    // GPUI suppresses the click once the drag threshold is crossed.
+                    if let gpui::ClickEvent::Mouse(mouse) = event
+                        && !mouse.down.modifiers.shift
+                        && !mouse.down.modifiers.secondary()
+                    {
+                        this.file_tree_activate(&selection, is_dir, window, cx);
+                    }
                 }
+            }))
+            .when(!renaming, |d| {
+                // Only the pressed row needs the entire group. Copying it into
+                // every selected row would make large ranges quadratic in size.
+                let group = self
+                    .tab_code()
+                    .filter(|code| {
+                        selected
+                            && code.selection_host == Some(tree_host)
+                            && code.selected.as_ref().is_some_and(|item| item.matches(row))
+                    })
+                    .map(|code| code.selection.as_slice())
+                    .unwrap_or_default();
+                let paths = drag_paths(&path, group);
+                let source = tree_host
+                    .is_local()
+                    .then(|| self.file_tree.drag_source.clone());
+                let name = row.entry.name.clone();
+                d.on_drag(paths, move |paths, _, window, cx| {
+                    let name = if paths.paths().len() > 1 {
+                        format!("{name} (+{})", paths.paths().len() - 1)
+                    } else {
+                        name.clone()
+                    };
+                    let source = source.clone();
+                    if let Some(source) = &source {
+                        source.begin(paths, window, cx);
+                    }
+                    let origin = window.window_handle().window_id();
+                    cx.new(|_| DragGhost {
+                        name,
+                        icon,
+                        source,
+                        origin,
+                    })
+                })
             })
             // The other direction: files dropped on this row are copied in.
             // A folder takes them itself; a file stands in for the folder it
@@ -2665,9 +2718,26 @@ fn dotfiles_menu_item(show_hidden: bool, app: &gpui::WeakEntity<HittyApp>) -> Po
     })
 }
 
+fn drag_paths(path: &Path, selection: &[TreeSelection]) -> ExternalPaths {
+    if selection.len() < 2 {
+        return ExternalPaths(vec![path.to_path_buf()].into());
+    }
+    // A nested root can show the same path more than once.
+    let mut seen = HashSet::new();
+    ExternalPaths(
+        selection
+            .iter()
+            .filter(|item| seen.insert(&item.path))
+            .map(|item| item.path.clone())
+            .collect(),
+    )
+}
+
 struct DragGhost {
     name: String,
     icon: FileIcon,
+    source: Option<native_drag::Source>,
+    origin: gpui::WindowId,
 }
 
 impl gpui::Render for DragGhost {
@@ -2684,6 +2754,21 @@ impl gpui::Render for DragGhost {
             .text_sm()
             .child(self.icon.render(px(ROW_ICON), window))
             .child(SharedString::from(self.name.clone()))
+            .when_some(
+                self.source
+                    .clone()
+                    .filter(|_| self.origin == window.window_handle().window_id()),
+                |d, source| {
+                    d.on_drag_move::<ExternalPaths>(move |event, window, cx| {
+                        if event.event.pressed_button == Some(MouseButton::Left)
+                            && let Some(paths) =
+                                event.dragged_item().downcast_ref::<ExternalPaths>()
+                        {
+                            source.handoff(paths, window, cx);
+                        }
+                    })
+                },
+            )
     }
 }
 
@@ -2994,6 +3079,89 @@ mod tests {
             app.read_with(&vcx, |app, _| app.tab_code().unwrap().selection.len()),
             2
         );
+    }
+
+    #[gpui::test]
+    fn drag_keeps_the_selection_without_opening_but_one_click_opens(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let dest = root.path().join("destination");
+        std::fs::create_dir(&dest).unwrap();
+        let paths = ["a.txt", "b.txt"].map(|name| root.path().join(name));
+        for path in &paths {
+            std::fs::write(path, "text").unwrap();
+        }
+        let (app, mut vcx, _pane) = files_panel(cx, root.path());
+        vcx.run_until_parked();
+        let points = paths.each_ref().map(|path| {
+            let id = TreeSelection::for_path(path, &[root.path().to_path_buf()]).element_id();
+            vcx.debug_bounds(Box::leak(id.to_string().into_boxed_str()))
+                .unwrap()
+                .center()
+        });
+        let additive = gpui::Modifiers {
+            control: !cfg!(target_os = "macos"),
+            platform: cfg!(target_os = "macos"),
+            ..gpui::Modifiers::none()
+        };
+        for point in points {
+            vcx.simulate_click(point, additive);
+        }
+        vcx.run_until_parked();
+        let start = points[0];
+        let moved = gpui::point(start.x - px(20.), start.y);
+        let mods = gpui::Modifiers::none();
+        vcx.simulate_mouse_down(start, MouseButton::Left, mods);
+        vcx.simulate_mouse_move(moved, MouseButton::Left, mods);
+        vcx.run_until_parked();
+        assert!(vcx.read(|cx| cx.has_active_drag()));
+        app.read_with(&vcx, |app, _| {
+            let code = app.tab_code().unwrap();
+            assert_eq!(drag_paths(&paths[0], &code.selection).paths(), paths);
+            assert!(code.files.is_empty());
+        });
+        vcx.simulate_keystrokes("escape");
+        vcx.simulate_mouse_up(start, MouseButton::Left, mods);
+        vcx.run_until_parked();
+        assert!(!vcx.read(|cx| cx.has_active_drag()));
+        assert!(app.read_with(&vcx, |app, _| app.tab_code().unwrap().files.is_empty()));
+
+        // Start on the other row, then exercise the real ExternalPaths receiver.
+        let id = TreeSelection::for_path(&dest, &[root.path().to_path_buf()]).element_id();
+        let target = vcx
+            .debug_bounds(Box::leak(id.to_string().into_boxed_str()))
+            .unwrap()
+            .center();
+        vcx.simulate_mouse_down(points[1], MouseButton::Left, mods);
+        vcx.simulate_mouse_move(moved, MouseButton::Left, mods);
+        vcx.simulate_mouse_move(target, MouseButton::Left, mods);
+        vcx.simulate_mouse_up(target, MouseButton::Left, mods);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !paths
+            .iter()
+            .all(|path| dest.join(path.file_name().unwrap()).exists())
+        {
+            vcx.run_until_parked();
+            assert!(
+                std::time::Instant::now() < deadline,
+                "expected both selected files"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(paths.iter().all(|path| path.exists()));
+
+        vcx.simulate_click(start, mods);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            if app.read_with(&vcx, |app, _| app.tab_code().unwrap().files.len() == 1) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "one ordinary click should open the file"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     #[gpui::test]
