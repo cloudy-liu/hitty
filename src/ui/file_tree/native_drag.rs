@@ -75,11 +75,12 @@ impl Source {
     }
 
     pub(super) fn handoff(&self, paths: &ExternalPaths, window: &mut Window, cx: &mut App) {
-        if !cx.has_active_drag()
-            || !outside(window)
-            || paths.paths().is_empty()
-            || !paths.paths().iter().all(|p| p.is_absolute())
-        {
+        if !cx.has_active_drag() || !outside(window) || paths.paths().is_empty() {
+            return;
+        }
+        // Only a local Files row creates a desktop drag source.
+        let host = crate::ui::host_registry::HostRegistry::local(cx);
+        if !paths.paths().iter().all(|path| host.is_absolute(path)) {
             return;
         }
         let Ok(handle) = HasWindowHandle::window_handle(window) else {

@@ -20,6 +20,9 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
+mod position;
+use position::Positions;
+
 x11rb::atom_manager! {
     Atoms: AtomCookies {
         XdndAware, XdndProxy, XdndSelection, XdndEnter, XdndPosition, XdndStatus,
@@ -196,7 +199,7 @@ fn run(origin: Window, data: &[u8], cancelled: Arc<AtomicBool>) -> Result<()> {
     );
     let mut cancelled = Some(cancelled);
     let mut current: Option<Target> = None;
-    let mut accepted = None;
+    let mut positions = Positions::default();
     let mut released = None;
     let mut last = None;
     let mut dropped = None;
@@ -216,8 +219,9 @@ fn run(origin: Window, data: &[u8], cancelled: Arc<AtomicBool>) -> Result<()> {
                             return Ok(());
                         }
                         if message.type_ == atoms.XdndStatus {
-                            accepted =
-                                Some(fields[1] & 1 != 0 && fields[4] == atoms.XdndActionCopy);
+                            positions.acknowledge(
+                                fields[1] & 1 != 0 && fields[4] == atoms.XdndActionCopy,
+                            );
                         }
                     }
                 }
@@ -232,50 +236,59 @@ fn run(origin: Window, data: &[u8], cancelled: Arc<AtomicBool>) -> Result<()> {
             let cancel = cancelled
                 .as_ref()
                 .is_some_and(|c| c.load(Ordering::Relaxed));
+            if cancel {
+                if let Some(target) = current {
+                    target.send(&conn, atoms.XdndLeave, [source, 0, 0, 0, 0])?;
+                }
+                return Ok(());
+            }
             if let Some(deadline) = released {
                 let Some(target) = current else { return Ok(()) };
-                if cancel || accepted == Some(false) || Instant::now() >= deadline {
+                if positions.accepted() == Some(false) || Instant::now() >= deadline {
                     return target.send(&conn, atoms.XdndLeave, [source, 0, 0, 0, 0]);
                 }
-                if accepted == Some(true) {
+                if positions.accepted() == Some(true) {
                     target.send(&conn, atoms.XdndDrop, [source, 0, CURRENT_TIME, 0, 0])?;
                     dropped = Some(Instant::now() + Duration::from_secs(5));
                     cancelled.take();
                 }
-                std::thread::sleep(Duration::from_millis(12));
-                continue;
-            }
-            let pointer = conn.query_pointer(root)?.reply()?;
-            let pos = (pointer.child, pointer.root_x, pointer.root_y);
-            if last != Some(pos) {
-                last = Some(pos);
-                let next = target_at(&conn, &atoms, root, pos.0, pos.1, pos.2)?;
-                if current != next {
-                    if let Some(old) = current {
-                        old.send(&conn, atoms.XdndLeave, [source, 0, 0, 0, 0])?;
+            } else {
+                let pointer = conn.query_pointer(root)?.reply()?;
+                let pos = (pointer.child, pointer.root_x, pointer.root_y);
+                if last != Some(pos) {
+                    last = Some(pos);
+                    let next = target_at(&conn, &atoms, root, pos.0, pos.1, pos.2)?;
+                    if current != next {
+                        if let Some(old) = current {
+                            old.send(&conn, atoms.XdndLeave, [source, 0, 0, 0, 0])?;
+                        }
+                        current = next;
+                        positions = Positions::default();
+                        if let Some(target) = current {
+                            target.send(
+                                &conn,
+                                atoms.XdndEnter,
+                                [source, target.version << 24, atoms.UriList, 0, 0],
+                            )?;
+                        }
                     }
-                    current = next;
-                    if let Some(target) = current {
-                        target.send(
-                            &conn,
-                            atoms.XdndEnter,
-                            [source, target.version << 24, atoms.UriList, 0, 0],
-                        )?;
+                    if current.is_some() {
+                        positions.queue(pos.1, pos.2);
                     }
                 }
-                if let Some(target) = current {
-                    accepted = None;
-                    let xy = ((pos.1 as u16 as u32) << 16) | pos.2 as u16 as u32;
-                    target.send(
-                        &conn,
-                        atoms.XdndPosition,
-                        [source, 0, xy, CURRENT_TIME, atoms.XdndActionCopy],
-                    )?;
+                if !pointer.mask.contains(KeyButMask::BUTTON1) {
+                    // Freeze the release position while waiting for XdndStatus.
+                    released = Some(Instant::now() + Duration::from_millis(500));
                 }
             }
-            if cancel || !pointer.mask.contains(KeyButMask::BUTTON1) {
-                // Freeze the release position while waiting for XdndStatus.
-                released = Some(Instant::now() + Duration::from_millis(500));
+            if let Some(target) = current
+                && let Some(xy) = positions.next_position()
+            {
+                target.send(
+                    &conn,
+                    atoms.XdndPosition,
+                    [source, 0, xy, CURRENT_TIME, atoms.XdndActionCopy],
+                )?;
             }
         }
         std::thread::sleep(Duration::from_millis(12));

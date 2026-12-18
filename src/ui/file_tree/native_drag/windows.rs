@@ -99,49 +99,61 @@ pub(super) fn start(
 }
 
 #[cfg(test)]
-#[test]
-fn shell_drop_exposes_original_files_across_folders() {
-    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-    use windows::Win32::{
-        System::{
-            Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL},
-            Ole::{CF_HDROP, OleInitialize, OleUninitialize, ReleaseStgMedium},
-        },
-        UI::Shell::{DragQueryFileW, HDROP},
-    };
+mod tests {
+    use super::*;
 
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join("folder with spaces");
-    std::fs::create_dir(&dir).unwrap();
-    let files = [root.path().join("报告 #1.html"), dir.join("two.txt")];
-    for file in &files {
-        std::fs::write(file, "test").unwrap();
-    }
-    unsafe {
-        OleInitialize(None).unwrap();
-        for paths in [&files[..1], &files[..], std::slice::from_ref(&dir)] {
-            let data = file_data(paths).unwrap();
-            let mut medium = data
-                .GetData(&FORMATETC {
-                    cfFormat: CF_HDROP.0,
-                    dwAspect: DVASPECT_CONTENT.0,
-                    lindex: -1,
-                    tymed: TYMED_HGLOBAL.0 as u32,
-                    ..Default::default()
-                })
-                .unwrap();
-            let drop = HDROP(medium.u.hGlobal.0);
-            let count = DragQueryFileW(drop, u32::MAX, None);
-            let received: Vec<PathBuf> = (0..count)
-                .map(|i| {
-                    let mut name = vec![0; DragQueryFileW(drop, i, None) as usize + 1];
-                    let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
-                    OsString::from_wide(&name[..len]).into()
-                })
-                .collect();
-            ReleaseStgMedium(&mut medium);
-            assert_eq!(received, paths);
+    #[test]
+    fn shell_drop_exposes_original_files_across_folders() {
+        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+        use windows::Win32::{
+            System::{
+                Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL},
+                Ole::{CF_HDROP, OleInitialize, OleUninitialize, ReleaseStgMedium},
+            },
+            UI::Shell::{DragQueryFileW, HDROP},
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("folder with spaces");
+        std::fs::create_dir(&dir).unwrap();
+        let files = [root.path().join("报告 #1.html"), dir.join("two.txt")];
+        for file in &files {
+            std::fs::write(file, "test").unwrap();
         }
-        OleUninitialize();
+        unsafe {
+            OleInitialize(None).unwrap();
+            for paths in [&files[..1], &files[..], std::slice::from_ref(&dir)] {
+                let data = file_data(paths).unwrap();
+                let mut medium = data
+                    .GetData(&FORMATETC {
+                        cfFormat: CF_HDROP.0,
+                        dwAspect: DVASPECT_CONTENT.0,
+                        lindex: -1,
+                        tymed: TYMED_HGLOBAL.0 as u32,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                let drop = HDROP(medium.u.hGlobal.0);
+                let count = DragQueryFileW(drop, u32::MAX, None);
+                let received: Vec<PathBuf> = (0..count)
+                    .map(|i| {
+                        let mut name = vec![0; DragQueryFileW(drop, i, None) as usize + 1];
+                        let len = DragQueryFileW(drop, i, Some(&mut name)) as usize;
+                        OsString::from_wide(&name[..len]).into()
+                    })
+                    .collect();
+                ReleaseStgMedium(&mut medium);
+                // Shell expands 8.3 aliases such as RUNNER~1 in the CI temp path.
+                // Compare each resolved file in order, including the full name.
+                assert_eq!(received.len(), paths.len());
+                for (actual, expected) in received.iter().zip(paths) {
+                    assert_eq!(
+                        actual.canonicalize().unwrap(),
+                        expected.canonicalize().unwrap()
+                    );
+                }
+            }
+            OleUninitialize();
+        }
     }
 }

@@ -6,7 +6,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession,
-    NSDraggingSource, NSEventType, NSView, NSWorkspace,
+    NSDraggingSource, NSEvent, NSEventType, NSView, NSWorkspace,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSRect, NSSize, NSURL,
@@ -39,6 +39,11 @@ pub(super) fn start(handle: AppKitWindowHandle, paths: &[PathBuf]) -> Result<()>
     );
     // GPUI lends its live content view for the duration of this callback.
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    ensure!(
+        view.window()
+            .is_some_and(|window| window.windowNumber() == event.windowNumber()),
+        "drag event belongs to another window"
+    );
     let mut point = view.convertPoint_fromView(event.locationInWindow(), None);
     point.x -= 16.;
     point.y -= 16.;
@@ -72,5 +77,21 @@ pub(super) fn start(handle: AppKitWindowHandle, paths: &[PathBuf]) -> Result<()>
             ProtocolObject::from_ref(&**source),
         );
     });
+    // AppKit owns the button release now. End GPUI's synthetic drag timer
+    // on the originating view, or it keeps replaying this motion at 60 Hz.
+    // Do this inside the drag callback and never post to the system queue.
+    if let Some(release) = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::LeftMouseUp,
+        event.locationInWindow(),
+        event.modifierFlags(),
+        event.timestamp(),
+        event.windowNumber(),
+        None,
+        event.eventNumber(),
+        1,
+        0.,
+    ) {
+        view.mouseUp(&release);
+    }
     Ok(())
 }
