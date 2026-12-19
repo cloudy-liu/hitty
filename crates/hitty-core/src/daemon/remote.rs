@@ -95,75 +95,46 @@ pub(crate) fn parse_ssh_invocation(argv: &[String]) -> Option<SshInvocation> {
         return None;
     }
 
-    let mut forward_args = Vec::new();
-    let mut target = None;
-    let mut i = 1;
-    while i < argv.len() {
-        let arg = &argv[i];
+    let mut args = argv[1..].iter();
+    let target = loop {
+        let arg = args.next()?;
         if arg == "--" {
-            i += 1;
-            break;
+            break args.next()?;
         }
-        if !arg.starts_with('-') || arg == "-" {
-            target = Some(arg.clone());
-            i += 1;
-            break;
+        let Some(short) = arg.strip_prefix('-') else {
+            break arg;
+        };
+        if short.is_empty() || short.starts_with('-') {
+            return None;
         }
 
-        if arg == "-W" || arg == "-w" || arg == "-L" || arg == "-R" || arg == "-D" {
-            return None;
-        }
-        if arg == "-N" || arg == "-f" {
-            return None;
-        }
-        if let Some(short) = arg.strip_prefix('-')
-            && !short.starts_with('-')
-            && short.len() > 1
-        {
-            let mut chars = short.chars();
-            let Some(flag) = chars.next() else {
+        // Short options can be bundled (-vfN). Once a flag takes a
+        // value, the rest is data, even if it looks like more flags.
+        let mut flags = short.chars();
+        while let Some(flag) = flags.next() {
+            if matches!(
+                flag,
+                'W' | 'w' | 'L' | 'R' | 'D' | 'N' | 'f' | 'n' | 'G' | 'O' | 'Q' | 'V' | 's'
+            ) {
                 return None;
-            };
-            if option_takes_value(flag) {
-                if chars.as_str().is_empty() {
-                    i += 1;
-                    if i >= argv.len() {
-                        return None;
-                    }
-                    forward_args.push(arg.clone());
-                    forward_args.push(argv[i].clone());
-                } else {
-                    forward_args.push(arg.clone());
-                }
-            } else {
-                forward_args.push(arg.clone());
             }
-            i += 1;
-            continue;
-        }
-
-        if arg.starts_with("--") {
-            return None;
-        }
-
-        forward_args.push(arg.clone());
-        if arg.len() == 2 {
-            let flag = arg.as_bytes()[1] as char;
             if option_takes_value(flag) {
-                i += 1;
-                if i >= argv.len() {
+                let value = if flags.as_str().is_empty() {
+                    args.next()?.as_str()
+                } else {
+                    flags.as_str()
+                };
+                if flag == 'o' && non_login_option(value) {
                     return None;
                 }
-                forward_args.push(argv[i].clone());
+                break;
             }
         }
-        i += 1;
-    }
-
-    let target = target?;
-    if i < argv.len() {
+    };
+    if target.is_empty() || args.next().is_some() {
         return None;
     }
+    let forward_args = argv[1..argv.len() - 1].to_vec();
 
     Some(SshInvocation {
         context: RemoteContext {
@@ -173,6 +144,19 @@ pub(crate) fn parse_ssh_invocation(argv: &[String]) -> Option<SshInvocation> {
         },
         forward_args,
     })
+}
+
+fn non_login_option(option: &str) -> bool {
+    let Some((key, value)) = option.trim().split_once(['=', ' ', '\t']) else {
+        return false;
+    };
+    let value = value.trim_start_matches(['=', ' ', '\t']).trim_matches('"');
+    match key.to_ascii_lowercase().as_str() {
+        "remotecommand" => !value.eq_ignore_ascii_case("none"),
+        "sessiontype" => !value.eq_ignore_ascii_case("default"),
+        "stdinnull" | "forkafterauthentication" => value.eq_ignore_ascii_case("yes"),
+        _ => false,
+    }
 }
 
 fn option_takes_value(flag: char) -> bool {
@@ -196,6 +180,7 @@ fn option_takes_value(flag: char) -> bool {
             | 'Q'
             | 'R'
             | 'S'
+            | 'P'
             | 'W'
             | 'w'
     )
@@ -385,6 +370,41 @@ mod tests {
             inv.forward_args,
             argv(&["-F", "/tmp/config", "-p", "2222", "-Jjump"])
         );
+    }
+
+    #[test]
+    fn ssh_option_values_are_not_bundles_of_flags() {
+        for args in [
+            vec!["ssh", "-vFfileNamedN", "dev"],
+            vec!["ssh", "-o", "RemoteCommand=none", "dev"],
+            vec!["ssh", "-oRequestTTY=force", "dev"],
+            vec!["ssh", "--", "dev"],
+        ] {
+            assert_eq!(
+                parse_ssh_invocation(&argv(&args)).unwrap().context.target,
+                "dev"
+            );
+        }
+    }
+
+    #[test]
+    fn ignores_non_login_ssh_modes() {
+        for args in [
+            vec!["-G", "dev"],
+            vec!["-O", "check", "dev"],
+            vec!["-Q", "key"],
+            vec!["-fN", "dev"],
+            vec!["-vn", "dev"],
+            vec!["-L8080:localhost:80", "dev"],
+            vec!["-oRemoteCommand=uptime", "dev"],
+            vec!["-o", "remotecommand uptime", "dev"],
+            vec!["-o", "SessionType=none", "dev"],
+            vec!["-oStdinNull=yes", "dev"],
+        ] {
+            let mut input = argv(&["ssh"]);
+            input.extend(argv(&args));
+            assert!(parse_ssh_invocation(&input).is_none(), "{args:?}");
+        }
     }
 
     #[test]

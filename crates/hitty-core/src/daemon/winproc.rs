@@ -148,16 +148,15 @@ where
 }
 
 pub(crate) fn foreground_agent_input(
+    procs: &[Proc],
     shell_pid: u32,
     custom: &std::collections::HashMap<String, String>,
 ) -> (Option<(CLIAgent, Vec<String>)>, bool) {
-    let procs = snapshot();
-    let Some((pid, agent)) = detect_agent_process_with(&procs, shell_pid, image_path, custom)
-    else {
+    let Some((pid, agent)) = detect_agent_process_with(procs, shell_pid, image_path, custom) else {
         return (None, false);
     };
     let input = console_input(pid);
-    let suspended = agent_input_suspended_with(&procs, pid, |child| {
+    let suspended = agent_input_suspended_with(procs, pid, |child| {
         let Some(input) = &input else { return false };
         console_input(child).is_some_and(|child_input| unsafe {
             windows_sys::Win32::Foundation::CompareObjectHandles(input.0, child_input.0) != 0
@@ -185,9 +184,9 @@ fn agent_input_suspended_with(
         .any(|(_, pid, _)| shares_input(pid))
 }
 
-struct ConsoleInput(windows_sys::Win32::Foundation::HANDLE);
+struct ProcessInput(windows_sys::Win32::Foundation::HANDLE);
 
-impl Drop for ConsoleInput {
+impl Drop for ProcessInput {
     fn drop(&mut self) {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
@@ -195,9 +194,15 @@ impl Drop for ConsoleInput {
     }
 }
 
-fn console_input(pid: u32) -> Option<ConsoleInput> {
+fn console_input(pid: u32) -> Option<ProcessInput> {
+    let input = duplicate_stdin(pid)?;
+    let mut mode = 0;
+    (unsafe { windows_sys::Win32::System::Console::GetConsoleMode(input.0, &mut mode) } != 0)
+        .then_some(input)
+}
+
+fn duplicate_stdin(pid: u32) -> Option<ProcessInput> {
     use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle};
-    use windows_sys::Win32::System::Console::GetConsoleMode;
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION,
@@ -284,9 +289,7 @@ fn console_input(pid: u32) -> Option<ConsoleInput> {
             {
                 return None;
             }
-            let input = ConsoleInput(handle);
-            let mut mode = 0;
-            (GetConsoleMode(input.0, &mut mode) != 0).then_some(input)
+            Some(ProcessInput(handle))
         })();
         CloseHandle(process);
         result
@@ -296,36 +299,52 @@ fn console_input(pid: u32) -> Option<ConsoleInput> {
 /// The OpenSSH client in this pane's process tree, if one is the hop the
 /// shell is sitting in — the Windows counterpart of reading `ssh` off the
 /// Unix foreground pgid.
-pub(crate) fn foreground_ssh(shell_pid: u32) -> Option<crate::daemon::protocol::RemoteContext> {
-    detect_foreground_ssh_with(&snapshot(), shell_pid, process_argv)
+pub(crate) fn foreground_ssh(
+    procs: &[Proc],
+    shell_pid: u32,
+) -> Option<crate::daemon::protocol::RemoteContext> {
+    detect_foreground_ssh_with(procs, shell_pid, process_argv, |pid| {
+        shares_pane_input(shell_pid, pid)
+    })
+}
+
+// GetConsoleMode can fail with ERROR_INVALID_HANDLE in the detached daemon
+// even for ConPTY input. Require the same character device as the shell:
+// a pipe, redirected file, NUL or a separate terminal is not this pane.
+fn shares_pane_input(shell_pid: u32, pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::CompareObjectHandles;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_CHAR, GetFileType};
+
+    let Some(input) = duplicate_stdin(pid) else {
+        return false;
+    };
+    if unsafe { GetFileType(input.0) } != FILE_TYPE_CHAR {
+        return false;
+    }
+    pid == shell_pid
+        || duplicate_stdin(shell_pid)
+            .is_some_and(|shell| unsafe { CompareObjectHandles(input.0, shell.0) != 0 })
 }
 
 fn detect_foreground_ssh_with<F>(
     procs: &[Proc],
     shell_pid: u32,
     argv_for: F,
+    has_console_input: impl Fn(u32) -> bool,
 ) -> Option<crate::daemon::protocol::RemoteContext>
 where
     F: Fn(u32) -> Option<Vec<String>>,
 {
-    use crate::daemon::protocol::{RemoteContext, RemoteKind};
     use crate::daemon::remote::{is_ssh_program, parse_ssh_invocation};
 
-    let ssh_from = |pid: u32, name: &str| -> Option<RemoteContext> {
-        if let Some(argv) = argv_for(pid) {
-            return parse_ssh_invocation(&argv).map(|inv| inv.context);
-        }
+    let ssh_from = |pid: u32, name: &str| {
+        // An exiting ssh.exe can outlive its readable command line in
+        // ToolHelp. Its image alone says nothing about a login or its host.
         if !is_ssh_program(name) {
             return None;
         }
-        Some(RemoteContext {
-            kind: RemoteKind::Ssh,
-            argv: vec![name.to_string()],
-            target: std::path::Path::new(name)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| name.to_string()),
-        })
+        let invocation = parse_ssh_invocation(&argv_for(pid)?)?;
+        has_console_input(pid).then_some(invocation.context)
     };
 
     if let Some(shell) = procs.iter().find(|p| p.pid == shell_pid)
@@ -1297,48 +1316,66 @@ mod tests {
     }
 
     #[test]
-    fn an_ssh_child_of_cmd_is_an_in_pane_hop() {
+    fn unreadable_ssh_argv_does_not_invent_a_hop() {
         let procs = vec![
             p(100, 1, "cmd.exe"),
             p(200, 100, "ssh.exe"),
             p(999, 1, "explorer.exe"),
         ];
-        let ctx = detect_foreground_ssh_with(&procs, 100, |_| None).expect("ssh.exe is the hop");
-        assert_eq!(ctx.kind, crate::daemon::protocol::RemoteKind::Ssh);
-        assert_eq!(ctx.target, "ssh");
+        assert!(detect_foreground_ssh_with(&procs, 100, |_| None, |_| true).is_none());
     }
 
     #[test]
     fn ssh_argv_names_the_destination_when_toolhelp_cannot() {
         let procs = vec![p(100, 1, "powershell.exe"), p(200, 100, "ssh.exe")];
-        let ctx = detect_foreground_ssh_with(&procs, 100, |pid| {
-            (pid == 200).then(|| {
-                vec![
-                    r"C:\Windows\System32\OpenSSH\ssh.exe".into(),
-                    "user@devbox".into(),
-                ]
-            })
-        })
+        let ctx = detect_foreground_ssh_with(
+            &procs,
+            100,
+            |pid| {
+                (pid == 200).then(|| {
+                    vec![
+                        r"C:\Windows\System32\OpenSSH\ssh.exe".into(),
+                        "user@devbox".into(),
+                    ]
+                })
+            },
+            |_| true,
+        )
         .expect("parsed hop");
         assert_eq!(ctx.target, "user@devbox");
     }
 
     #[test]
+    fn piped_ssh_does_not_take_over_the_agent_pane() {
+        let procs = vec![
+            p(100, 1, "cmd.exe"),
+            p(200, 100, "agy.exe"),
+            p(300, 200, "powershell.exe"),
+            p(400, 300, "ssh.exe"),
+        ];
+        let argv = |_| Some(vec!["ssh.exe".into(), "-T".into(), "dev".into()]);
+        assert!(detect_foreground_ssh_with(&procs, 100, argv, |_| false).is_none());
+    }
+
+    #[test]
     fn git_and_ssh_agent_are_not_hops() {
         let git = vec![p(100, 1, "cmd.exe"), p(200, 100, "git.exe")];
-        assert!(detect_foreground_ssh_with(&git, 100, |_| None).is_none());
+        assert!(detect_foreground_ssh_with(&git, 100, |_| None, |_| true).is_none());
 
         let agent = vec![p(100, 1, "cmd.exe"), p(200, 100, "ssh-agent.exe")];
-        assert!(detect_foreground_ssh_with(&agent, 100, |_| None).is_none());
+        assert!(detect_foreground_ssh_with(&agent, 100, |_| None, |_| true).is_none());
     }
 
     #[test]
     fn a_remote_command_on_ssh_is_not_an_interactive_hop() {
         let procs = vec![p(100, 1, "cmd.exe"), p(200, 100, "ssh.exe")];
         assert!(
-            detect_foreground_ssh_with(&procs, 100, |pid| {
-                (pid == 200).then(|| vec!["ssh.exe".into(), "dev".into(), "htop".into()])
-            })
+            detect_foreground_ssh_with(
+                &procs,
+                100,
+                |pid| { (pid == 200).then(|| vec!["ssh.exe".into(), "dev".into(), "htop".into()]) },
+                |_| true
+            )
             .is_none(),
             "ssh host cmd is not a login hop; the local cwd still belongs here"
         );
