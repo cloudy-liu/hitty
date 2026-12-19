@@ -101,6 +101,10 @@ src/terminal/view.rs|std::fs::write
 # that copy goes through `Host`, and the one `std::fs::copy` that touches a
 # destination sits inside a branch already gated on `host.id().is_local()`.
 src/ui/file_copy.rs|std::fs::
+
+# Wayland supplies an open transfer descriptor. Writing the offered URI
+# list to it involves no workspace path lookup or local file creation.
+src/ui/file_tree/native_drag/wayland.rs|std::fs::File::from(fd)
 EOF
 )
 

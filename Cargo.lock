@@ -11199,10 +11199,13 @@ dependencies = [
  "unicode-width",
  "url",
  "uuid",
+ "wayland-backend",
+ "wayland-client",
  "webview2-com",
  "windows 0.58.0",
  "windows-sys 0.61.2",
  "winresource",
+ "x11rb",
  "zed-reqwest",
 ]
 
