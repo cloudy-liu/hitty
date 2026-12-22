@@ -2585,14 +2585,18 @@ impl DaemonPane {
         if !crate::daemon::procinfo::descends_from(pid, shell) {
             return Err(format!("process {pid} does not run in pane {}", self.id));
         }
-        self.apply_reported_agent_event(body)
+        self.apply_reported_agent_event(body, AgentEventOrigin::Process)
     }
 
     /// Apply a socket report and preserve the fork's conversation markers.
-    pub fn apply_reported_agent_event(&self, body: &str) -> Result<(), String> {
+    pub(super) fn apply_reported_agent_event(
+        &self,
+        body: &str,
+        origin: AgentEventOrigin<'_>,
+    ) -> Result<(), String> {
         let mut st = self.state.lock().unwrap();
         let before = observed_facts(&st);
-        apply_socket_agent_event(&mut st, body, &self.gate)?;
+        apply_socket_agent_event(&mut st, body, &self.gate, origin)?;
         let after = observed_facts(&st);
         drop(st);
         if !self.shutting_down.load(Ordering::SeqCst) && facts_changed(&before, &after) {
@@ -2608,13 +2612,7 @@ impl DaemonPane {
     }
 
     pub fn codex_candidate(&self) -> CodexCandidate {
-        let st = self.state.lock().unwrap();
-        CodexCandidate {
-            pane: self.id,
-            runs_codex: st.alive && st.agent == Some(crate::core::cli_agent::CLIAgent::Codex),
-            cwd: st.cwd.clone(),
-            session: st.agent_session.as_ref().and_then(|s| s.session_id.clone()),
-        }
+        CodexCandidate::from_state(&self.state.lock().unwrap())
     }
 
     pub fn gate(&self) -> Arc<OutputGate> {
@@ -3493,22 +3491,42 @@ fn apply_agent_signals(
     events: Vec<crate::core::cli_agent::AgentEvent>,
     notification: Option<String>,
 ) -> bool {
-    use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus};
+    apply_agent_events(st, events, notification, AgentEventOrigin::Terminal).session_ended
+}
 
+pub(super) enum AgentEventOrigin<'a> {
+    Terminal,
+    Process,
+    SharedCodex(&'a CodexCandidate),
+}
+
+#[derive(Default)]
+struct AgentSignalResult {
+    accepted: bool,
+    session_ended: bool,
+}
+
+fn apply_agent_events(
+    st: &mut PaneState,
+    events: Vec<crate::core::cli_agent::AgentEvent>,
+    notification: Option<String>,
+    origin: AgentEventOrigin<'_>,
+) -> AgentSignalResult {
+    use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus, CLIAgent};
+
+    let mut result = AgentSignalResult::default();
     if events.is_empty() && notification.is_none() {
-        return false;
+        return result;
     }
     let before = st.agent_session.clone();
-    let mut session_ended = false;
     let mut activity = None;
 
     for event in &events {
-        let same_session = match (
-            event.session_id.as_deref(),
-            st.agent_session
-                .as_ref()
-                .and_then(|session| session.session_id.as_deref()),
-        ) {
+        let active = st
+            .agent_session
+            .as_ref()
+            .and_then(|s| s.session_id.as_deref());
+        let same_session = match (event.session_id.as_deref(), active) {
             (Some(event), Some(active)) => event == active,
             _ => true,
         };
@@ -3520,7 +3538,8 @@ fn apply_agent_signals(
             // may remove it; a late Claude shutdown must not erase Cursor.
             if st.agent.is_some() && same_agent && same_session {
                 end_agent(st);
-                session_ended = true;
+                result.accepted = true;
+                result.session_ended = true;
             }
             continue;
         }
@@ -3537,6 +3556,26 @@ fn apply_agent_signals(
             continue;
         }
 
+        // A terminal fallback can carry the shared server's inherited pane.
+        // A shared resume can also be a separate client starting up.
+        if event.kind == AgentEventKind::SessionStart
+            && st.agent == Some(CLIAgent::Codex)
+            && same_agent
+            && active.is_some()
+            && event.session_id.as_deref() != active
+        {
+            let switch = match origin {
+                AgentEventOrigin::Process => true,
+                AgentEventOrigin::SharedCodex(_) => event.source.as_deref() == Some("clear"),
+                AgentEventOrigin::Terminal => {
+                    matches!(event.source.as_deref(), Some("clear" | "resume"))
+                }
+            };
+            if !starts_session || !switch {
+                continue;
+            }
+        }
+
         if event.kind != AgentEventKind::SessionStart
             && st
                 .ended_agent
@@ -3545,6 +3584,7 @@ fn apply_agent_signals(
         {
             continue;
         }
+        result.accepted = true;
         st.ended_agent = None;
 
         if let Some(agent) = event.agent
@@ -3604,7 +3644,8 @@ fn apply_agent_signals(
     if st.agent_session != before {
         notify(st, DaemonMsg::AgentStatus(st.agent_session.clone()));
     }
-    session_ended && st.agent.is_none()
+    result.session_ended &= st.agent.is_none();
+    result
 }
 
 fn apply_probed_cwd(st: &mut PaneState, probed: Option<PathBuf>) {
@@ -3622,7 +3663,7 @@ fn apply_probed_cwd(st: &mut PaneState, probed: Option<PathBuf>) {
 }
 
 /// A running Codex pane as seen by a hook from its shared app-server.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CodexCandidate {
     pub pane: u64,
     pub runs_codex: bool,
@@ -3630,62 +3671,78 @@ pub struct CodexCandidate {
     pub session: Option<String>,
 }
 
+impl CodexCandidate {
+    fn from_state(st: &PaneState) -> Self {
+        Self {
+            pane: st.id,
+            runs_codex: st.alive
+                && st.remote.is_none()
+                && st.agent == Some(crate::core::cli_agent::CLIAgent::Codex),
+            cwd: st
+                .agent_session
+                .as_ref()
+                .and_then(|s| s.cwd.clone())
+                .or_else(|| st.cwd.clone()),
+            session: st.agent_session.as_ref().and_then(|s| s.session_id.clone()),
+        }
+    }
+}
+
 /// Codex's shared app-server inherits its first client's HITTY_PANE, so that
 /// value cannot break ties. Match a unique session or new-session candidate.
-/// A `/new` session prefers a pane that already had a session.
+/// Only `/new` can replace a binding, and only in its own directory.
 pub fn codex_report_target(
     panes: &[CodexCandidate],
     event: &crate::core::cli_agent::AgentEvent,
 ) -> Option<u64> {
     let codex = || panes.iter().filter(|p| p.runs_codex);
-    if let Some(session) = event.session_id.as_deref() {
-        let mut owners = codex().filter(|p| p.session.as_deref() == Some(session));
-        if let Some(owner) = owners.next() {
-            return owners.next().is_none().then_some(owner.pane);
-        }
+    let session = event.session_id.as_deref()?;
+    let mut owners = codex().filter(|p| p.session.as_deref() == Some(session));
+    if let Some(owner) = owners.next() {
+        return owners.next().is_none().then_some(owner.pane);
     }
     if event.kind != crate::core::cli_agent::AgentEventKind::SessionStart {
         // Later hooks for an unresolved session cannot establish its owner.
         return None;
     }
+    let cwd = event.cwd.as_deref()?;
     let cleared = event.source.as_deref() == Some("clear");
-    let here: Vec<&CodexCandidate> = codex()
-        .filter(|p| {
-            event
-                .cwd
-                .as_deref()
-                .zip(p.cwd.as_deref())
-                .is_some_and(|(cwd, c)| same_dir(c, cwd))
-        })
-        .collect();
-    let pool = if here.is_empty() {
-        codex().collect()
-    } else {
-        here
-    };
-    let likely: Vec<&CodexCandidate> = pool
-        .iter()
-        .copied()
-        .filter(|p| p.session.is_some() == cleared)
-        .collect();
-    let pool = if likely.is_empty() { pool } else { likely };
-    match pool.as_slice() {
-        [only] => Some(only.pane),
-        _ => None,
+    let mut here = codex()
+        .filter(|p| p.cwd.as_deref().is_some_and(|c| same_dir(c, cwd)))
+        .peekable();
+    if here.peek().is_none() && !cleared {
+        // codex -C may start outside the shell directory. Never widen the
+        // search to an existing session, even if it is the only Codex pane.
+        let mut fresh = codex().filter(|p| p.session.is_none());
+        let owner = fresh.next()?;
+        return fresh.next().is_none().then_some(owner.pane);
     }
+    let mut eligible = here.filter(|p| p.session.is_some() == cleared);
+    let owner = eligible.next()?;
+    eligible.next().is_none().then_some(owner.pane)
 }
 
 fn apply_socket_agent_event(
     st: &mut PaneState,
     body: &str,
     gate: &OutputGate,
+    origin: AgentEventOrigin<'_>,
 ) -> Result<(), String> {
+    // Selection took place outside this lock. A different hook may already
+    // have claimed or switched the pane. Acknowledge without replaying it.
+    if let AgentEventOrigin::SharedCodex(expected) = origin
+        && *expected != CodexCandidate::from_state(st)
+    {
+        return Ok(());
+    }
     if !st.alive {
         return Err(format!("pane {} is not running", st.id));
     }
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
-    apply_agent_signals(st, vec![event], None);
+    if !apply_agent_events(st, vec![event], None, origin).accepted {
+        return Ok(());
+    }
     // The GUI's conversation outline scans these markers. Record and deliver
     // the complete sequence under the same lock as PTY output, never by
     // writing into the agent's console from another process.
@@ -7275,7 +7332,7 @@ mod tests {
             sniffer.feed(
                 concat!(
                     "\x1b]777;notify;hitty://cli-agent;",
-                    r#"{"agent":"codex","event":"session-start","session_id":"new-session"}"#,
+                    r#"{"agent":"codex","event":"session-start","session_id":"new-session","source":"clear"}"#,
                     "\x07",
                 )
                 .as_bytes(),
@@ -7675,7 +7732,7 @@ mod tests {
         ] {
             let body = format!(r#"{{"agent":"codex","event":"{event}","session_id":"test"}}"#);
             let previous = state.last_terminal_activity_ms;
-            apply_socket_agent_event(&mut state, &body, &gate).unwrap();
+            apply_socket_agent_event(&mut state, &body, &gate, AgentEventOrigin::Process).unwrap();
             assert_eq!(
                 state.last_agent_activity.map(|a| a.kind),
                 expected,
@@ -10163,8 +10220,8 @@ mod tests {
         );
         assert_eq!(
             target(Some("s-next"), "/work/a"),
-            Some(1),
-            "a new session in a pane that had one before (/new) is still that pane's"
+            None,
+            "startup in the same directory is not evidence of /new"
         );
         assert_eq!(
             codex_report_target(&panes, &event(Some("s-c2"), "/work/c", true)),
@@ -10194,6 +10251,125 @@ mod tests {
             codex_report_target(&twins, &event(Some("s"), "/work/d", false)),
             None,
             "an inherited pane cannot resolve a tie"
+        );
+    }
+
+    #[test]
+    fn an_unowned_codex_start_cannot_replace_a_running_session() {
+        use crate::core::cli_agent::parse_agent_event_body;
+
+        let owner = CodexCandidate {
+            pane: 1,
+            runs_codex: true,
+            cwd: Some("/work/plain".into()),
+            session: Some("plain".into()),
+        };
+        let panes = std::slice::from_ref(&owner);
+        let mut event = parse_agent_event_body(
+            br#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/other","source":"startup"}"#,
+        ).unwrap();
+        for cwd in [Some("/work/other"), None, Some("/work/plain")] {
+            event.cwd = cwd.map(PathBuf::from);
+            for source in ["startup", "resume"] {
+                event.source = Some(source.into());
+                assert_eq!(codex_report_target(panes, &event), None, "{event:?}");
+            }
+            event.source = Some("clear".into());
+            let expected = (event.cwd == owner.cwd).then_some(1);
+            assert_eq!(codex_report_target(panes, &event), expected);
+        }
+        event.session_id = None;
+        assert_eq!(codex_report_target(panes, &event), None);
+    }
+
+    #[test]
+    fn a_terminal_codex_start_needs_switch_evidence_to_replace_a_session() {
+        use crate::core::cli_agent::parse_agent_event_body;
+
+        let mut state = test_state(true);
+        let prompt = parse_agent_event_body(
+            br#"{"agent":"codex","event":"prompt-submit","session_id":"plain","cwd":"/work/plain"}"#,
+        ).unwrap();
+        apply_agent_signals(&mut state, vec![prompt], None);
+        let before = state.agent_session.clone();
+        let mut start = parse_agent_event_body(
+            br#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/other","source":"startup"}"#,
+        ).unwrap();
+        apply_agent_signals(&mut state, vec![start.clone()], None);
+        assert_eq!(state.agent_session, before);
+        start.source = Some("clear".into());
+        apply_agent_signals(&mut state, vec![start], None);
+        assert_eq!(
+            state.agent_session.unwrap().session_id.as_deref(),
+            Some("nested")
+        );
+    }
+
+    #[test]
+    fn nested_codex_sessions_keep_their_own_hooks_in_a_shared_directory() {
+        use crate::core::cli_agent::{CLIAgent, parse_agent_event_body};
+        use crate::core::foreground_app::ForegroundApp;
+
+        let gate = OutputGate::new();
+        let panes = [1, 2, 3].map(|id| {
+            let mut st = test_state(true);
+            st.id = id;
+            st.cwd = Some("/work".into());
+            st.agent = Some(CLIAgent::Codex);
+            st.foreground_app = (id != 1).then_some(ForegroundApp::Herdr);
+            let body = serde_json::json!({"agent":"codex", "event":"session-start",
+                "session_id":format!("session-{id}"), "cwd":"/work"})
+            .to_string();
+            apply_socket_agent_event(&mut st, &body, &gate, AgentEventOrigin::Process).unwrap();
+            assert_eq!(st.foreground_app.is_some(), id != 1);
+            CodexCandidate::from_state(&st)
+        });
+        let mut event = parse_agent_event_body(
+            br#"{"agent":"codex","event":"session-start","session_id":"unknown","cwd":"/work","source":"startup"}"#,
+        ).unwrap();
+        assert_eq!(codex_report_target(&panes, &event), None);
+        event.kind = crate::core::cli_agent::AgentEventKind::Stop;
+        event.cwd = Some("/other/worktree".into());
+        for id in 1..=3 {
+            event.session_id = Some(format!("session-{id}"));
+            assert_eq!(codex_report_target(&panes, &event), Some(id));
+        }
+    }
+
+    #[test]
+    fn a_stale_shared_codex_start_cannot_change_state_or_replay() {
+        use crate::core::cli_agent::CLIAgent;
+        let mut st = test_state(true);
+        st.agent = Some(CLIAgent::Codex);
+        st.cwd = Some("/work".into());
+        let fresh = CodexCandidate::from_state(&st);
+        let gate = OutputGate::new();
+        let prompt =
+            r#"{"agent":"codex","event":"prompt-submit","session_id":"plain","cwd":"/work"}"#;
+        apply_socket_agent_event(&mut st, prompt, &gate, AgentEventOrigin::Process).unwrap();
+        let before = st.agent_session.clone();
+        let replay = st.ring.flatten();
+        let (tx, rx) = mpsc::channel();
+        st.subscriber = Some(tx);
+        let start = r#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work","source":"startup"}"#;
+        apply_socket_agent_event(&mut st, start, &gate, AgentEventOrigin::SharedCodex(&fresh))
+            .unwrap();
+        assert_eq!(st.agent_session, before);
+        assert_eq!(st.ring.flatten(), replay);
+        assert!(rx.try_recv().is_err());
+
+        // The very same report is authoritative from the pane's own process.
+        apply_socket_agent_event(&mut st, start, &gate, AgentEventOrigin::Process).unwrap();
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("nested")
+        );
+        let replay = st.ring.flatten();
+        apply_socket_agent_event(&mut st, prompt, &gate, AgentEventOrigin::Process).unwrap();
+        assert_eq!(
+            st.ring.flatten(),
+            replay,
+            "late prompt from the old session"
         );
     }
 
@@ -10269,8 +10445,10 @@ mod tests {
             "session_id":"hitty-session", "cwd":first_dir})
         .to_string();
         let gate = OutputGate::new();
-        apply_socket_agent_event(&mut first, &first_start, &gate).unwrap();
+        apply_socket_agent_event(&mut first, &first_start, &gate, AgentEventOrigin::Process)
+            .unwrap();
         let mut second = test_state(true);
+        second.id = 2;
         second.cwd = Some(second_dir.clone());
         second.agent = Some(CLIAgent::Codex);
         let (tx, rx) = mpsc::channel();
@@ -10301,11 +10479,17 @@ mod tests {
             Some(2) => &mut second,
             _ => panic!("no owner"),
         };
-        apply_socket_agent_event(owner, &start, &gate).unwrap();
+        apply_socket_agent_event(
+            owner,
+            &start,
+            &gate,
+            AgentEventOrigin::SharedCodex(&candidates[1]),
+        )
+        .unwrap();
         let prompt = serde_json::json!({"agent":"codex", "event":"prompt-submit",
             "session_id":"new-session", "cwd":second_dir, "prompt":"first message"})
         .to_string();
-        apply_socket_agent_event(&mut second, &prompt, &gate).unwrap();
+        apply_socket_agent_event(&mut second, &prompt, &gate, AgentEventOrigin::Process).unwrap();
         assert_eq!(
             first.agent_session.as_ref().unwrap().cwd.as_ref(),
             Some(&first_dir)
@@ -10348,13 +10532,16 @@ mod tests {
     fn socket_reports_reject_invalid_and_dead_panes_without_output() {
         let mut st = test_state(true);
         let gate = OutputGate::new();
-        assert!(apply_socket_agent_event(&mut st, "{broken", &gate).is_err());
+        assert!(
+            apply_socket_agent_event(&mut st, "{broken", &gate, AgentEventOrigin::Process).is_err()
+        );
         st.alive = false;
         assert!(
             apply_socket_agent_event(
                 &mut st,
                 r#"{"agent":"codex","event":"session-start"}"#,
-                &gate
+                &gate,
+                AgentEventOrigin::Process,
             )
             .is_err()
         );

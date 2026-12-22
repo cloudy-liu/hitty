@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
-use crate::daemon::pane::DaemonPane;
+use crate::daemon::pane::{AgentEventOrigin, DaemonPane};
 use crate::daemon::protocol::{ClientMsg, DaemonMsg, DaemonVersion, RemoteKind};
 use crate::daemon::ssh::SshConnection;
 use crate::daemon::transport::{self, Stream};
@@ -134,14 +134,17 @@ fn report_agent_event(registry: &Registry, named: u64, pid: u32, body: &str) -> 
         if let Some(pane) = registry.get(named)
             && pane.owns_codex_hook(pid)
         {
-            return pane.apply_reported_agent_event(body);
+            return pane.apply_reported_agent_event(body, AgentEventOrigin::Process);
         }
         let panes = registry.all();
         let candidates: Vec<_> = panes.iter().map(|pane| pane.codex_candidate()).collect();
         if let Some(target) = crate::daemon::pane::codex_report_target(&candidates, &event)
-            && let Some(pane) = panes.into_iter().find(|pane| pane.id == target)
+            && let Some((pane, candidate)) = panes
+                .iter()
+                .zip(&candidates)
+                .find(|(pane, _)| pane.id == target)
         {
-            return pane.apply_reported_agent_event(body);
+            return pane.apply_reported_agent_event(body, AgentEventOrigin::SharedCodex(candidate));
         }
         // Acknowledge unresolved Codex hooks without applying them. Returning
         // an error would replay them into the app-server's inherited terminal.
