@@ -108,6 +108,12 @@ impl crate::host::server::PaneDirectory for Registry {
         states
     }
 
+    fn catch_up_agent(&self, pane: u64, machine: &Arc<crate::core::machine::MachineStore>) {
+        if let Some(pane) = self.get(pane) {
+            pane.catch_up_agent(machine);
+        }
+    }
+
     fn recent_pane_activity(
         &self,
         pane: u64,
@@ -389,6 +395,15 @@ pub fn run_daemon() -> anyhow::Result<()> {
     #[cfg(any(unix, windows))]
     {
         let mut services = control_services();
+        if let Some(store) = &services.machine {
+            let config = crate::core::config::Config::load();
+            if config.restore_session
+                && config.restore_agent_sessions
+                && let Err(error) = store.save_agent_recovery_index()
+            {
+                log::warn!("could not save the pre-restore agent index: {error}");
+            }
+        }
         services.panes = Some(registry.clone());
         match crate::host::server::spawn_control_listener_with(
             crate::host::local::LocalHost::shared(),
@@ -1153,7 +1168,7 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
             let mut w = write_stream;
             match registry.get(pane_id) {
                 Some(pane) if pane.alive() => {
-                    pane.write_input(&bytes);
+                    pane.write_interactive_input(&bytes);
                     DaemonMsg::InputAck { pane_id }.encode(&mut w)?;
                 }
                 Some(_) => {
@@ -1295,7 +1310,7 @@ fn run_stream(
                     if !pane.controls(epoch) {
                         break 'conn;
                     }
-                    pane.write_input(&bytes);
+                    pane.write_interactive_input(&bytes);
                 }
                 ClientMsg::PassiveInput(bytes) => {
                     if !pane.controls(epoch) {

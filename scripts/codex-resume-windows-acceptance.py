@@ -3,6 +3,7 @@
 Run with --bin-dir <workspace debug/release directory>. Requires installed Codex.
 --expect-missing records the released baseline failure without claiming a pass.
 --abrupt kills the isolated daemon tree instead of asking it to stop.
+--crash-after-reply skips the wait for the final ID before killing the daemon.
 """
 import argparse
 import csv
@@ -21,9 +22,12 @@ args.add_argument("--bin-dir", type=Path, required=True)
 args.add_argument("--output", type=Path, required=True)
 args.add_argument("--expect-missing", action="store_true")
 args.add_argument("--abrupt", action="store_true")
+args.add_argument("--crash-after-reply", action="store_true")
 args.add_argument("--shell", choices=("cmd", "powershell"), default="cmd")
 args.add_argument("--scratch-dir", type=Path, default=Path(tempfile.gettempdir()))
 options = args.parse_args()
+if options.crash_after_reply and (not options.abrupt or options.expect_missing):
+    args.error("--crash-after-reply requires --abrupt and a normal restore check")
 repo = Path(__file__).resolve().parents[1]
 binaries = options.bin_dir.resolve()
 root = Path(tempfile.mkdtemp(prefix="hc-", dir=options.scratch_dir))
@@ -125,17 +129,20 @@ try:
         wait(lambda: "fixture" in capture(pane).lower() and "Ask Codex" in capture(pane),"Codex composer",60)
         time.sleep(1)
         cli("send","%"+str(pane),"Reply with "+marker+" only.")
-        time.sleep(.3)  # Let Codex finish its paste burst before pressing Enter.
+        time.sleep(1)  # Let Codex finish its paste burst before pressing Enter.
         cli("send","%"+str(pane),"--enter")
         wait(lambda: "ACK_"+marker in capture(pane),"mock assistant response",60)
         (root/(marker+"-before.txt")).write_text(capture(pane),encoding="utf-8")
+        if options.crash_after_reply and marker=="FIXTURE_A":
+            wait(lambda: any(p["id"]==pane and (p.get("agent") or {}).get("session_id")
+                             for p in facts()),"first ID saved")
     (root/"machine-before.json").write_bytes((profile/"machine.json").read_bytes())
     print("real Codex responses",requests,"target identities",[(p["id"],(p.get("agent") or {}).get("session_id")) for p in facts() if p["id"] in targets.values()],flush=True)
     def saved_ids():
         return {p["id"]:(p.get("agent") or {}).get("session_id") for p in facts() if p["id"] in targets.values()}
     if options.expect_missing:
         time.sleep(5)
-    else:
+    elif not options.crash_after_reply:
         wait(lambda: len(saved_ids())==2 and all(saved_ids().values()),"both live conversation IDs saved",30)
     saved=saved_ids()
     expected=set(saved.values())
@@ -147,7 +154,15 @@ try:
             app.terminate();app.wait(timeout=15)
         if options.abrupt:
             pid=int((profile/"daemon.pid").read_text())
-            subprocess.run(["taskkill.exe","/pid",str(pid),"/t","/f"],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+            killed=subprocess.run(["taskkill.exe","/pid",str(pid),"/t","/f"],
+                                  capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+            if killed.returncode:
+                # A descendant can exit during taskkill /T. Only tolerate that
+                # race if the private daemon itself is verifiably gone.
+                listing=subprocess.check_output(["tasklist.exe","/fi",f"PID eq {pid}","/fo","csv","/nh"],
+                                                text=True,errors="replace",creationflags=subprocess.CREATE_NO_WINDOW)
+                if any(len(row)>1 and row[1]==str(pid) for row in csv.reader(listing.splitlines())):
+                    killed.check_returncode()
         else:
             cli("server","stop")
     def live_ids():
@@ -155,6 +170,10 @@ try:
         return {(p.get("agent") or {}).get("session_id") for p in facts() if p["id"] in running and p.get("agent")}
     stop()
     (evidence/"machine-after-stop.json").write_bytes((profile/"machine.json").read_bytes())
+    if options.crash_after_reply:
+        saved=saved_ids()
+        expected=set(saved.values())
+        assert len(expected)==2 and all(expected),("missing IDs at process loss",saved)
     app=launch()
     wait(lambda: len(panes())==3,"three restored panes")
     if options.expect_missing:
@@ -177,7 +196,7 @@ try:
             time.sleep(1)
             count=requests.count(marker)
             cli("send","%"+str(pane),"Verify resumed conversation "+marker+".")
-            time.sleep(.3)
+            time.sleep(1)
             cli("send","%"+str(pane),"--enter")
             wait(lambda: requests.count(marker)>count,"new model request in resumed conversation",60)
             wait(lambda: "ACK_"+marker in capture(pane),"restored response")
@@ -187,7 +206,8 @@ try:
     (evidence/"machine-after-restart.json").write_bytes((profile/"machine.json").read_bytes())
     subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(repo/"scripts/capture-native-window.ps1"),"-ProcId",str(app.pid),"-Out",str(evidence/"restored.png")],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
     report=dict(profile=str(root),codex_cli=subprocess.check_output([codex_cmd,"--version"],env=env,text=True).strip(),
-        mode="abrupt" if options.abrupt else "stop",shell=options.shell,original_ids=saved,
+        mode="crash-after-reply" if options.crash_after_reply else ("abrupt" if options.abrupt else "stop"),
+        shell=options.shell,original_ids=saved,
         result="baseline failure reproduced" if options.expect_missing else "passed: two exact conversations across two restarts and new turns")
     (evidence/"result.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(report),flush=True)

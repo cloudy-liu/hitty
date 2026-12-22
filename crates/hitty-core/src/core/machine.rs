@@ -409,6 +409,18 @@ pub struct AgentFacts {
     pub unstarted: bool,
 }
 
+impl AgentFacts {
+    fn recovery_target(&self) -> (CLIAgent, Option<&str>, Option<&[String]>, bool, bool) {
+        (
+            self.agent,
+            self.session_id.as_deref(),
+            self.launch_argv.as_deref(),
+            self.unstarted,
+            self.restore_pending,
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PaneSeed {
     pub pane: u64,
@@ -602,6 +614,41 @@ impl MachineStore {
 
     pub fn machine(&self) -> Machine {
         self.locked().clone()
+    }
+
+    /// A failed resume returns to a shell and rightly clears the live identity.
+    /// Keep one manual reference before replacing the old pane records. Never
+    /// execute this file or copy prompts, launch arguments or SSH settings.
+    pub(crate) fn save_agent_recovery_index(&self) -> io::Result<()> {
+        let machine = self.locked();
+        let mut entries = Vec::new();
+        for pane in &machine.panes {
+            let Some(agent) = &pane.agent else { continue };
+            let argv = agent.launch_argv.as_deref();
+            if pane.ssh_spec.is_some()
+                || agent.unstarted
+                || argv.is_some_and(|args| agent.agent.opts_out_of_sessions(args))
+            {
+                continue;
+            }
+            let id = agent
+                .session_id
+                .as_deref()
+                .or_else(|| argv.and_then(|args| agent.agent.resumed_session_id(args)));
+            if let Some(id) = id {
+                entries.push(serde_json::json!({
+                    "pane": pane.id, "cwd": pane.cwd,
+                    "agent": agent.agent.slug(), "session_id": id,
+                }));
+            }
+        }
+        if entries.is_empty() {
+            return Ok(());
+        }
+        crate::core::config::write_atomic_private(
+            &self.path.with_file_name("agent-recovery.json"),
+            &serde_json::to_vec_pretty(&entries)?,
+        )
     }
 
     pub fn workspace(&self, id: WorkspaceId) -> io::Result<Workspace> {
@@ -1054,16 +1101,18 @@ impl MachineStore {
 
     pub fn note_pane_facts(self: &Arc<Self>, pane: u64, update: impl FnOnce(&mut PaneRecord)) {
         self.ensure_flusher();
-        let result: io::Result<()> = self.mutate_with(None, Persist::Soon, |m| {
+        let result = self.mutate_with(None, Persist::Soon, |m| {
             let Some(record) = m.panes.iter_mut().find(|p| p.id == pane) else {
-                return Ok(((), Vec::new()));
+                return Ok((false, Vec::new()));
             };
             let before = record.clone();
             update(record);
             record.id = before.id;
             if *record == before {
-                return Ok(((), Vec::new()));
+                return Ok((false, Vec::new()));
             }
+            let recovery_changed = before.agent.as_ref().map(AgentFacts::recovery_target)
+                != record.agent.as_ref().map(AgentFacts::recovery_target);
             let record = record.clone();
             let workspaces: Vec<WorkspaceId> = m
                 .workspaces
@@ -1072,7 +1121,7 @@ impl MachineStore {
                 .map(|w| w.id)
                 .collect();
             Ok((
-                (),
+                recovery_changed,
                 workspaces
                     .into_iter()
                     .map(|w| {
@@ -1086,8 +1135,13 @@ impl MachineStore {
                     .collect(),
             ))
         });
-        if let Err(e) = result {
-            log::warn!("could not record facts about pane {pane}: {e}");
+        match result {
+            // A crash can lose the entire conversation mapping between timer ticks.
+            // Flush keeps a failed write dirty for retry. Persist::Now would roll
+            // back the observation, which the agent might never report again.
+            Ok(true) => self.flush(),
+            Ok(false) => {}
+            Err(e) => log::warn!("could not record facts about pane {pane}: {e}"),
         }
     }
 
@@ -2251,6 +2305,77 @@ mod tests {
             config_dir.as_deref(),
             "a config directory nobody else names must not share anybody's tree"
         );
+    }
+
+    #[test]
+    fn a_blank_restart_keeps_one_private_recovery_index_without_launch_arguments() {
+        let (store, dir, _, _) = store_with_tab();
+        let path = dir.path().join("agent-recovery.json");
+        let mut facts = AgentFacts {
+            agent: CLIAgent::QoderCLI,
+            session_id: Some("saved".into()),
+            launch_argv: Some(vec!["qoder".into(), "--no-session-persistence".into()]),
+            status: None,
+            restore_pending: false,
+            unstarted: false,
+        };
+        store.note_pane_facts(1, |p| p.agent = Some(facts.clone()));
+        store.save_agent_recovery_index().unwrap();
+        assert!(!path.exists());
+        facts.launch_argv = Some(vec!["qoder".into(), "private prompt".into()]);
+        store.note_pane_facts(1, |p| p.agent = Some(facts));
+        store.save_agent_recovery_index().unwrap();
+        store.note_pane_facts(1, |p| p.agent = None);
+        store.save_agent_recovery_index().unwrap();
+        let index: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            index,
+            serde_json::json!([{
+                "pane": 1, "cwd": "/work", "agent": "qodercli", "session_id": "saved"
+            }])
+        );
+    }
+
+    #[test]
+    fn agent_recovery_survives_a_crash_before_the_next_flush() {
+        let (store, dir, _, _) = store_with_tab();
+        let saved = || {
+            load_machine(&dir.path().join(MACHINE_FILE)).panes[0]
+                .agent
+                .clone()
+        };
+        for agent in [
+            CLIAgent::Codex,
+            CLIAgent::QoderCLI,
+            CLIAgent::QoderCLICn,
+            CLIAgent::Claude,
+        ] {
+            let mut facts = AgentFacts {
+                agent,
+                session_id: None,
+                launch_argv: Some(vec![agent.aliases()[0].into()]),
+                status: None,
+                restore_pending: false,
+                unstarted: true,
+            };
+            store.note_pane_facts(1, |p| p.agent = Some(facts.clone()));
+            assert_eq!(saved().as_ref(), Some(&facts));
+            facts.unstarted = false;
+            store.note_pane_facts(1, |p| p.agent = Some(facts.clone()));
+            assert_eq!(saved().as_ref(), Some(&facts));
+            for id in ["first", "second"] {
+                facts.session_id = Some(id.into());
+                store.note_pane_facts(1, |p| p.agent = Some(facts.clone()));
+                assert_eq!(saved().as_ref(), Some(&facts));
+            }
+            store.note_pane_facts(1, |p| {
+                p.agent.as_mut().unwrap().status = Some(crate::core::cli_agent::AgentStatus::Idle);
+            });
+            assert_eq!(saved().as_ref(), Some(&facts), "status alone stays batched");
+            store.note_pane_facts(1, |p| p.agent = None);
+            assert_eq!(saved(), None, "do not resurrect an exited agent");
+        }
     }
 
     #[test]

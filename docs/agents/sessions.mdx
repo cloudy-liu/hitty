@@ -24,6 +24,12 @@ restart before its next hook arrives can resume the same conversation again.
 Exiting the agent, or returning to the shell after a failed resume, clears the
 pane's session identity.
 
+Hitty writes changes to an agent's session ID, launch arguments and untouched
+launch state immediately. For local Codex, Qoder and Qoder CN panes without an
+ID, submitting input also triggers a short series of checks for newly saved
+history. A crash before the agent exposes an identifiable conversation can
+still leave the pane without a resume target.
+
 When hitty knows the exact session id, it resumes that conversation in its
 original pane. Turn automatic restore off with `restore_agent_sessions: false`.
 Launch options that disable session history are also respected.
@@ -75,6 +81,15 @@ is preserved across restarts.
 If the original conversation cannot be identified, hitty leaves a usable shell.
 It does not display a session-selection prompt or choose the most recent
 conversation. You can run the agent's own resume command from that shell.
+
+If a resume command fails, look for `agent-recovery.json` beside `machine.json`.
+When both workspace and agent restore are enabled, a cold server start saves
+the last nonempty list of known local conversation targets before replacing
+the old panes. Each entry contains the previous pane number, working directory,
+agent and session ID. The file omits launch arguments and SSH settings.
+Use the ID in the original directory and profile, for example
+`codex resume <id>` or `qodercli --resume <id>`. This file is a manual
+reference only. Hitty never runs commands from it. You can delete it.
 
 Aider restores messages from a chat history file instead of a native session
 id. When its original path is known, hitty checks that the file
