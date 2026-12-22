@@ -425,10 +425,17 @@ fn local_codex_hooks_bind_concurrent_sessions_in_the_same_directory() {
             .to_string(),
         )
         .unwrap();
+        // One client inherited a stale pane number. Both are still local
+        // descendants and neither directory nor unbound state breaks the tie.
+        let inherited = if index == 1 {
+            "set HITTY_PANE=999999\r\n"
+        } else {
+            ""
+        };
         std::fs::write(
             &fixture,
             format!(
-                "@echo off\r\necho \x1b]777;notify;hitty://cli-agent;{{\"agent\":\"codex\",\"event\":\"prompt-submit\"}}\x07\r\n\
+                "@echo off\r\n{inherited}echo \x1b]777;notify;hitty://cli-agent;{{\"agent\":\"codex\",\"event\":\"prompt-submit\"}}\x07\r\n\
                  :wait\r\nif exist \"{}\" goto report\r\nping -n 2 127.0.0.1 > nul\r\ngoto wait\r\n\
                  :report\r\n\"{}\" agent-hook codex session-start < \"{}\"\r\n\
                  \"{}\" agent-hook codex prompt-submit < \"{}\"\r\nping -n 61 127.0.0.1 > nul\r\n",

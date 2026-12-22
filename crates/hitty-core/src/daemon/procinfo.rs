@@ -10,24 +10,26 @@ pub fn descends_from(pid: u32, ancestor: u32) -> bool {
     runs_under(pid, ancestor, parent_pid)
 }
 
-/// A shared Codex server can live under its first pane while serving others.
-/// Only a hook without that shared ancestor can use process ownership.
-pub(super) fn local_codex_hook(pid: u32, shell_pid: u32) -> bool {
-    local_codex_hook_with(&process_table(), pid, shell_pid, |pid| {
-        #[cfg(windows)]
-        return crate::daemon::winproc::process_argv(pid);
-        #[cfg(not(windows))]
-        crate::daemon::remote::foreground_argv(pid as i32)
-    })
+pub(super) fn process_argv(pid: u32) -> Option<Vec<String>> {
+    #[cfg(windows)]
+    return crate::daemon::winproc::process_argv(pid);
+    #[cfg(not(windows))]
+    crate::daemon::remote::foreground_argv(pid as i32)
 }
 
-fn local_codex_hook_with(
+/// Walk once towards the nearest pane shell. The inherited pane may be
+/// stale, and no ancestor above a shared server identifies its client.
+pub(super) fn codex_hook_shell(pid: u32, is_shell: impl Fn(u32) -> bool) -> Option<u32> {
+    codex_hook_shell_with(&process_table(), pid, is_shell, process_argv)
+}
+
+fn codex_hook_shell_with(
     table: &HashMap<u32, Row>,
-    pid: u32,
-    shell_pid: u32,
+    mut pid: u32,
+    is_shell: impl Fn(u32) -> bool,
     argv_for: impl Fn(u32) -> Option<Vec<String>>,
-) -> bool {
-    let parent = |pid| {
+) -> Option<u32> {
+    for _ in 0..MAX_ANCESTRY {
         let row = table.get(&pid)?;
         if crate::core::cli_agent::CLIAgent::detect_from_argv(std::slice::from_ref(&row.name))
             == Some(crate::core::cli_agent::CLIAgent::Codex)
@@ -35,16 +37,36 @@ fn local_codex_hook_with(
         {
             return None;
         }
-        Some(row.ppid)
-    };
-    // Include a pane launched directly into Codex, where Codex is the shell.
-    parent(shell_pid).is_some() && runs_under(pid, shell_pid, parent)
+        if is_shell(pid) {
+            return Some(pid);
+        }
+        if row.ppid <= 1 || row.ppid == pid {
+            break;
+        }
+        pid = row.ppid;
+    }
+    None
 }
 
 pub(super) fn codex_shared_server(argv: &[String]) -> bool {
+    matches!(codex_launch(argv), CodexLaunch::SharedServer)
+}
+
+pub(super) enum CodexLaunch<'a> {
+    SharedServer,
+    Client { directory: Option<&'a str> },
+}
+
+pub(super) fn codex_launch(argv: &[String]) -> CodexLaunch<'_> {
+    let mut directory = None;
     let mut args = argv.iter().skip(1).peekable();
     loop {
         match args.next().map(String::as_str) {
+            Some("-C" | "--cd") => directory = args.next().map(String::as_str),
+            Some(arg) if arg.starts_with("--cd=") => directory = arg.strip_prefix("--cd="),
+            Some(arg) if arg.starts_with("-C") => {
+                directory = Some(arg[2..].trim_start_matches('='))
+            }
             Some(
                 "-c"
                 | "--config"
@@ -59,8 +81,6 @@ pub(super) fn codex_shared_server(argv: &[String]) -> bool {
                 | "--profile"
                 | "-s"
                 | "--sandbox"
-                | "-C"
-                | "--cd"
                 | "--add-dir"
                 | "-a"
                 | "--ask-for-approval",
@@ -72,12 +92,13 @@ pub(super) fn codex_shared_server(argv: &[String]) -> bool {
                     args.next();
                 }
             }
-            Some("--") => return false,
+            Some("--") => break,
             Some(arg) if arg.starts_with('-') => {}
-            Some("app-server" | "remote-control") => return true,
-            _ => return false,
+            Some("app-server" | "remote-control") => return CodexLaunch::SharedServer,
+            _ => break,
         }
     }
+    CodexLaunch::Client { directory }
 }
 
 const MAX_ANCESTRY: usize = 64;
@@ -588,6 +609,14 @@ mod tests {
 
     #[test]
     fn local_codex_hooks_exclude_shared_server_ancestors() {
+        fn local_codex_hook_with(
+            table: &HashMap<u32, Row>,
+            pid: u32,
+            shell: u32,
+            argv: impl Fn(u32) -> Option<Vec<String>>,
+        ) -> bool {
+            codex_hook_shell_with(table, pid, |id| id == shell, argv).is_some()
+        }
         let table = [
             (10, row(1, "cmd.exe")),
             (20, row(10, "codex.exe")),
@@ -596,6 +625,15 @@ mod tests {
         .into_iter()
         .collect();
         let argv = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            codex_hook_shell_with(
+                &table,
+                30,
+                |id| matches!(id, 10 | 20),
+                |_| Some(argv(&["codex"]))
+            ),
+            Some(20)
+        );
         assert!(local_codex_hook_with(&table, 30, 10, |_| Some(argv(&[
             "codex",
             "--model",

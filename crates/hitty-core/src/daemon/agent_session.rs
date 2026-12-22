@@ -21,8 +21,9 @@ pub(super) fn probe(
     foreground: Option<i32>,
 ) -> Option<LiveSession> {
     let identify: fn(&[PathBuf], u32) -> Option<LiveSession> = match agent {
-        CLIAgent::Codex => |files, _| {
-            codex_session(files).map(|id| LiveSession::Saved {
+        CLIAgent::Codex => |files, pid| {
+            let argv = super::procinfo::process_argv(pid)?;
+            codex_client_session(&argv, files).map(|id| LiveSession::Saved {
                 id,
                 config_dir: None,
             })
@@ -60,6 +61,14 @@ fn rollout_id(path: &Path) -> Option<&str> {
     let id = name.get(name.len().checked_sub(36)?..)?;
     (path.ancestors().nth(4)?.file_name()? == "sessions").then_some(())?;
     uuid(id)
+}
+
+fn codex_client_session(argv: &[String], paths: &[PathBuf]) -> Option<String> {
+    // Even a single rollout in a shared server can belong to another pane.
+    if super::procinfo::codex_shared_server(argv) {
+        return None;
+    }
+    codex_session(paths)
 }
 
 fn codex_session(paths: &[PathBuf]) -> Option<String> {
@@ -169,6 +178,16 @@ mod tests {
             ))
         };
         let lock = |id| PathBuf::from(format!("profile/thread-writer-locks/{id}.lock"));
+        for command in ["app-server", "remote-control"] {
+            assert_eq!(
+                codex_client_session(&["codex".into(), command.into()], &[rollout(id), lock(id)]),
+                None
+            );
+        }
+        assert_eq!(
+            codex_client_session(&["codex".into()], &[rollout(id)]).as_deref(),
+            Some(id)
+        );
         assert_eq!(codex_session(&[rollout(id), lock(id)]).as_deref(), Some(id));
         assert_eq!(codex_session(&[rollout(id)]).as_deref(), Some(id));
         assert_eq!(
