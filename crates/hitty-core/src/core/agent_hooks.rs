@@ -25,24 +25,22 @@ pub fn run_agent_hook(agent: &str, event: &str) {
         return;
     };
     let body = build_hook_body(agent, event, &input);
-    if !report_to_daemon(&body) {
-        write_to_controlling_tty(&hook_sequence(&body));
+    if let Some(pane) = daemon_pane() {
+        let sent =
+            crate::client::PaneClient::local().report_agent_event(pane, std::process::id(), &body);
+        // The inherited console can belong to another Codex client. A failed
+        // acknowledgement also does not mean the daemon missed the event.
+        if sent.is_ok() || agent == "codex" {
+            return;
+        }
     }
+    write_to_controlling_tty(&hook_sequence(&body));
 }
 
-fn report_to_daemon(body: &str) -> bool {
+fn daemon_pane() -> Option<u64> {
     // Resolve the inherited pane only against its explicitly named daemon.
-    std::env::var_os("HITTY_CONFIG_DIR")
-        .filter(|dir| !dir.is_empty())
-        .is_some()
-        && std::env::var("HITTY_PANE")
-            .ok()
-            .and_then(|pane| pane.trim().parse().ok())
-            .is_some_and(|pane| {
-                crate::client::PaneClient::local()
-                    .report_agent_event(pane, std::process::id(), body)
-                    .is_ok()
-            })
+    std::env::var_os("HITTY_CONFIG_DIR").filter(|dir| !dir.is_empty())?;
+    std::env::var("HITTY_PANE").ok()?.trim().parse().ok()
 }
 
 #[cfg(not(unix))]
@@ -257,8 +255,7 @@ fn pane_console_pid() -> Option<u32> {
     // Do not resolve an inherited pane id against the default server when
     // the hook has no explicit server address. Older panes use the existing
     // ancestor fallback below instead.
-    std::env::var_os("HITTY_CONFIG_DIR").filter(|dir| !dir.is_empty())?;
-    let pane_id = std::env::var("HITTY_PANE").ok()?.parse().ok()?;
+    let pane_id = daemon_pane()?;
     let mut stream = crate::daemon::transport::connect().ok()?;
     let timeout = Some(std::time::Duration::from_secs(2));
     stream.set_read_timeout(timeout).ok()?;

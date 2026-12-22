@@ -131,12 +131,17 @@ fn report_agent_event(registry: &Registry, named: u64, pid: u32, body: &str) -> 
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
     if event.agent == Some(crate::core::cli_agent::CLIAgent::Codex) {
-        if let Some(pane) = registry.get(named)
-            && pane.owns_codex_hook(pid)
+        let panes = registry.all();
+        let shells: HashMap<_, _> = panes
+            .iter()
+            .filter_map(|pane| Some((pane.shell_pid()?, pane)))
+            .collect();
+        if let Some(shell) =
+            crate::daemon::procinfo::codex_hook_shell(pid, |id| shells.contains_key(&id))
         {
+            let pane = shells[&shell];
             return pane.apply_reported_agent_event(body, AgentEventOrigin::Process);
         }
-        let panes = registry.all();
         let candidates: Vec<_> = panes.iter().map(|pane| pane.codex_candidate()).collect();
         if let Some(target) = crate::daemon::pane::codex_report_target(&candidates, &event)
             && let Some((pane, candidate)) = panes

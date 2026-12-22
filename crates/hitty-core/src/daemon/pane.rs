@@ -2240,7 +2240,7 @@ impl DaemonPane {
                             // The Windows monitor can detect a login between reads.
                             #[cfg(windows)]
                             graphics.set_local(state.lock().unwrap().remote.is_none());
-                            let passthrough: std::borrow::Cow<[u8]> = match graphics.sniff(raw) {
+                            let mut passthrough: std::borrow::Cow<[u8]> = match graphics.sniff(raw) {
                                 Sniffed::Plain(b) => std::borrow::Cow::Borrowed(b),
                                 Sniffed::Segments(segs) => {
                                     let mut pass = Vec::new();
@@ -2373,8 +2373,11 @@ impl DaemonPane {
                             let mut st = state.lock().unwrap();
                             let facts_before = may_change_facts.then(|| observed_facts(&st));
                             let previous_activity = st.last_terminal_activity_ms;
-                            st.ring.append(bytes);
-                            fan_out_output(&mut st, bytes, frames, &gate);
+                            let defer_output = !signals.agent_events.is_empty();
+                            if !defer_output {
+                                st.ring.append(bytes);
+                                fan_out_output(&mut st, bytes, std::mem::take(&mut frames), &gate);
+                            }
                             // The probe was taken before parsing these hooks;
                             // the hook and shell lifecycle must have the last word.
                             if let Some(agent) = agent {
@@ -2388,7 +2391,23 @@ impl DaemonPane {
                             if let Some(remote) = remote {
                                 apply_remote_context(&mut st, remote);
                             }
-                            let (agent_ended, command_started) = apply_signals(&mut st, signals);
+                            let (agent_ended, command_started, rejected) = apply_signals(&mut st, signals);
+                            if !rejected.is_empty() {
+                                suppress_markers(passthrough.to_mut(), 0, &rejected);
+                                let mut offset = 0;
+                                for frame in &mut frames {
+                                    if let GraphicsFrame::Output(text) = frame {
+                                        let len = text.len();
+                                        suppress_markers(text, offset, &rejected);
+                                        offset += len;
+                                    }
+                                }
+                            }
+                            let bytes: &[u8] = &passthrough;
+                            if defer_output {
+                                st.ring.append(bytes);
+                                fan_out_output(&mut st, bytes, frames, &gate);
+                            }
                             if st.agent.is_none() {
                                 output_activity = None;
                             } else {
@@ -2559,6 +2578,9 @@ impl DaemonPane {
         {
             return;
         }
+        if agent == crate::core::cli_agent::CLIAgent::Codex {
+            session.reset_on_codex_switch(id.as_deref());
+        }
         session.session_id = id;
         session.unstarted = false;
         if session.session_id.is_none() {
@@ -2605,10 +2627,8 @@ impl DaemonPane {
         Ok(())
     }
 
-    pub(super) fn owns_codex_hook(&self, pid: u32) -> bool {
-        self.pty()
-            .and_then(|pty| pty.shell_pid)
-            .is_some_and(|shell| crate::daemon::procinfo::local_codex_hook(pid, shell))
+    pub(super) fn shell_pid(&self) -> Option<u32> {
+        self.pty()?.shell_pid
     }
 
     pub fn codex_candidate(&self) -> CodexCandidate {
@@ -3398,7 +3418,8 @@ fn agent_facts_changed(
 /// if no process ever started, or it started and ended in this same read,
 /// that invalidates a resume seeded only in the machine tree. The second
 /// result marks a command starting, which dismisses a pending user choice.
-fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
+/// The final result identifies rejected hooks to omit from output and replay.
+fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool, Vec<AgentMarker>) {
     if let Some(cwd) = signals.cwd {
         if st.cwd.as_ref() != Some(&cwd) {
             notify(st, DaemonMsg::Cwd(cwd.clone()));
@@ -3441,7 +3462,7 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
             },
         );
     }
-    let session_ended = apply_agent_signals(st, signals.agent_events, signals.notification);
+    let result = apply_agent_signals(st, signals.agent_events, signals.notification);
     let command_finished = command_finished && st.shell.at_prompt;
     if command_finished {
         let had_session = st.agent_session.is_some();
@@ -3450,7 +3471,16 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
             notify(st, DaemonMsg::AgentStatus(None));
         }
     }
-    (command_finished || session_ended, command_started)
+    let rejected = result
+        .rejected
+        .into_iter()
+        .map(|i| signals.agent_markers[i])
+        .collect();
+    (
+        command_finished || result.session_ended,
+        command_started,
+        rejected,
+    )
 }
 
 fn end_agent(st: &mut PaneState) {
@@ -3490,8 +3520,8 @@ fn apply_agent_signals(
     st: &mut PaneState,
     events: Vec<crate::core::cli_agent::AgentEvent>,
     notification: Option<String>,
-) -> bool {
-    apply_agent_events(st, events, notification, AgentEventOrigin::Terminal).session_ended
+) -> AgentSignalResult {
+    apply_agent_events(st, events, notification, AgentEventOrigin::Terminal)
 }
 
 pub(super) enum AgentEventOrigin<'a> {
@@ -3502,8 +3532,74 @@ pub(super) enum AgentEventOrigin<'a> {
 
 #[derive(Default)]
 struct AgentSignalResult {
-    accepted: bool,
+    rejected: Vec<usize>,
     session_ended: bool,
+}
+
+fn accepts_agent_event(
+    st: &PaneState,
+    event: &crate::core::cli_agent::AgentEvent,
+    origin: &AgentEventOrigin<'_>,
+) -> bool {
+    use crate::core::cli_agent::{AgentEventKind, AgentStatus, CLIAgent};
+
+    let same_agent = event.agent.is_none() || event.agent == st.agent;
+    let active = st
+        .agent_session
+        .as_ref()
+        .and_then(|s| s.session_id.as_deref());
+    let incoming = event.session_id.as_deref();
+    let different = active.zip(incoming).is_some_and(|(a, b)| a != b);
+    if matches!(origin, AgentEventOrigin::Terminal)
+        && active.is_some()
+        && event.agent == Some(CLIAgent::Codex)
+        && (!same_agent || incoming.is_none())
+    {
+        // A fallback with no conversation ID cannot stop or redirect a
+        // known session. It cannot evict a different agent either.
+        return false;
+    }
+    if event.kind == AgentEventKind::SessionEnd {
+        return st.agent.is_some() && same_agent && !different;
+    }
+    if event.kind != AgentEventKind::SessionStart {
+        // Delayed hooks cannot reclaim a replaced or ended conversation.
+        return !different
+            && (st.agent.is_none() || same_agent)
+            && !st
+                .ended_agent
+                .as_ref()
+                .is_some_and(|(agent, _)| event.agent.is_none_or(|reported| reported == *agent));
+    }
+    if st.agent.is_some() && !same_agent {
+        return incoming.is_some();
+    }
+    if st.agent != Some(CLIAgent::Codex) || active.is_none() || incoming == active {
+        return true;
+    }
+    if incoming.is_none() {
+        return false;
+    }
+    if matches!(origin, AgentEventOrigin::Process) {
+        return true;
+    }
+    // An inherited terminal or shared server cannot identify which client
+    // resumed history. Only allow /new after the current turn has ended.
+    let Some(session) = &st.agent_session else {
+        return false;
+    };
+    if event.source.as_deref() != Some("clear")
+        || matches!(session.status, AgentStatus::Working | AgentStatus::Waiting)
+    {
+        return false;
+    }
+    // Socket routing already matched the directory and rechecked the snapshot.
+    matches!(origin, AgentEventOrigin::SharedCodex(_))
+        || session
+            .cwd
+            .as_deref()
+            .or(st.cwd.as_deref())
+            .is_none_or(|cwd| event.cwd.as_deref().is_some_and(|next| same_dir(cwd, next)))
 }
 
 fn apply_agent_events(
@@ -3512,7 +3608,7 @@ fn apply_agent_events(
     notification: Option<String>,
     origin: AgentEventOrigin<'_>,
 ) -> AgentSignalResult {
-    use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus, CLIAgent};
+    use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus};
 
     let mut result = AgentSignalResult::default();
     if events.is_empty() && notification.is_none() {
@@ -3521,70 +3617,16 @@ fn apply_agent_events(
     let before = st.agent_session.clone();
     let mut activity = None;
 
-    for event in &events {
-        let active = st
-            .agent_session
-            .as_ref()
-            .and_then(|s| s.session_id.as_deref());
-        let same_session = match (event.session_id.as_deref(), active) {
-            (Some(event), Some(active)) => event == active,
-            _ => true,
-        };
-        let same_agent = event.agent.is_none() || event.agent == st.agent;
-
+    for (index, event) in events.iter().enumerate() {
+        if !accepts_agent_event(st, event, &origin) {
+            result.rejected.push(index);
+            continue;
+        }
         if event.kind == AgentEventKind::SessionEnd {
-            // A hook can arrive after another agent has already replaced the
-            // process in this pane. Only the session that still owns the row
-            // may remove it; a late Claude shutdown must not erase Cursor.
-            if st.agent.is_some() && same_agent && same_session {
-                end_agent(st);
-                result.accepted = true;
-                result.session_ended = true;
-            }
+            end_agent(st);
+            result.session_ended = true;
             continue;
         }
-
-        // A new session must start explicitly before it can replace a known
-        // owner. Delayed status hooks from the previous session cannot take
-        // its identity or conversation id back. A legacy hook that lost its
-        // payload cannot establish a replacement session without its id.
-        let starts_session =
-            event.kind == AgentEventKind::SessionStart && event.session_id.is_some();
-        if (event.kind != AgentEventKind::SessionStart && !same_session)
-            || (st.agent.is_some() && !same_agent && !starts_session)
-        {
-            continue;
-        }
-
-        // A terminal fallback can carry the shared server's inherited pane.
-        // A shared resume can also be a separate client starting up.
-        if event.kind == AgentEventKind::SessionStart
-            && st.agent == Some(CLIAgent::Codex)
-            && same_agent
-            && active.is_some()
-            && event.session_id.as_deref() != active
-        {
-            let switch = match origin {
-                AgentEventOrigin::Process => true,
-                AgentEventOrigin::SharedCodex(_) => event.source.as_deref() == Some("clear"),
-                AgentEventOrigin::Terminal => {
-                    matches!(event.source.as_deref(), Some("clear" | "resume"))
-                }
-            };
-            if !starts_session || !switch {
-                continue;
-            }
-        }
-
-        if event.kind != AgentEventKind::SessionStart
-            && st
-                .ended_agent
-                .as_ref()
-                .is_some_and(|(agent, _)| event.agent.is_none_or(|reported| reported == *agent))
-        {
-            continue;
-        }
-        result.accepted = true;
         st.ended_agent = None;
 
         if let Some(agent) = event.agent
@@ -3673,16 +3715,32 @@ pub struct CodexCandidate {
 
 impl CodexCandidate {
     fn from_state(st: &PaneState) -> Self {
+        use super::procinfo::{CodexLaunch, codex_launch};
+        let launch = codex_launch(st.agent_argv.as_deref().unwrap_or_default());
+        let directory = match launch {
+            CodexLaunch::Client {
+                directory: Some(dir),
+            } => {
+                let path = Path::new(dir);
+                if path.is_absolute() {
+                    Some(path.to_owned())
+                } else {
+                    st.cwd.as_ref().map(|cwd| cwd.join(path))
+                }
+            }
+            _ => st.cwd.clone(),
+        };
         Self {
             pane: st.id,
             runs_codex: st.alive
                 && st.remote.is_none()
+                && !matches!(launch, CodexLaunch::SharedServer)
                 && st.agent == Some(crate::core::cli_agent::CLIAgent::Codex),
             cwd: st
                 .agent_session
                 .as_ref()
                 .and_then(|s| s.cwd.clone())
-                .or_else(|| st.cwd.clone()),
+                .or(directory),
             session: st.agent_session.as_ref().and_then(|s| s.session_id.clone()),
         }
     }
@@ -3707,17 +3765,10 @@ pub fn codex_report_target(
     }
     let cwd = event.cwd.as_deref()?;
     let cleared = event.source.as_deref() == Some("clear");
-    let mut here = codex()
-        .filter(|p| p.cwd.as_deref().is_some_and(|c| same_dir(c, cwd)))
-        .peekable();
-    if here.peek().is_none() && !cleared {
-        // codex -C may start outside the shell directory. Never widen the
-        // search to an existing session, even if it is the only Codex pane.
-        let mut fresh = codex().filter(|p| p.session.is_none());
-        let owner = fresh.next()?;
-        return fresh.next().is_none().then_some(owner.pane);
-    }
-    let mut eligible = here.filter(|p| p.session.is_some() == cleared);
+    // A lone unbound pane elsewhere is not evidence of a -C launch.
+    let mut eligible = codex()
+        .filter(|p| p.session.is_some() == cleared)
+        .filter(|p| p.cwd.as_deref().is_some_and(|c| same_dir(c, cwd)));
     let owner = eligible.next()?;
     eligible.next().is_none().then_some(owner.pane)
 }
@@ -3740,7 +3791,10 @@ fn apply_socket_agent_event(
     }
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
-    if !apply_agent_events(st, vec![event], None, origin).accepted {
+    if !apply_agent_events(st, vec![event], None, origin)
+        .rejected
+        .is_empty()
+    {
         return Ok(());
     }
     // The GUI's conversation outline scans these markers. Record and deliver
@@ -3803,6 +3857,10 @@ fn apply_agent(
     st: &mut PaneState,
     detected: Option<(crate::core::cli_agent::CLIAgent, Vec<String>)>,
 ) {
+    let detected = detected.filter(|(agent, argv)| {
+        *agent != crate::core::cli_agent::CLIAgent::Codex
+            || !super::procinfo::codex_shared_server(argv)
+    });
     if let (Some((ended, previous)), Some((agent, argv))) = (&st.ended_agent, &detected)
         && ended == agent
         && (argv.is_empty() || previous.as_ref().is_none_or(|previous| previous == argv))
@@ -4298,7 +4356,33 @@ struct SniffSignals {
     title: Option<String>,
     shell: Vec<ShellState>,
     agent_events: Vec<crate::core::cli_agent::AgentEvent>,
+    agent_markers: Vec<AgentMarker>,
     notification: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct AgentMarker {
+    // None if the sequence began in a previous PTY read.
+    start: Option<usize>,
+    end: usize,
+}
+
+/// Keep the outline and reattachment stream consistent with accepted hooks.
+/// Offsets refer to the text stream, which may span inline graphics frames.
+fn suppress_markers(bytes: &mut Vec<u8>, offset: usize, rejected: &[AgentMarker]) {
+    let end = offset + bytes.len();
+    for marker in rejected.iter().rev() {
+        let start = marker.start.unwrap_or(0).max(offset);
+        let stop = marker.end.min(end);
+        if start >= stop {
+            continue;
+        }
+        bytes.drain(start - offset..stop - offset);
+        if marker.start.is_none() && offset == 0 {
+            // Cancel an unfinished OSC, even if all its JSON already went out.
+            bytes.splice(..0, *b"\x18\x1b\\");
+        }
+    }
 }
 
 struct OscSniffer {
@@ -4331,7 +4415,7 @@ impl OscSniffer {
         let clink_prompt_seen = &mut self.clink_prompt_seen;
         let cmd_command_pending = &mut self.cmd_command_pending;
         let osc133_prompt_start = &mut self.osc133_prompt_start;
-        self.tok.feed(bytes, |payload| {
+        self.tok.feed_at(bytes, |end, payload| {
             if let Some(path) = parse_osc7(payload) {
                 signals.cwd = Some(path);
             } else if let Some((path, hitty_cmd_prompt)) = parse_osc9_cwd_report(payload) {
@@ -4385,6 +4469,11 @@ impl OscSniffer {
                     }
                 }
             } else if let Some(event) = crate::core::cli_agent::parse_agent_event(payload) {
+                let terminator = if bytes[end - 1] == 7 { 1 } else { 2 };
+                signals.agent_markers.push(AgentMarker {
+                    start: end.checked_sub(2 + payload.len() + terminator),
+                    end,
+                });
                 signals.agent_events.push(event);
             } else if let Some((title, body)) = crate::core::osc::parse_notification(payload) {
                 if title.as_deref() != Some(crate::core::cli_agent::AGENT_EVENT_SENTINEL) {
@@ -10233,15 +10322,34 @@ mod tests {
             None,
             "a directory no pane runs Codex in leaves every fresh pane in the running"
         );
-        let elsewhere = [
+        let mut elsewhere = [
             pane(1, true, "/work/a", Some("s-a")),
             pane(2, true, "/home", None),
         ];
+        let start = event(Some("s-b"), "/work/b", false);
         assert_eq!(
-            codex_report_target(&elsewhere, &event(Some("s-b"), "/work/b", false),),
-            Some(2),
-            "codex -C: the one Codex pane yet to report, not the app-server's"
+            codex_report_target(&elsewhere, &start),
+            None,
+            "an unrelated launch cannot claim the last unbound pane"
         );
+        for args in ["-C /work/b", "--cd=/work/b", "--cd /work/b"] {
+            let mut st = test_state(true);
+            st.id = 2;
+            st.cwd = Some("/home".into());
+            apply_agent(
+                &mut st,
+                Some((
+                    crate::core::cli_agent::CLIAgent::Codex,
+                    crate::core::cli_agent::command_argv(&format!("codex {args}")),
+                )),
+            );
+            elsewhere[1] = CodexCandidate::from_state(&st);
+            assert_eq!(codex_report_target(&elsewhere, &start), Some(2), "{args}");
+            assert_eq!(
+                codex_report_target(&elsewhere, &event(Some("other"), "/home", false)),
+                None
+            );
+        }
 
         let twins = [
             pane(6, true, "/work/d", None),
@@ -10292,17 +10400,90 @@ mod tests {
         ).unwrap();
         apply_agent_signals(&mut state, vec![prompt], None);
         let before = state.agent_session.clone();
+        for kind in ["stop", "session-end", "notification", "prompt-submit"] {
+            let body = serde_json::json!({"agent":"codex","event":kind,"cwd":"/work/other"});
+            let event = parse_agent_event_body(body.to_string().as_bytes()).unwrap();
+            apply_agent_signals(&mut state, vec![event], None);
+            assert_eq!(state.agent_session, before, "unidentified {kind}");
+        }
         let mut start = parse_agent_event_body(
             br#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/other","source":"startup"}"#,
         ).unwrap();
-        apply_agent_signals(&mut state, vec![start.clone()], None);
-        assert_eq!(state.agent_session, before);
-        start.source = Some("clear".into());
-        apply_agent_signals(&mut state, vec![start], None);
+        for reason in ["startup", "resume", "clear"] {
+            start.source = Some(reason.into());
+            apply_agent_signals(&mut state, vec![start.clone()], None);
+            assert_eq!(state.agent_session, before, "{reason}");
+        }
+        let candidate = CodexCandidate::from_state(&state);
+        let gate = OutputGate::new();
+        let clear = r#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/plain","source":"clear"}"#;
+        apply_socket_agent_event(
+            &mut state,
+            clear,
+            &gate,
+            AgentEventOrigin::SharedCodex(&candidate),
+        )
+        .unwrap();
+        assert_eq!(
+            state.agent_session, before,
+            "clear in another client during a turn"
+        );
+        assert!(state.ring.flatten().is_empty());
+        apply_socket_agent_event(&mut state, clear, &gate, AgentEventOrigin::Process).unwrap();
         assert_eq!(
             state.agent_session.unwrap().session_id.as_deref(),
             Some("nested")
         );
+    }
+
+    #[test]
+    fn rejected_codex_markers_never_reset_the_replayed_outline() {
+        use crate::core::agent_hooks::hook_sequence;
+        let owner =
+            hook_sequence(r#"{"agent":"codex","event":"prompt-submit","session_id":"owner"}"#);
+        let other = hook_sequence(
+            r#"{"agent":"codex","event":"session-start","session_id":"foreign","source":"resume"}"#,
+        );
+        let stop = hook_sequence(r#"{"agent":"codex","event":"stop","session_id":"owner"}"#);
+        for split in 0..=other.len() {
+            let mut st = test_state(true);
+            let mut sniffer = OscSniffer::new();
+            let mut output = Vec::new();
+            for mut chunk in [
+                [owner.as_slice(), b"left", &other[..split]].concat(),
+                [&other[split..], b"right", stop.as_slice()].concat(),
+            ] {
+                let (_, _, rejected) = apply_signals(&mut st, sniffer.feed(&chunk));
+                suppress_markers(&mut chunk, 0, &rejected);
+                output.extend(chunk);
+            }
+            let replay = OscSniffer::new().feed(&output);
+            assert_eq!(replay.agent_events.len(), 2, "split at {split}");
+            assert!(
+                replay
+                    .agent_events
+                    .iter()
+                    .all(|e| e.session_id.as_deref() == Some("owner"))
+            );
+            assert!(output.starts_with(&[owner.as_slice(), b"left"].concat()));
+            assert!(output.ends_with(&[b"right".as_slice(), &stop].concat()));
+        }
+    }
+
+    #[test]
+    fn switching_codex_conversations_drops_the_previous_directory_and_activity() {
+        let mut st = test_state(true);
+        let gate = OutputGate::new();
+        for body in [
+            r#"{"agent":"codex","event":"tool-complete","session_id":"old","cwd":"/old"}"#,
+            r#"{"agent":"codex","event":"session-start","session_id":"new","source":"resume"}"#,
+        ] {
+            apply_socket_agent_event(&mut st, body, &gate, AgentEventOrigin::Process).unwrap();
+        }
+        let session = st.agent_session.unwrap();
+        assert_eq!(session.session_id.as_deref(), Some("new"));
+        assert_eq!(session.cwd, None);
+        assert_eq!(session.activity, 0);
     }
 
     #[test]

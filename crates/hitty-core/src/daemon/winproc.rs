@@ -136,6 +136,14 @@ where
                 agent = CLIAgent::detect_from_image_path_with(&path, custom);
             }
             if let Some(agent) = agent {
+                // A background server is not a fresh client in the shell's
+                // directory. It can outlive the client that launched it.
+                if agent == CLIAgent::Codex
+                    && process_argv(pid)
+                        .is_some_and(|argv| super::procinfo::codex_shared_server(&argv))
+                {
+                    continue;
+                }
                 // ToolHelp does not expose the command line. An invented argv is
                 // unsafe to replay for session resume (especially interpreter
                 // wrappers), so this probe reports identity only.
