@@ -1,0 +1,242 @@
+{
+  "engine": "herdr-core",
+  "build": {
+    "source": "d08ed46734d53e3f347eee0fbcad6100c59d4bdb",
+    "source_dirty": false,
+    "build": "cargo build --locked -j 4 --features markdown-visual-tests --bin hitty-app --bin hitty --bin hitty-server",
+    "files": [
+      {
+        "name": "hitty-app.exe",
+        "size": 174067712,
+        "sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+      },
+      {
+        "name": "hitty.exe",
+        "size": 15637504,
+        "sha256": "d8b02df299bb28677f7fb44b3d2b46156ff9bac1bf7b098a7cf5fcd898842a59"
+      },
+      {
+        "name": "hitty-server.exe",
+        "size": 29479424,
+        "sha256": "4b2203b99da3d8609d6a3866c84d99802e86caf46e34db88c5aaaf0c662cc5e5"
+      },
+      {
+        "name": "conpty.dll",
+        "size": 109920,
+        "sha256": "39fba2713e2495117b1591ae8c32a3b904bea7aa66069cf7815e2844c76d75d8"
+      },
+      {
+        "name": "OpenConsole.exe",
+        "size": 1066296,
+        "sha256": "b7fd936c2668b87b9ecf7b3366dc6568afc1c6f981874cba3e955a1c35cf8160"
+      }
+    ],
+    "app": "D:\\gh-prj\\hitty-gui-binaries-20261129-d08ed46\\hitty-app.exe",
+    "app_sha256": "7f358a702864dec1444fb34bffc99586a73e2129ee0ac4cd7d38ef57c65ba660"
+  },
+  "source_hashes": {
+    "init.bat": "78ea11ada9c761b223667cdcd856be98e4cb835e2ff96223c94b22171c0d4d34",
+    "bin/cexec.cmd": "07698fd68f21754bfbe345b90b50fe341f322059119dbe39e70c2808b5cb217b",
+    "lib/lib_base.cmd": "c32536180528b831d0a6be520078d3350a3e118ab9d1bd94451d7fa448efb3ed",
+    "lib/lib_console.cmd": "1d9d52542ef2bcaf94871b7c7d4d7bd7df0254c182f2856672cc655bad620372",
+    "lib/lib_git.cmd": "4dca3bfdd14621d5a808eda9000b16e28122f28a2a951e4e70e11207922d37b3",
+    "lib/lib_path.cmd": "7e28cb30171c3fc718363fee286eaf45882e44fac366b7cd8d94e9108b711d1f",
+    "lib/lib_profile.cmd": "7ace24034a56e60abb8906b70a2c525615c7312af9d9534a812e86f3a1fd6db9",
+    "clink.lua": "6fcb7c85e9db0f7ac0836443b008cfb1ea928771cefca632873be11185487a0d"
+  },
+  "input_path": "production GPUI KeyDown and TerminalView::paste",
+  "ime": "not exercised by Unicode paste",
+  "checks": [
+    "visible input delivery error",
+    "same terminal reconnect",
+    "same live core process",
+    "no input replay"
+  ],
+  "transport": {
+    "status": "passed",
+    "before": {
+      "engine": "herdr-core",
+      "terminal": "t1",
+      "owner": "202b46046582a622",
+      "connection": "connected"
+    },
+    "after": {
+      "engine": "herdr-core",
+      "terminal": "t1",
+      "owner": "202b46046582a622",
+      "connection": "connected"
+    },
+    "core_before": {
+      "core": {
+        "id": "cdf60a965eee417a8cc23d6ba272a923",
+        "name": "laptop-3dn11hrk"
+      },
+      "finished": 0,
+      "holder": {
+        "current": true,
+        "instance": "61345e2121f11b8c75ef5d307fabee95",
+        "pid": 2980,
+        "terminals": 1
+      },
+      "holders": [
+        {
+          "current": true,
+          "instance": "61345e2121f11b8c75ef5d307fabee95",
+          "pid": 2980,
+          "terminals": 1
+        }
+      ],
+      "installed_by": null,
+      "keeps_running_after_logout": null,
+      "live": 1,
+      "logout_linger_user": null,
+      "pid": 28432,
+      "uptime_ms": 6790,
+      "version": "0.1.21"
+    },
+    "core_during": {
+      "core": {
+        "id": "cdf60a965eee417a8cc23d6ba272a923",
+        "name": "laptop-3dn11hrk"
+      },
+      "finished": 0,
+      "holder": {
+        "current": true,
+        "instance": "61345e2121f11b8c75ef5d307fabee95",
+        "pid": 2980,
+        "terminals": 1
+      },
+      "holders": [
+        {
+          "current": true,
+          "instance": "61345e2121f11b8c75ef5d307fabee95",
+          "pid": 2980,
+          "terminals": 1
+        }
+      ],
+      "installed_by": null,
+      "keeps_running_after_logout": null,
+      "live": 1,
+      "logout_linger_user": null,
+      "pid": 28432,
+      "uptime_ms": 15905,
+      "version": "0.1.21"
+    },
+    "terminal_before": {
+      "address": "t1",
+      "argv": [
+        "cmd.exe",
+        "/k",
+        "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\cmder\\config\\hitty-startup\\hitty-init.cmd"
+      ],
+      "cols": 93,
+      "created_ms": 1795955792355,
+      "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+      "die_with_parent": false,
+      "exit_code": null,
+      "finished_ms": null,
+      "foreground": {
+        "argv": [
+          "C:\\Windows\\system32\\cmd.exe",
+          "/k",
+          "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\cmder\\config\\hitty-startup\\hitty-init.cmd"
+        ],
+        "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+        "name": "cmd.exe",
+        "pid": 19232
+      },
+      "identity": "hitty 0.5.5",
+      "keep": false,
+      "labels": {
+        "hitty.integration": "D:\\gh-prj\\hitty-build-20261129\\tmp-gui\\hitty-cmd-22936-0",
+        "hitty.owner": "202b46046582a622",
+        "hitty.pane": "%1",
+        "hitty.ws": "3928ccd6-0091-42eb-8ea1-ae4ab47d7f73"
+      },
+      "name": null,
+      "notify": false,
+      "parent": null,
+      "pid": 19232,
+      "reason": null,
+      "reported": false,
+      "rm": false,
+      "rows": 31,
+      "screen": "exact",
+      "signal": null,
+      "state": "live",
+      "status": null,
+      "status_ms": null,
+      "template": null,
+      "title": "C:\\Windows\\system32\\cmd.exe - D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\cmder\\config\\hitty-startup\\hitty-init.cmd",
+      "turn": 0
+    },
+    "terminal_after": {
+      "address": "t1",
+      "argv": [
+        "cmd.exe",
+        "/k",
+        "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\cmder\\config\\hitty-startup\\hitty-init.cmd"
+      ],
+      "cols": 93,
+      "created_ms": 1795955792355,
+      "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+      "die_with_parent": false,
+      "exit_code": null,
+      "finished_ms": null,
+      "foreground": {
+        "argv": [
+          "C:\\Windows\\system32\\cmd.exe",
+          "/k",
+          "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\cmder\\config\\hitty-startup\\hitty-init.cmd"
+        ],
+        "cwd": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\project",
+        "name": "cmd.exe",
+        "pid": 19232
+      },
+      "identity": "hitty 0.5.5",
+      "keep": false,
+      "labels": {
+        "hitty.integration": "D:\\gh-prj\\hitty-build-20261129\\tmp-gui\\hitty-cmd-22936-0",
+        "hitty.owner": "202b46046582a622",
+        "hitty.pane": "%1",
+        "hitty.ws": "3928ccd6-0091-42eb-8ea1-ae4ab47d7f73"
+      },
+      "name": null,
+      "notify": false,
+      "parent": null,
+      "pid": 19232,
+      "reason": null,
+      "reported": false,
+      "rm": false,
+      "rows": 31,
+      "screen": "exact",
+      "signal": null,
+      "state": "live",
+      "status": null,
+      "status_ms": null,
+      "template": null,
+      "title": "C:\\Windows\\system32\\cmd.exe - D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\cmder\\config\\hitty-startup\\hitty-init.cmd",
+      "turn": 0
+    },
+    "terminated_transport": {
+      "ProcessId": 8496,
+      "ParentProcessId": 26320,
+      "ExecutablePath": "C:\\Users\\cloudy\\AppData\\Local\\Programs\\herdr-core\\hc.exe",
+      "CommandLine": "\"C:\\Users\\cloudy\\AppData\\Local\\Programs\\herdr-core\\hc.exe\" connect"
+    },
+    "gate": {
+      "ProcessId": 26320,
+      "ParentProcessId": 22936,
+      "ExecutablePath": "D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\connect-gate\\herdr-connect-gate.exe",
+      "CommandLine": "\"D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\connect-gate\\herdr-connect-gate.exe\" connect"
+    },
+    "daemon": {
+      "ProcessId": 22936,
+      "ParentProcessId": 20688,
+      "ExecutablePath": "D:\\gh-prj\\hitty-gui-binaries-20261129-d08ed46\\hitty-app.exe",
+      "CommandLine": "\"D:\\gh-prj\\hitty-gui-binaries-20261129-d08ed46\\hitty-app.exe\" --daemon --config-dir D:\\gh-prj\\hitty-gui-disconnect-20261129-02\\profile"
+    },
+    "failed_command_side_effect": "absent after recovery"
+  },
+  "status": "passed"
+}

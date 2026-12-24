@@ -1,0 +1,254 @@
+{
+  "codex_hooks_enabled": true,
+  "hook_commands_all_fixture_binary": true,
+  "hook_count": 3,
+  "transcripts": [
+    {
+      "file": "rollout-2026-11-29T20-25-53-01a22744-d8ec-7883-8933-944cdeae562f.jsonl",
+      "sha256": "60d017f784c9febd5ac4801550fc8b76663c2deeb888341814237a6aef0248e3",
+      "responses": [
+        {
+          "bytes": 27,
+          "sha256": "d6c93dcf1e4447732cba2127fca51b7aec53f33cf9dddeac74658ecce2a2a049",
+          "phase": "final_answer",
+          "text": "HITTY_REAL_CODEX_A_20261129"
+        }
+      ],
+      "session_id": "01a22744-d8ec-7883-8933-944cdeae562f",
+      "source": "cli"
+    },
+    {
+      "file": "rollout-2026-11-29T21-08-13-01a2276b-9ca7-7643-8500-cdd87608e5bd.jsonl",
+      "sha256": "98907f93ba2505c59fb467475a8d072544f5968e51f0aba49a256f755de25956",
+      "responses": [
+        {
+          "bytes": 38,
+          "sha256": "d07c0b93308bed6cef4be18e420744974f8e191aaaae2c0f4a1bcc33907100e6",
+          "phase": "final_answer",
+          "text": "HITTY_REPLACEMENT_NEW_SESSION_20261129"
+        }
+      ],
+      "session_id": "01a2276b-9ca7-7643-8500-cdd87608e5bd",
+      "source": "cli"
+    },
+    {
+      "file": "rollout-2026-11-29T21-18-17-01a22774-d25b-7ff2-ac84-230441a64616.jsonl",
+      "sha256": "14904d0bd5d0e3758d64886f0f546f8d2268301709b5439969c04276cc686d9d",
+      "responses": [
+        {
+          "bytes": 29,
+          "sha256": "1b5ba3d2cce9dfab381943704877978fd21b6be62930bcb1acac27e6ac8b702a",
+          "phase": "final_answer",
+          "text": "HITTY_D2_NEW_SESSION_20261129"
+        },
+        {
+          "bytes": 74,
+          "sha256": "30aaac1f4d09f2fcde151a7cae7b128da736903b1547311e8904eeaeab2c574b",
+          "phase": "commentary"
+        }
+      ],
+      "session_id": "01a22774-d25b-7ff2-ac84-230441a64616",
+      "source": "cli"
+    },
+    {
+      "file": "rollout-2026-11-29T21-32-32-01a22781-de2e-7ad0-b41c-9316853d9157.jsonl",
+      "sha256": "bca11b1ce3f447cc47b101eed39468e86ee035f6a280d9f9bb721b95e8186f5f",
+      "responses": [
+        {
+          "bytes": 38,
+          "sha256": "590ca8eea357fa343eea0ee5331b7eae9666a14928c19c9c283409a52be66167",
+          "phase": "final_answer",
+          "text": "HITTY_CORRECTED_DRAFT_SESSION_20261129"
+        },
+        {
+          "bytes": 8889,
+          "sha256": "ca41d4e70c834e2139fe78fe0061f99b6a9a0f157eacd2601c90ee5dbf41cbac",
+          "phase": "final_answer",
+          "manual_numeric_answer_exact": true
+        }
+      ],
+      "session_id": "01a22781-de2e-7ad0-b41c-9316853d9157",
+      "source": "cli"
+    },
+    {
+      "file": "rollout-2026-11-29T21-32-33-01a22781-e4e6-7500-aad4-00130a79e7c5.jsonl",
+      "sha256": "e85a5f4873d59d648fd7baccc671e0cfa797ef3e07b3831fc3ad3f54c9d904be",
+      "responses": [
+        {
+          "bytes": 23,
+          "sha256": "55570fe1d81671e0dd8c94a018b2a26f5c13b59d6568e965f096a0e4b3677193",
+          "phase": "final_answer",
+          "text": "HITTY_SHARED_A_20261129"
+        }
+      ],
+      "session_id": "01a22781-e4e6-7500-aad4-00130a79e7c5",
+      "source": "vscode"
+    },
+    {
+      "file": "rollout-2026-11-29T21-32-59-01a22782-4a7a-7a50-9754-38db302b1735.jsonl",
+      "sha256": "ed77e94b9ba48ccd6642e030c0f0b4e8b62eafe2541065a29bb1d78989584d73",
+      "responses": [
+        {
+          "bytes": 23,
+          "sha256": "acfdf347ffc60ec70618146b9c230212c90e2ad50dac7485f9d4820fe70faa86",
+          "phase": "final_answer",
+          "text": "HITTY_SHARED_B_20261129"
+        }
+      ],
+      "session_id": "01a22782-4a7a-7a50-9754-38db302b1735",
+      "source": "vscode"
+    },
+    {
+      "file": "rollout-2026-11-29T21-40-20-01a22789-02d8-7062-99c5-7ca4b0a8a89f.jsonl",
+      "sha256": "29ff22e2ae7a40f1ab60c086176bf666d3af02be007af9196b17e8665a3a207c",
+      "responses": [
+        {
+          "bytes": 32,
+          "sha256": "105b7ba0175b7d529376eaf128a62005d72240d2527a04af6e78f4728227e660",
+          "phase": "final_answer",
+          "text": "HITTY_SHARED_DISTINCT_A_20261129"
+        }
+      ],
+      "session_id": "01a22789-02d8-7062-99c5-7ca4b0a8a89f",
+      "source": "vscode"
+    },
+    {
+      "file": "rollout-2026-11-29T21-40-21-01a22789-0687-7be1-8d28-77b812c5246f.jsonl",
+      "sha256": "dea15e8262d3c0b1e7d30e1a2a5c6ffa4eeb08bbe0fad501fb562b62d5ba9702",
+      "responses": [
+        {
+          "bytes": 32,
+          "sha256": "55b72ea67dbce447fda0cc8b2e01199279d22a35a5d72db4f6e855946d8bfe6b",
+          "phase": "final_answer",
+          "text": "HITTY_SHARED_DISTINCT_B_20261129"
+        }
+      ],
+      "session_id": "01a22789-0687-7be1-8d28-77b812c5246f",
+      "source": "vscode"
+    }
+  ],
+  "refused_markers_present_in_transcripts": {
+    "HITTY_MUST_NOT_TYPE_WHILE_WORKING_20261129": false,
+    "HITTY_MUST_NOT_TYPE_AT_PERMISSION_20261129": false,
+    "HITTY_MUST_NOT_ENTER_HUMAN_DRAFT_20261129": false
+  },
+  "shared_hook_log_entries": [
+    {
+      "ts": 1795959727,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959727,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959726,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959726,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959711,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959711,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959711,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959710,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959710,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959710,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959710,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959710,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    },
+    {
+      "ts": 1795959377,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/completed targeted_connections=1",
+      "process_uuid": "pid:22316:8e538e1f-4d59-46b4-8cd2-afabe998b264"
+    },
+    {
+      "ts": 1795959376,
+      "target": "codex_app_server::outgoing_message",
+      "thread_id": null,
+      "body": "app-server event: hook/started targeted_connections=1",
+      "process_uuid": "pid:22316:8e538e1f-4d59-46b4-8cd2-afabe998b264"
+    }
+  ],
+  "shared_thread_log_processes": [
+    [
+      "01a22781-e4e6-7500-aad4-00130a79e7c5",
+      "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    ],
+    [
+      "01a22782-4a7a-7a50-9754-38db302b1735",
+      "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    ],
+    [
+      "01a22789-02d8-7062-99c5-7ca4b0a8a89f",
+      "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    ],
+    [
+      "01a22789-0687-7be1-8d28-77b812c5246f",
+      "pid:20656:90ba68e2-3c9f-4d88-ba72-9aa5ba4c8db6"
+    ]
+  ],
+  "note": "Transcript hashes cover private setup as well. Only the corrected exact ask is an ask acceptance pass; manual and shared answers do not establish correlated ask completion."
+}

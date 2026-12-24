@@ -143,6 +143,18 @@ pub fn pane_table(machine: &Machine, only: Option<WorkspaceId>) -> String {
                     record
                         .map(|r| if r.live { "yes" } else { "no" }.to_string())
                         .unwrap_or_else(|| "?".to_string()),
+                    record
+                        .map(|r| r.runtime.engine.clone())
+                        .unwrap_or_else(|| "?".into()),
+                    record
+                        .and_then(|r| r.runtime.terminal.clone())
+                        .unwrap_or_else(|| "-".into()),
+                    record
+                        .and_then(|r| r.runtime.connection.clone())
+                        .unwrap_or_else(|| "-".into()),
+                    record
+                        .and_then(|r| r.runtime.fallback_reason.clone())
+                        .unwrap_or_else(|| "-".into()),
                 ]);
             }
         }
@@ -150,7 +162,20 @@ pub fn pane_table(machine: &Machine, only: Option<WorkspaceId>) -> String {
     if rows.is_empty() {
         return "no panes\n".to_string();
     }
-    table(&["PANE", "WS", "TAB", "CWD", "LIVE"], &rows)
+    table(
+        &[
+            "PANE",
+            "WS",
+            "TAB",
+            "CWD",
+            "LIVE",
+            "ENGINE",
+            "TERMINAL",
+            "CONNECTION",
+            "FALLBACK",
+        ],
+        &rows,
+    )
 }
 
 /// The server's registry rather than the machine tree, so orphans appear. `held`
@@ -187,10 +212,33 @@ pub fn registry_table(panes: &[PaneInfo], held: &dyn Fn(u64) -> Option<String>) 
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "-".to_string()),
                 if info.alive { "yes" } else { "no" }.to_string(),
+                info.runtime.engine.clone(),
+                info.runtime.terminal.clone().unwrap_or_else(|| "-".into()),
+                info.runtime
+                    .connection
+                    .clone()
+                    .unwrap_or_else(|| "-".into()),
+                info.runtime
+                    .fallback_reason
+                    .clone()
+                    .unwrap_or_else(|| "-".into()),
             ]
         })
         .collect();
-    table(&["PANE", "WS", "OWNER", "CWD", "LIVE"], &rows)
+    table(
+        &[
+            "PANE",
+            "WS",
+            "OWNER",
+            "CWD",
+            "LIVE",
+            "ENGINE",
+            "TERMINAL",
+            "CONNECTION",
+            "FALLBACK",
+        ],
+        &rows,
+    )
 }
 
 pub fn workspace_tree(ws: &Workspace, machine: &Machine) -> String {
@@ -351,6 +399,7 @@ mod tests {
             osc_title: None,
             alive: true,
             owner: owner.map(str::to_string),
+            runtime: Default::default(),
         };
         let rendered = registry_table(
             &[

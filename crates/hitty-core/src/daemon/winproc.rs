@@ -163,12 +163,18 @@ pub(crate) fn foreground_agent_input(
     let Some((pid, agent)) = detect_agent_process_with(procs, shell_pid, image_path, custom) else {
         return (None, false);
     };
-    let input = console_input(pid);
+    // A detached Hitty server cannot always query another console's mode.
+    // In that case require the exact input object inherited from this pane's
+    // shell. A matching pipe shared only by an agent and its tools won't do.
+    let input = duplicate_stdin(pid).filter(|input| {
+        let mut mode = 0;
+        let is_console =
+            unsafe { windows_sys::Win32::System::Console::GetConsoleMode(input.0, &mut mode) != 0 };
+        is_console || duplicate_stdin(shell_pid).is_some_and(|shell| input.same_as(&shell))
+    });
     let suspended = agent_input_suspended_with(procs, pid, |child| {
         let Some(input) = &input else { return false };
-        console_input(child).is_some_and(|child_input| unsafe {
-            windows_sys::Win32::Foundation::CompareObjectHandles(input.0, child_input.0) != 0
-        })
+        duplicate_stdin(child).is_some_and(|child_input| input.same_as(&child_input))
     });
     (Some((agent, Vec::new())), suspended)
 }
@@ -194,19 +200,18 @@ fn agent_input_suspended_with(
 
 struct ProcessInput(windows_sys::Win32::Foundation::HANDLE);
 
+impl ProcessInput {
+    fn same_as(&self, other: &Self) -> bool {
+        unsafe { windows_sys::Win32::Foundation::CompareObjectHandles(self.0, other.0) != 0 }
+    }
+}
+
 impl Drop for ProcessInput {
     fn drop(&mut self) {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
         }
     }
-}
-
-fn console_input(pid: u32) -> Option<ProcessInput> {
-    let input = duplicate_stdin(pid)?;
-    let mut mode = 0;
-    (unsafe { windows_sys::Win32::System::Console::GetConsoleMode(input.0, &mut mode) } != 0)
-        .then_some(input)
 }
 
 fn duplicate_stdin(pid: u32) -> Option<ProcessInput> {

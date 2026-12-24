@@ -3483,6 +3483,7 @@ mod tests {
                 osc_title: None,
                 alive,
                 owner: Some("hitty-cli".to_string()),
+                runtime: Default::default(),
             }
         }
 

@@ -66,6 +66,7 @@ pub(crate) fn urgency(status: AgentStatus) -> u8 {
     match status {
         AgentStatus::Waiting => 3,
         AgentStatus::Working => 2,
+        AgentStatus::Error => 4,
         AgentStatus::Done => 1,
         AgentStatus::Idle => 0,
     }
@@ -181,6 +182,7 @@ pub(crate) fn menu_spec(snap: &TraySnapshot) -> Vec<SpecItem> {
             AgentStatus::Working => {
                 format!(" — {}", t(crate::ui::i18n::L10nKey::PanelAgentWorking))
             }
+            AgentStatus::Error => format!(" — {}", t(crate::ui::i18n::L10nKey::AgentStatusError)),
             AgentStatus::Done => format!(" — {}", t(crate::ui::i18n::L10nKey::PanelAgentDone)),
             AgentStatus::Idle => String::new(),
         };

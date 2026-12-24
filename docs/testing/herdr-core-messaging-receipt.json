@@ -1,0 +1,96 @@
+{
+  "candidate_version": "0.5.5",
+  "runtime_version": "0.1.21",
+  "native_application": {
+    "terminal_input_output": "passed",
+    "session_after_gui_restart": "passed",
+    "pane_engine": "herdr-core",
+    "cli_wait_free": "passed",
+    "core_messaging": "passed"
+  },
+  "core_rounds": [
+    {
+      "started": true,
+      "status": "done",
+      "turn": 0,
+      "wait": {
+        "children": [],
+        "ended": true,
+        "exit_code": null,
+        "reason": "status",
+        "signal": null,
+        "status": "done",
+        "terminal": "t4",
+        "turn": 1
+      }
+    },
+    {
+      "started": true,
+      "status": "done",
+      "turn": 1,
+      "wait": {
+        "children": [],
+        "ended": true,
+        "exit_code": null,
+        "reason": "status",
+        "signal": null,
+        "status": "done",
+        "terminal": "t4",
+        "turn": 2
+      }
+    }
+  ],
+  "blocked_result": {
+    "error": {
+      "hint": "typing would answer its dialog; read its screen first (hc read t4), or --force",
+      "kind": "blocked",
+      "message": "t4 is blocked (waiting)"
+    }
+  },
+  "genuine_qoder": {
+    "right_round_1": {
+      "expected": "MAPLE-D017A1=69",
+      "send": {
+        "started": true,
+        "status": "idle",
+        "turn": 0,
+        "wait": {
+          "children": [],
+          "ended": true,
+          "exit_code": null,
+          "reason": "status",
+          "signal": null,
+          "status": "idle",
+          "terminal": "t7",
+          "turn": 1
+        }
+      }
+    },
+    "right_round_2": {
+      "expected": "MAPLE-D017A1=271",
+      "send": {
+        "started": true,
+        "status": "done",
+        "turn": 1,
+        "wait": {
+          "children": [],
+          "ended": true,
+          "exit_code": null,
+          "reason": "status",
+          "signal": null,
+          "status": "idle",
+          "terminal": "t7",
+          "turn": 2
+        }
+      }
+    },
+    "natural_language_readback": "passed",
+    "target_turn_unchanged": true,
+    "result": "passed",
+    "global_configs_unchanged": true
+  },
+  "private_core_cleanup": {
+    "result": "passed",
+    "exit_code": 0
+  }
+}

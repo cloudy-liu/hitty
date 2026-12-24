@@ -1,5 +1,9 @@
 # Herdr-core pane engine spike — verification
 
+The [2026-11-29 identity/lifecycle record](herdr-identity-lifecycle.md)
+supersedes this historical spike's recovery, diagnostics, input negotiation and
+test-isolation behavior. Its pending integrated acceptance is recorded there.
+
 Issue: cloudy-liu/hitty#23. Verified on **2026-11-09**, Windows, with installed
 `hc 0.1.15` and Hitty debug builds. Native remains the default. The spike is
 implemented behind the opt-in selector. The Windows spike acceptance checklist

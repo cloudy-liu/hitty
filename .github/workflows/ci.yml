@@ -151,6 +151,18 @@ jobs:
         timeout-minutes: 10
         run: cargo test --locked --features updater --bin hitty-updater --target ${{ matrix.target }}
 
+      - name: Verify the pinned herdr-core distribution and lifecycle
+        timeout-minutes: 20
+        run: python scripts/herdr-core-runtime-acceptance.py --target ${{ matrix.target }} --output herdr-runtime-${{ matrix.target }}
+
+      - name: Upload herdr-core runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: herdr-runtime-${{ matrix.target }}
+          path: herdr-runtime-*/
+          if-no-files-found: warn
+
       - name: Stress the inherited Intel UI regressions
         if: matrix.target == 'x86_64-apple-darwin'
         timeout-minutes: 5

@@ -20,17 +20,19 @@ pub enum StatusIndicator {
     /// A finished turn nobody has looked at yet.
     Done,
     Idle,
+    Error,
     /// An agent hitty recognised but has no status for: no hooks installed and
     /// no screen manifest, or neither has reported yet.
     Unknown,
 }
 
 impl StatusIndicator {
-    pub const ALL: [StatusIndicator; 5] = [
+    pub const ALL: [StatusIndicator; 6] = [
         StatusIndicator::Blocked,
         StatusIndicator::Working,
         StatusIndicator::Done,
         StatusIndicator::Idle,
+        StatusIndicator::Error,
         StatusIndicator::Unknown,
     ];
 
@@ -56,6 +58,7 @@ impl StatusIndicator {
             AgentStatus::Working => StatusIndicator::Working,
             AgentStatus::Done => StatusIndicator::Done,
             AgentStatus::Idle => StatusIndicator::Idle,
+            AgentStatus::Error => StatusIndicator::Error,
         }
     }
 
@@ -65,6 +68,7 @@ impl StatusIndicator {
             StatusIndicator::Working => "icons/status/working.svg",
             StatusIndicator::Done => "icons/status/done.svg",
             StatusIndicator::Idle => "icons/status/idle.svg",
+            StatusIndicator::Error => "icons/status/error.svg",
             StatusIndicator::Unknown => "icons/status/unknown.svg",
         }
     }
@@ -78,11 +82,13 @@ impl StatusIndicator {
             (StatusIndicator::Working, true) => 0xF9E2AF,
             (StatusIndicator::Done, true) => 0x94E2D5,
             (StatusIndicator::Idle, true) => 0xA6E3A1,
+            (StatusIndicator::Error, true) => 0xFF745E,
             (StatusIndicator::Unknown, true) => 0x6C7086,
             (StatusIndicator::Blocked, false) => 0xD20F39,
             (StatusIndicator::Working, false) => 0xDF8E1D,
             (StatusIndicator::Done, false) => 0x179299,
             (StatusIndicator::Idle, false) => 0x40A02B,
+            (StatusIndicator::Error, false) => 0xB22A12,
             (StatusIndicator::Unknown, false) => 0x9CA0B0,
         }
     }
@@ -105,6 +111,7 @@ impl StatusIndicator {
             StatusIndicator::Working => "run",
             StatusIndicator::Done => "done",
             StatusIndicator::Idle => "idle",
+            StatusIndicator::Error => "error",
             StatusIndicator::Unknown => return None,
         })
     }
@@ -116,6 +123,7 @@ impl StatusIndicator {
             StatusIndicator::Working => L10nKey::AgentStatusWorking,
             StatusIndicator::Done => L10nKey::AgentStatusDone,
             StatusIndicator::Idle => L10nKey::AgentStatusIdle,
+            StatusIndicator::Error => L10nKey::AgentStatusError,
             StatusIndicator::Unknown => L10nKey::AgentStatusUnknown,
         })
     }
@@ -234,7 +242,14 @@ mod tests {
             .collect();
         assert_eq!(
             tags,
-            [Some("input"), Some("run"), Some("done"), Some("idle"), None]
+            [
+                Some("input"),
+                Some("run"),
+                Some("done"),
+                Some("idle"),
+                Some("error"),
+                None
+            ]
         );
     }
 }
