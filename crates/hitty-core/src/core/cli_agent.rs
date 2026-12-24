@@ -1231,11 +1231,27 @@ pub struct AgentSessionState {
 }
 
 impl AgentSessionState {
+    /// The launcher belongs to the process. Directory, turn and notification
+    /// state belong to one conversation, whether identified by hook or probe.
+    pub(crate) fn reset_on_codex_switch(&mut self, next: Option<&str>) {
+        if let (Some(old), Some(new)) = (self.session_id.as_deref(), next)
+            && old != new
+        {
+            *self = Self {
+                launch_argv: self.launch_argv.take(),
+                ..Default::default()
+            };
+        }
+    }
+
     fn default_status() -> AgentStatus {
         AgentStatus::Idle
     }
 
     pub fn apply_event(&mut self, ev: &AgentEvent) {
+        if ev.agent == Some(CLIAgent::Codex) {
+            self.reset_on_codex_switch(ev.session_id.as_deref());
+        }
         // SessionStart can allocate an id before any conversation history
         // exists. Keep an untouched launch until actual activity arrives.
         if ev.kind != AgentEventKind::SessionStart {
