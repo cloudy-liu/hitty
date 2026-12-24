@@ -28,6 +28,7 @@ pub trait PaneDirectory: Send + Sync {
     fn pane_count(&self) -> u64;
     fn panes(&self) -> Vec<PaneInfo>;
     fn agent_states(&self) -> Vec<PaneAgentState>;
+    fn catch_up_agent(&self, _pane: u64, _machine: &Arc<MachineStore>) {}
     fn recent_pane_activity(
         &self,
         _pane: u64,
@@ -965,6 +966,7 @@ impl Conn {
         let Some(directory) = &self.panes else {
             return Ok(());
         };
+        directory.catch_up_agent(pane, self.machine()?);
         let (agent, terminal) = directory.recent_pane_activity(pane).unwrap_or_default();
         let managed = directory.managed_ssh(pane);
         if agent.is_some() || terminal.is_some() || managed.is_some() {

@@ -442,16 +442,64 @@ fn process_command_line(pid: u32) -> Option<String> {
     }
 }
 
+// A duplicate shares pending I/O with the original. An empty name relative to
+// the handle reopens the same object for metadata without waiting behind a
+// synchronous lock request. Unlike ReOpenFile this also works on directories
+// with outstanding change notifications.
+fn reopen_for_attributes(
+    file: &std::os::windows::io::OwnedHandle,
+) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
+    use windows_sys::Wdk::Storage::FileSystem::NtOpenFile;
+    use windows_sys::Win32::Foundation::UNICODE_STRING;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let name = UNICODE_STRING {
+        Length: 0,
+        MaximumLength: 0,
+        Buffer: std::ptr::null_mut(),
+    };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: file.as_raw_handle(),
+        ObjectName: &name,
+        Attributes: 0,
+        SecurityDescriptor: std::ptr::null(),
+        SecurityQualityOfService: std::ptr::null(),
+    };
+    let mut handle = std::ptr::null_mut();
+    let mut status = std::mem::MaybeUninit::uninit();
+    // SAFETY: the borrowed handle and empty name live through the call.
+    // Only a successful open transfers a new handle to the caller.
+    unsafe {
+        let result = NtOpenFile(
+            &mut handle,
+            FILE_READ_ATTRIBUTES,
+            &attributes,
+            status.as_mut_ptr(),
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            0,
+        );
+        (result == 0).then(|| OwnedHandle::from_raw_handle(handle))
+    }
+}
+
 /// Files held by one process. In particular, a Codex resume opens its rollout
 /// before it emits SessionStart, so that file identifies the active session.
 pub(crate) fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_TYPE_DISK, GetFileType, GetFinalPathNameByHandleW,
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION,
+        WaitForSingleObject,
     };
 
     #[repr(C)]
@@ -513,18 +561,32 @@ pub(crate) fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
                 {
                     continue;
                 }
-                if GetFileType(duplicate) == FILE_TYPE_DISK {
-                    let len = GetFinalPathNameByHandleW(
-                        duplicate,
-                        name.as_mut_ptr(),
-                        name.len() as u32,
-                        0,
-                    ) as usize;
-                    if len > 0 && len < name.len() {
-                        paths.push(std::ffi::OsString::from_wide(&name[..len]).into());
-                    }
+                let file = OwnedHandle::from_raw_handle(duplicate);
+                if GetFileType(file.as_raw_handle()) != FILE_TYPE_DISK {
+                    continue;
                 }
-                CloseHandle(duplicate);
+                // A busy second conversation must never look absent.
+                let file = if WaitForSingleObject(file.as_raw_handle(), 0) == WAIT_TIMEOUT {
+                    let Some(reopened) = reopen_for_attributes(&file) else {
+                        paths.clear();
+                        break;
+                    };
+                    reopened
+                } else {
+                    file
+                };
+                let len = GetFinalPathNameByHandleW(
+                    file.as_raw_handle(),
+                    name.as_mut_ptr(),
+                    name.len() as u32,
+                    0,
+                ) as usize;
+                if len == 0 || len >= name.len() {
+                    // A partial set cannot establish a unique conversation.
+                    paths.clear();
+                    break;
+                }
+                paths.push(std::ffi::OsString::from_wide(&name[..len]).into());
             }
         }
         CloseHandle(process);
@@ -1037,6 +1099,23 @@ mod tests {
             parent,
             name: name.to_string(),
         }
+    }
+
+    #[test]
+    fn the_metadata_probe_also_reopens_watched_directories() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let watch = std::fs::OpenOptions::new()
+            .access_mode(FILE_LIST_DIRECTORY)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)
+            .open(dir.path())
+            .unwrap();
+        let reopened = reopen_for_attributes(&watch.into()).unwrap();
+        assert!(std::fs::File::from(reopened).metadata().unwrap().is_dir());
     }
 
     #[test]
