@@ -2502,16 +2502,16 @@ impl DaemonPane {
         }
     }
 
-    /// A new conversation can finish its first turn between two background
-    /// scans. Check that pane early without blocking input or scanning every
-    /// idle process more frequently. Coalesce repeated submits per PTY.
+    /// Enter can submit a first turn or select a different conversation in
+    /// an agent's own picker. An existing ID may still name the old thread.
+    /// Check only the submitting pane and coalesce repeated submits.
     pub(super) fn write_interactive_input(self: &Arc<Self>, bytes: &[u8]) {
         self.write_input(bytes);
         if !bytes.contains(&b'\r') && !bytes.contains(&b'\n') {
             return;
         }
         let Some(pty) = self.pty() else { return };
-        if !needs_session_probe(&self.state.lock().unwrap())
+        if self.state.lock().unwrap().probe_agent().is_none()
             || pty.probing_submission.swap(true, Ordering::AcqRel)
         {
             return;
@@ -2524,7 +2524,7 @@ impl DaemonPane {
                     std::thread::sleep(Duration::from_millis(delay));
                     let Some(pane) = weak.upgrade() else { return };
                     if pane.shutting_down.load(Ordering::Acquire)
-                        || !needs_session_probe(&pane.state.lock().unwrap())
+                        || pane.state.lock().unwrap().probe_agent().is_none()
                     {
                         break;
                     }
@@ -2551,21 +2551,11 @@ impl DaemonPane {
         };
         let (agent, before, argv) = {
             let state = self.state.lock().unwrap();
-            if !state.alive
-                || state.remote.is_some()
-                || (state.shell.active && state.shell.at_prompt)
-            {
+            let Some(agent) = state.probe_agent() else {
                 return;
-            }
-            let Some(agent) = state.agent else { return };
+            };
             (agent, state.agent_session.clone(), state.agent_argv.clone())
         };
-        if argv
-            .as_deref()
-            .is_some_and(|argv| agent.opts_out_of_sessions(argv))
-        {
-            return;
-        }
         let Some(observed) = probe(agent, shell_pid, pty_foreground_pgid(&pty.master)) else {
             return;
         };
@@ -2583,10 +2573,7 @@ impl DaemonPane {
             }
         };
         let mut state = self.state.lock().unwrap();
-        if !state.alive
-            || state.remote.is_some()
-            || (state.shell.active && state.shell.at_prompt)
-            || state.agent != Some(agent)
+        if state.probe_agent() != Some(agent)
             || state.agent_session != before
             || state.agent_argv != argv
         {
@@ -3376,13 +3363,26 @@ fn catch_up_agent(st: &PaneState, machine: &Arc<crate::core::machine::MachineSto
         return;
     }
     machine.note_pane_facts(st.id, |record| {
-        if record.agent.as_ref().is_none_or(|seed| {
-            seed.agent == observed.agent
-                && seed.session_id.is_none()
-                && !seed.restore_pending
-                && observed.session_id.is_some()
-        }) {
-            record.agent = Some(observed);
+        match &mut record.agent {
+            None => record.agent = Some(observed),
+            Some(seed)
+                if seed.agent == observed.agent
+                    && !seed.restore_pending
+                    && observed.session_id.is_some() =>
+            {
+                if seed.session_id.is_none() {
+                    record.agent = Some(observed);
+                } else if seed.session_id == observed.session_id
+                    && seed.unstarted
+                    && !observed.unstarted
+                {
+                    // SessionStart may have supplied the ID before the first
+                    // turn. Preserve the window's launch flags and never
+                    // revert a used conversation to an untouched launch.
+                    seed.unstarted = false;
+                }
+            }
+            _ => {}
         }
     });
 }
@@ -3487,8 +3487,14 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
     let mut command_finished = false;
     let mut command_started = false;
     for shell in signals.shell {
-        command_finished |=
-            shell.active && shell.at_prompt && st.shell.active && !st.shell.at_prompt;
+        let finished = shell.active && shell.at_prompt && st.shell.active && !st.shell.at_prompt;
+        command_finished |= finished;
+        // Only a real completion mark carries this command's exit status.
+        // An initial prompt, a failed launch or a lost process proves no exit.
+        if finished && !shell.prompt_ready && shell.last_exit_code == Some(0) && st.agent.is_some()
+        {
+            retire_recovery_target(st.id);
+        }
         if shell.active && !shell.at_prompt && st.shell.at_prompt {
             command_started = true;
             st.ended_agent = None;
@@ -3525,6 +3531,12 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
         }
     }
     (command_finished || session_ended, command_started)
+}
+
+fn retire_recovery_target(pane: u64) {
+    if let Some(store) = crate::core::machine::observed_store() {
+        store.update_recovery_pane(pane, None);
+    }
 }
 
 fn end_agent(st: &mut PaneState) {
@@ -3591,6 +3603,7 @@ fn apply_agent_signals(
             // process in this pane. Only the session that still owns the row
             // may remove it; a late Claude shutdown must not erase Cursor.
             if st.agent.is_some() && same_agent && same_session {
+                retire_recovery_target(st.id);
                 end_agent(st);
                 session_ended = true;
             }
@@ -3975,23 +3988,21 @@ fn publish_terminal_activity(pane: u64, activity: Option<u64>) {
     });
 }
 
-fn needs_session_probe(st: &PaneState) -> bool {
-    use crate::core::cli_agent::CLIAgent;
-    let Some(agent @ (CLIAgent::Codex | CLIAgent::QoderCLI | CLIAgent::QoderCLICn)) = st.agent
-    else {
-        return false;
-    };
-    st.alive
-        && st.remote.is_none()
-        && !(st.shell.active && st.shell.at_prompt)
-        && !st
-            .agent_argv
-            .as_deref()
-            .is_some_and(|args| agent.opts_out_of_sessions(args))
-        && st
-            .agent_session
-            .as_ref()
-            .is_none_or(|s| s.session_id.is_none())
+impl PaneState {
+    fn probe_agent(&self) -> Option<crate::core::cli_agent::CLIAgent> {
+        let agent = self.agent?;
+        if !self.alive
+            || self.remote.is_some()
+            || (self.shell.active && self.shell.at_prompt)
+            || self
+                .agent_argv
+                .as_deref()
+                .is_some_and(|args| agent.opts_out_of_sessions(args))
+        {
+            return None;
+        }
+        crate::daemon::agent_session::identifier(agent).map(|_| agent)
+    }
 }
 
 fn note_agent_input(st: &mut PaneState, bytes: &[u8]) {
@@ -7094,35 +7105,68 @@ mod tests {
     }
 
     #[test]
-    fn early_probes_only_target_local_agents_without_ids() {
+    fn early_probes_include_history_switches_but_exclude_ineligible_panes() {
         use crate::core::cli_agent::{AgentSessionState, CLIAgent};
         for agent in CLIAgent::ALL {
             let mut state = test_state(true);
             state.agent = Some(agent);
-            assert_eq!(
-                needs_session_probe(&state),
-                matches!(
-                    agent,
-                    CLIAgent::Codex | CLIAgent::QoderCLI | CLIAgent::QoderCLICn
-                )
+            let supported = matches!(
+                agent,
+                CLIAgent::Codex | CLIAgent::QoderCLI | CLIAgent::QoderCLICn
             );
+            assert_eq!(state.probe_agent(), supported.then_some(agent));
             state.agent_session = Some(AgentSessionState {
                 session_id: Some("known".into()),
                 ..Default::default()
             });
-            assert!(!needs_session_probe(&state));
-            state.agent_session = None;
+            assert_eq!(state.probe_agent(), supported.then_some(agent));
             state.remote = Some(RemoteContext {
                 kind: RemoteKind::Ssh,
                 argv: vec![],
                 target: "example".into(),
             });
-            assert!(!needs_session_probe(&state));
+            assert!(state.probe_agent().is_none());
             state.remote = None;
             state.shell.active = true;
             state.shell.at_prompt = true;
-            assert!(!needs_session_probe(&state));
+            assert!(state.probe_agent().is_none());
         }
+    }
+
+    #[test]
+    fn a_first_turn_before_registration_consumes_the_matching_untouched_launch() {
+        use crate::core::cli_agent::{AgentSessionState, CLIAgent, command_argv};
+        use crate::core::machine::{MACHINE_FILE, MachineStore, PaneSeed};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(MACHINE_FILE);
+        let store = MachineStore::open(&path);
+        let ws = store.workspace_create(None, None, None).unwrap();
+        let mut state = test_state(true);
+        state.id = 7;
+        state.agent = Some(CLIAgent::Claude);
+        state.agent_session = Some(AgentSessionState {
+            session_id: Some("same".into()),
+            unstarted: true,
+            ..Default::default()
+        });
+        let mut seed = PaneSeed::bare(7);
+        seed.agent = observed_facts(&state).agent;
+        let argv = command_argv("claude --model opus");
+        seed.agent.as_mut().unwrap().launch_argv = Some(argv.clone());
+        let mut sniffer = OscSniffer::new();
+        apply_signals(&mut state, sniffer.feed(
+            b"\x1b]777;notify;hitty://cli-agent;{\"agent\":\"claude\",\"event\":\"prompt-submit\",\"session_id\":\"same\"}\x07"
+        ));
+        assert!(!state.agent_session.as_ref().unwrap().unstarted);
+        store.tab_create(ws.id, None, seed, None, None).unwrap();
+        catch_up_agent(&state, &store);
+        state.agent_session.as_mut().unwrap().unstarted = true;
+        catch_up_agent(&state, &store);
+        let saved = MachineStore::open(path).pane(7).unwrap().agent.unwrap();
+        assert!(!saved.unstarted);
+        assert_eq!(saved.session_id.as_deref(), Some("same"));
+        assert_eq!(saved.launch_argv, Some(argv));
     }
 
     #[test]
@@ -8460,6 +8504,7 @@ mod tests {
         store
             .tab_create(workspace.id, None, seed, None, None)
             .unwrap();
+        store.save_agent_recovery_index().unwrap();
         publish_observations(&store);
         let mut state = test_state(true);
         state.id = 1;
@@ -8481,11 +8526,31 @@ mod tests {
             },
             Arc::new(DeathReporter::new(|| {})),
         ).join().unwrap();
+        let hints = || -> Vec<serde_json::Value> {
+            serde_json::from_slice(&std::fs::read(dir.path().join("agent-recovery.json")).unwrap())
+                .unwrap()
+        };
+        store.save_agent_recovery_index().unwrap();
+        let after_failure = hints();
+
+        // A successful manual retry and clean exit retire the fallback.
+        let mut retry = test_state(true);
+        retry.id = 1;
+        retry.agent = Some(CLIAgent::Codex);
+        retry.shell.active = true;
+        retry.shell.at_prompt = false;
+        apply_signals(&mut retry, OscSniffer::new().feed(b"\x1b]133;D;0\x07"));
         withdraw_observations();
         assert!(
             store.pane(1).unwrap().agent.is_none(),
             "the next restart must not retry a failed resume"
         );
+        assert_eq!(after_failure.len(), 1);
+        assert_eq!(
+            after_failure[0]["session_id"],
+            "0199c3f2-1b0e-7c3a-9f21-6d4b8e2a5c17"
+        );
+        assert!(hints().is_empty());
     }
 
     #[test]

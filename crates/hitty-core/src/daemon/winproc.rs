@@ -438,12 +438,15 @@ fn process_command_line(pid: u32) -> Option<String> {
 /// before it emits SessionStart, so that file identifies the active session.
 pub(crate) fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_TYPE_DISK, GetFileType, GetFinalPathNameByHandleW,
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION,
+        WaitForSingleObject,
     };
 
     #[repr(C)]
@@ -505,7 +508,14 @@ pub(crate) fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
                 {
                     continue;
                 }
-                if GetFileType(duplicate) == FILE_TYPE_DISK {
+                // A duplicate shares the original file object's pending I/O.
+                // Asking for its path can block behind a synchronous lock
+                // request (e.g. Codex waiting on plugins.sync.lock). Skip busy
+                // files until the next scan. Only poll disk handles, since
+                // waiting on other object types can consume their signals.
+                if GetFileType(duplicate) == FILE_TYPE_DISK
+                    && WaitForSingleObject(duplicate, 0) != WAIT_TIMEOUT
+                {
                     let len = GetFinalPathNameByHandleW(
                         duplicate,
                         name.as_mut_ptr(),

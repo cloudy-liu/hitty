@@ -15,12 +15,10 @@ pub(super) enum LiveSession {
     Unsaved(String),
 }
 
-pub(super) fn probe(
-    agent: CLIAgent,
-    shell_pid: u32,
-    foreground: Option<i32>,
-) -> Option<LiveSession> {
-    let identify: fn(&[PathBuf], u32) -> Option<LiveSession> = match agent {
+type Identify = fn(&[PathBuf], u32) -> Option<LiveSession>;
+
+pub(super) fn identifier(agent: CLIAgent) -> Option<Identify> {
+    Some(match agent {
         CLIAgent::Codex => |files, _| {
             codex_session(files).map(|id| LiveSession::Saved {
                 id,
@@ -29,7 +27,15 @@ pub(super) fn probe(
         },
         CLIAgent::QoderCLI | CLIAgent::QoderCLICn => qoder_session,
         _ => return None,
-    };
+    })
+}
+
+pub(super) fn probe(
+    agent: CLIAgent,
+    shell_pid: u32,
+    foreground: Option<i32>,
+) -> Option<LiveSession> {
+    let identify = identifier(agent)?;
     let mut processes = super::procinfo::processes(shell_pid, foreground)
         .into_iter()
         .filter(|process| {
@@ -157,6 +163,42 @@ mod tests {
             .filter(|open| open == &path)
             .collect();
         assert_eq!(codex_session(&files).as_deref(), Some(id));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_pending_file_lock_does_not_block_the_session_scan() {
+        use std::fs::File;
+        use std::os::windows::io::AsRawHandle;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plugins.sync.lock");
+        let owner = File::create(&path).unwrap();
+        owner.lock().unwrap();
+        let waiter = File::open(path).unwrap();
+        let handle = waiter.try_clone().unwrap();
+        let waiting = std::thread::spawn(move || waiter.lock().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        // The clone keeps the same file object alive while the worker waits.
+        while unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) } != WAIT_TIMEOUT {
+            assert!(Instant::now() < deadline, "file lock never became pending");
+            std::thread::yield_now();
+        }
+        let rollout = dir.path().join("rollout.jsonl");
+        let _file = File::create(&rollout).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let scan = std::thread::spawn(move || {
+            let paths = super::super::procinfo::open_files(std::process::id());
+            tx.send(paths).unwrap();
+        });
+        let result = rx.recv_timeout(Duration::from_secs(5));
+        owner.unlock().unwrap();
+        waiting.join().unwrap();
+        scan.join().unwrap();
+        assert!(result.unwrap().contains(&rollout.canonicalize().unwrap()));
     }
 
     #[test]

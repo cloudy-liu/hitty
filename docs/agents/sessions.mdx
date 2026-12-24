@@ -70,6 +70,12 @@ hooks. Hitty checks the live process's open session log and requires the
 corresponding saved conversation on disk. Two panes in the same directory can
 restore different conversations because each ID comes from its own process.
 
+When you press Enter in a local Codex or Qoder pane, Hitty checks that pane
+several times during the next second, even if it already knows an ID. This
+helps it notice a selection in the agent's history picker before the next
+background check. A crash before the agent exposes a unique ID can still
+leave the previous ID or no ID on disk.
+
 Copilot CLI, Gemini, Qwen Code, Cursor, Antigravity (`agy`), Amp, Auggie, Hermes
 and Vibe have resume commands but no built-in hitty hooks to capture new
 conversation ids. Recognising their process
@@ -84,9 +90,11 @@ conversation. You can run the agent's own resume command from that shell.
 
 If a resume command fails, look for `agent-recovery.json` beside `machine.json`.
 When both workspace and agent restore are enabled, a cold server start saves
-the last nonempty list of known local conversation targets before replacing
-the old panes. Each entry contains the previous pane number, working directory,
-agent and session ID. The file omits launch arguments and SSH settings.
+a manual reference for each known local conversation. The reference follows
+the pane's new number across restarts. If one resume fails, restoring another
+pane does not erase the failed pane's reference. A confirmed clean exit removes
+the reference. Each entry contains the pane number, working directory, agent
+and session ID. The file omits launch arguments and SSH settings.
 Use the ID in the original directory and profile, for example
 `codex resume <id>` or `qodercli --resume <id>`. This file is a manual
 reference only. Hitty never runs commands from it. You can delete it.

@@ -23,6 +23,7 @@ args.add_argument("--output", type=Path, required=True)
 args.add_argument("--expect-missing", action="store_true")
 args.add_argument("--abrupt", action="store_true")
 args.add_argument("--crash-after-reply", action="store_true")
+args.add_argument("--split", action="store_true", help="Put both Codex clients in one split tab")
 args.add_argument("--shell", choices=("cmd", "powershell"), default="cmd")
 args.add_argument("--scratch-dir", type=Path, default=Path(tempfile.gettempdir()))
 options = args.parse_args()
@@ -45,6 +46,22 @@ env.update(HITTY_CONFIG_DIR=str(profile),HITTY_DATA_DIR=str(profile),CODEX_HOME=
 app_path=binaries/"hitty-app.exe"
 cli_path=binaries/"hitty.exe"
 codex_cmd=shutil.which("codex.cmd")
+if not codex_cmd:
+    args.error("codex.cmd is required")
+# Count actual npm invocations, including duplicates that exit before a process
+# snapshot. The private shared server below bypasses these pane-only wrappers.
+launchers = root/"launchers"
+launchers.mkdir()
+(launchers/"codex.cmd").write_text(
+    f'@echo off\n>>"{root}/launch-%HITTY_PANE%.txt" echo [%*]\n"{codex_cmd}" %*\n',
+    encoding="utf-8", newline="\r\n")
+codex_ps1 = Path(codex_cmd).with_suffix(".ps1")
+if codex_ps1.is_file():
+    ps_program = str(codex_ps1).replace("'", "''")
+    (launchers/"codex.ps1").write_text(
+        'Add-Content -LiteralPath "$PSScriptRoot/../launch-$env:HITTY_PANE.txt" -Value ($args -join " ") -Encoding UTF8\n'
+        f"& '{ps_program}' @args\n", encoding="utf-8-sig")
+
 requests=[]
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -77,7 +94,8 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 (profile/"config.json").write_text(json.dumps(dict(
     check_for_updates=False,auto_download_updates=False,show_tray_icon=False,install_cli_on_path=False,
     restore_session=True,restore_agent_sessions=True,shell=dict(program=("cmd.exe" if options.shell=="cmd" else "powershell.exe"),args=(["/d","/k"] if options.shell=="cmd" else ["-NoLogo","-NoProfile"])),
-    env={"CODEX_HOME":str(codex_home),"HOME":str(home),"USERPROFILE":str(home)})),encoding="utf-8")
+    env={"CODEX_HOME":str(codex_home),"HOME":str(home),"USERPROFILE":str(home),
+         "PATH":str(launchers)+os.pathsep+env["PATH"]})),encoding="utf-8")
 
 (profile/"window.json").write_text(json.dumps(dict(x=80,y=80,width=1150,height=750)),encoding="utf-8")
 
@@ -97,9 +115,63 @@ def wait(probe,label,seconds=35):
         time.sleep(.3)
     raise AssertionError(label)
 def launch(): return subprocess.Popen([str(app_path),"--config-dir",str(profile)],env=env,cwd=project,creationflags=subprocess.CREATE_NO_WINDOW)
+def machine():
+    return json.loads((profile/"machine.json").read_bytes())
+
 def facts():
-    try:return json.loads((profile/"machine.json").read_text(encoding="utf-8"))["panes"]
-    except (ValueError,FileNotFoundError):return []
+    return machine()["panes"]
+
+def submit_prompt(pane, prompt):
+    cli("send", f"%{pane}", prompt)
+    time.sleep(1)  # Let Codex finish its paste burst before pressing Enter.
+    cli("send", f"%{pane}", "--enter")
+
+def positions(doc):
+    # Pane numbers change after each restart. Follow the original tab and
+    # split path independently of the conversation that came back in it.
+    def leaves(node, path):
+        if "Leaf" in node:
+            yield path, node["Leaf"]["pane"]
+        else:
+            for side in ("a", "b"):
+                yield from leaves(node["Split"][side], path + (side,))
+    return {path: pane for ws in doc["workspaces"] for tab in ws["tabs"]
+            for path, pane in leaves(tab["root"], (ws["id"], tab["id"]))}
+
+def sessions(doc):
+    return {p["id"]: (p.get("agent") or {}).get("session_id") for p in doc["panes"]}
+
+def verify_restart(expected, label):
+    def restored():
+        live = {p["pane"] for p in panes() if p.get("live")}
+        doc = machine()
+        layout = positions(doc)
+        ids = sessions(doc)
+        if set(layout) != set(expected) or set(layout.values()) != live or len(live) != len(expected):
+            return None
+        if any(expected[pos] and not ids.get(pane) for pos, pane in layout.items()):
+            return None
+        assert {pos: ids[pane] for pos, pane in layout.items()} == expected, (label, layout, ids)
+        return layout
+    layout = wait(restored, f"live original tab and split positions after {label}")
+    for pos, pane in layout.items():
+        if expected[pos]:
+            def client_started():
+                data = json.loads(cli("procs", f"%{pane}", "--json", check=False) or "{}")
+                return sum(p["name"].lower()=="codex.exe" for p in data.get("procs",[])) >= 2
+            wait(client_started, f"native client and launcher at {pos}", 60)
+    for pos, pane in layout.items():
+        path = root/f"launch-{pane}.txt"
+        calls = path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else []
+        sid = expected[pos]
+        assert len(calls) == int(bool(sid)), (label, pos, calls)
+        if sid:
+            assert "resume "+sid in calls[0], (label, pos, sid, calls)
+            procs = json.loads(cli("procs", f"%{pane}", "--json"))["procs"]
+            clients = [p for p in procs if p["name"].lower()=="codex.exe"]
+            assert len(clients) == 2, (label, pos, clients)
+    print("PASS", label, "original positions and one launch per conversation", flush=True)
+    return layout
 print(json.dumps(dict(profile=str(root),codex_home=str(codex_home),mock_port=server.server_port)),flush=True)
 # Use the installed version directly: a managed daemon can update itself while
 # this test runs, which would make the before/after comparison change versions.
@@ -120,7 +192,10 @@ try:
     first=wait(panes,"initial pane")[0]
     for marker in ("FIXTURE_A","FIXTURE_B"):
         known={p["pane"] for p in panes()}
-        cli("tab","new",str(first["workspace"]),"--cwd",str(project))
+        if options.split and marker=="FIXTURE_B":
+            cli("split",f"%{targets['FIXTURE_A']}","--vertical")
+        else:
+            cli("tab","new",str(first["workspace"]),"--cwd",str(project))
         pane=wait(lambda: next((p["pane"] for p in panes() if p["pane"] not in known),None),"new pane")
         targets[marker]=pane
         wait(lambda: capture(pane).strip(),"shell")
@@ -128,9 +203,7 @@ try:
         cli("send","%"+str(pane),command+" --no-alt-screen","--enter")
         wait(lambda: "fixture" in capture(pane).lower() and "Ask Codex" in capture(pane),"Codex composer",60)
         time.sleep(1)
-        cli("send","%"+str(pane),"Reply with "+marker+" only.")
-        time.sleep(1)  # Let Codex finish its paste burst before pressing Enter.
-        cli("send","%"+str(pane),"--enter")
+        submit_prompt(pane, "Reply with "+marker+" only.")
         wait(lambda: "ACK_"+marker in capture(pane),"mock assistant response",60)
         (root/(marker+"-before.txt")).write_text(capture(pane),encoding="utf-8")
         if options.crash_after_reply and marker=="FIXTURE_A":
@@ -138,16 +211,15 @@ try:
                              for p in facts()),"first ID saved")
     (root/"machine-before.json").write_bytes((profile/"machine.json").read_bytes())
     print("real Codex responses",requests,"target identities",[(p["id"],(p.get("agent") or {}).get("session_id")) for p in facts() if p["id"] in targets.values()],flush=True)
-    def saved_ids():
-        return {p["id"]:(p.get("agent") or {}).get("session_id") for p in facts() if p["id"] in targets.values()}
     if options.expect_missing:
         time.sleep(5)
     elif not options.crash_after_reply:
-        wait(lambda: len(saved_ids())==2 and all(saved_ids().values()),"both live conversation IDs saved",30)
-    saved=saved_ids()
-    expected=set(saved.values())
-    (evidence/"machine-before.json").write_bytes((profile/"machine.json").read_bytes())
-    print("live IDs",saved,flush=True)
+        def both_saved():
+            ids = sessions(machine())
+            return all(ids.get(p) for p in targets.values())
+        wait(both_saved, "both live conversation IDs saved", 30)
+    before = (profile/"machine.json").read_bytes()
+    (evidence/"machine-before.json").write_bytes(before)
     def stop():
         global app
         if app.poll() is None:
@@ -165,49 +237,47 @@ try:
                     killed.check_returncode()
         else:
             cli("server","stop")
-    def live_ids():
-        running={p["pane"] for p in panes() if p.get("live")}
-        return {(p.get("agent") or {}).get("session_id") for p in facts() if p["id"] in running and p.get("agent")}
     stop()
-    (evidence/"machine-after-stop.json").write_bytes((profile/"machine.json").read_bytes())
-    if options.crash_after_reply:
-        saved=saved_ids()
-        expected=set(saved.values())
-        assert len(expected)==2 and all(expected),("missing IDs at process loss",saved)
+    stopped = (profile/"machine.json").read_bytes()
+    (evidence/"machine-after-stop.json").write_bytes(stopped)
+    original = json.loads(stopped if options.crash_after_reply else before)
+    ids = sessions(original)
+    saved = {pane: ids.get(pane) for pane in targets.values()}
+    original_layout = positions(original)
+    expected = {pos: ids[pane] for pos, pane in original_layout.items()}
+    assert len(original_layout) == 3 and set(saved) <= set(original_layout.values())
+    if not options.expect_missing:
+        assert len(set(saved.values())) == 2 and all(saved.values()), ("missing or duplicate IDs", saved)
     app=launch()
     wait(lambda: len(panes())==3,"three restored panes")
     if options.expect_missing:
         time.sleep(3)
         assert not all(saved.values()),"baseline unexpectedly has both IDs"
-        assert not any(live_ids()),"baseline unexpectedly restored agents"
+        assert not any(sessions(machine()).values()),"baseline unexpectedly restored agents"
     else:
-        wait(lambda: expected <= live_ids(),"original IDs after first restart")
+        verify_restart(expected, "first restart")
         stop()
         app=launch()
-        wait(lambda: expected <= live_ids(),"original IDs after consecutive restart")
-        for marker in targets:
-            sid=saved[targets[marker]]
-            pane=wait(lambda: next((p["id"] for p in facts() if p.get("live") and (p.get("agent") or {}).get("session_id")==sid),None),"restored pane ID")
-            def has_client():
-                processes=json.loads(cli("procs","%"+str(pane),"--json",check=False) or "{}").get("procs",[])
-                return sum(p["name"].lower()=="codex.exe" for p in processes)>=2
-            wait(has_client,"restored native client below its launcher",60)
+        layout = verify_restart(expected, "second restart")
+        for marker, old_pane in targets.items():
+            sid = saved[old_pane]
+            pos = next(pos for pos, pane in original_layout.items() if pane == old_pane)
+            pane = layout[pos]
             wait(lambda: "Ask Codex" in capture(pane),"restored composer",60)
             time.sleep(1)
             count=requests.count(marker)
-            cli("send","%"+str(pane),"Verify resumed conversation "+marker+".")
-            time.sleep(1)
-            cli("send","%"+str(pane),"--enter")
+            submit_prompt(pane, "Verify resumed conversation "+marker+".")
             wait(lambda: requests.count(marker)>count,"new model request in resumed conversation",60)
             wait(lambda: "ACK_"+marker in capture(pane),"restored response")
             assert (next(p for p in facts() if p["id"]==pane)["agent"]["session_id"])==sid
         histories={path.stem[-36:] for path in codex_home.glob("sessions/**/*.jsonl")}
-        assert histories==expected,("a restored client created a different conversation",histories,expected)
+        assert histories==set(saved.values()),("a restored client created a different conversation",histories,saved)
+        verify_restart(expected, "after new turns")
     (evidence/"machine-after-restart.json").write_bytes((profile/"machine.json").read_bytes())
     subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(repo/"scripts/capture-native-window.ps1"),"-ProcId",str(app.pid),"-Out",str(evidence/"restored.png")],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
     report=dict(profile=str(root),codex_cli=subprocess.check_output([codex_cmd,"--version"],env=env,text=True).strip(),
         mode="crash-after-reply" if options.crash_after_reply else ("abrupt" if options.abrupt else "stop"),
-        shell=options.shell,original_ids=saved,
+        shell=options.shell,split=options.split,original_ids=saved,
         result="baseline failure reproduced" if options.expect_missing else "passed: two exact conversations across two restarts and new turns")
     (evidence/"result.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(report),flush=True)
