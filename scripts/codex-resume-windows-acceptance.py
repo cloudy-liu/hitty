@@ -118,11 +118,9 @@ def launch(): return subprocess.Popen([str(app_path),"--config-dir",str(profile)
 def machine():
     return json.loads((profile/"machine.json").read_bytes())
 
-def facts():
-    return machine()["panes"]
-
 def submit_prompt(pane, prompt):
     cli("send", f"%{pane}", prompt)
+    wait(lambda: prompt in capture(pane), f"prompt visible in pane {pane}")
     time.sleep(1)  # Let Codex finish its paste burst before pressing Enter.
     cli("send", f"%{pane}", "--enter")
 
@@ -141,6 +139,10 @@ def positions(doc):
 def sessions(doc):
     return {p["id"]: (p.get("agent") or {}).get("session_id") for p in doc["panes"]}
 
+def codex_clients(pane, *, check=True):
+    data = json.loads(cli("procs", f"%{pane}", "--json", check=check) or "{}")
+    return [p for p in data.get("procs", []) if p["name"].lower() == "codex.exe"]
+
 def verify_restart(expected, label):
     def restored():
         live = {p["pane"] for p in panes() if p.get("live")}
@@ -156,10 +158,8 @@ def verify_restart(expected, label):
     layout = wait(restored, f"live original tab and split positions after {label}")
     for pos, pane in layout.items():
         if expected[pos]:
-            def client_started():
-                data = json.loads(cli("procs", f"%{pane}", "--json", check=False) or "{}")
-                return sum(p["name"].lower()=="codex.exe" for p in data.get("procs",[])) >= 2
-            wait(client_started, f"native client and launcher at {pos}", 60)
+            wait(lambda: len(codex_clients(pane, check=False)) >= 2,
+                 f"native client and launcher at {pos}", 60)
     for pos, pane in layout.items():
         path = root/f"launch-{pane}.txt"
         calls = path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else []
@@ -167,8 +167,7 @@ def verify_restart(expected, label):
         assert len(calls) == int(bool(sid)), (label, pos, calls)
         if sid:
             assert "resume "+sid in calls[0], (label, pos, sid, calls)
-            procs = json.loads(cli("procs", f"%{pane}", "--json"))["procs"]
-            clients = [p for p in procs if p["name"].lower()=="codex.exe"]
+            clients = codex_clients(pane)
             assert len(clients) == 2, (label, pos, clients)
     print("PASS", label, "original positions and one launch per conversation", flush=True)
     return layout
@@ -207,10 +206,11 @@ try:
         wait(lambda: "ACK_"+marker in capture(pane),"mock assistant response",60)
         (root/(marker+"-before.txt")).write_text(capture(pane),encoding="utf-8")
         if options.crash_after_reply and marker=="FIXTURE_A":
-            wait(lambda: any(p["id"]==pane and (p.get("agent") or {}).get("session_id")
-                             for p in facts()),"first ID saved")
+            wait(lambda: sessions(machine()).get(pane), "first ID saved")
     (root/"machine-before.json").write_bytes((profile/"machine.json").read_bytes())
-    print("real Codex responses",requests,"target identities",[(p["id"],(p.get("agent") or {}).get("session_id")) for p in facts() if p["id"] in targets.values()],flush=True)
+    live_ids = sessions(machine())
+    print("real Codex responses", requests, "target identities",
+          [(p, live_ids.get(p)) for p in targets.values()], flush=True)
     if options.expect_missing:
         time.sleep(5)
     elif not options.crash_after_reply:
@@ -269,7 +269,7 @@ try:
             submit_prompt(pane, "Verify resumed conversation "+marker+".")
             wait(lambda: requests.count(marker)>count,"new model request in resumed conversation",60)
             wait(lambda: "ACK_"+marker in capture(pane),"restored response")
-            assert (next(p for p in facts() if p["id"]==pane)["agent"]["session_id"])==sid
+            assert sessions(machine())[pane] == sid
         histories={path.stem[-36:] for path in codex_home.glob("sessions/**/*.jsonl")}
         assert histories==set(saved.values()),("a restored client created a different conversation",histories,saved)
         verify_restart(expected, "after new turns")

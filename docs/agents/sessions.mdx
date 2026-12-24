@@ -71,10 +71,13 @@ corresponding saved conversation on disk. Two panes in the same directory can
 restore different conversations because each ID comes from its own process.
 
 When you press Enter in a local Codex or Qoder pane, Hitty checks that pane
-several times during the next second, even if it already knows an ID. This
-helps it notice a selection in the agent's history picker before the next
-background check. A crash before the agent exposes a unique ID can still
-leave the previous ID or no ID on disk.
+several times during the next second, even if it already knows an ID.
+Pressing Enter again restarts the checks for that pane. This helps Hitty
+notice a selection in the agent's history picker before the next background
+check. On Windows, if a busy file prevents Hitty from identifying the active
+conversation, it keeps the previous ID until it can check again. A crash
+before the agent exposes a unique ID can still leave the previous ID or no ID
+on disk.
 
 Copilot CLI, Gemini, Qwen Code, Cursor, Antigravity (`agy`), Amp, Auggie, Hermes
 and Vibe have resume commands but no built-in hitty hooks to capture new
@@ -92,9 +95,13 @@ If a resume command fails, look for `agent-recovery.json` beside `machine.json`.
 When both workspace and agent restore are enabled, a cold server start saves
 a manual reference for each known local conversation. The reference follows
 the pane's new number across restarts. If one resume fails, restoring another
-pane does not erase the failed pane's reference. A confirmed clean exit removes
-the reference. Each entry contains the pane number, working directory, agent
-and session ID. The file omits launch arguments and SSH settings.
+pane does not erase the failed pane's reference. Starting an agent without a
+saved conversation or ending an unrelated session also leaves it intact.
+A clean exit from the matching agent and session removes the reference.
+A new saved conversation can replace it on the next cold start. Hitty skips
+SSH panes and agents that explicitly disable session persistence. Each entry
+contains the pane number, working directory, agent and session ID. The file
+omits launch arguments and SSH settings.
 Use the ID in the original directory and profile, for example
 `codex resume <id>` or `qodercli --resume <id>`. This file is a manual
 reference only. Hitty never runs commands from it. You can delete it.

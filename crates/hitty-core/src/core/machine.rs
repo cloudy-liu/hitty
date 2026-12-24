@@ -329,6 +329,23 @@ impl PaneRecord {
         }
     }
 
+    /// Reconcile a report received before registration with the window's seed.
+    pub(crate) fn catch_up_agent(&mut self, observed: AgentFacts) {
+        let Some(seed) = &mut self.agent else {
+            self.agent = Some(observed);
+            return;
+        };
+        if seed.agent != observed.agent || seed.restore_pending || observed.session_id.is_none() {
+            return;
+        }
+        if seed.session_id.is_none() {
+            self.agent = Some(observed);
+        } else if seed.session_id == observed.session_id && !observed.unstarted {
+            // Keep launch flags and never turn an active session back into a fresh launch.
+            seed.unstarted = false;
+        }
+    }
+
     pub fn last_activity_ms(&self) -> Option<u64> {
         self.last_terminal_activity_ms
             .max(self.last_agent_activity.map(|activity| activity.unix_ms))
@@ -410,22 +427,26 @@ pub struct AgentFacts {
 }
 
 impl AgentFacts {
-    fn same_recovery_target(&self, other: &Self) -> bool {
+    pub(crate) fn same_launch(&self, other: &Self) -> bool {
         self.agent == other.agent
             && self.session_id == other.session_id
             && self.launch_argv == other.launch_argv
             && self.unstarted == other.unstarted
-            && self.restore_pending == other.restore_pending
+    }
+
+    fn opts_out_of_sessions(&self) -> bool {
+        self.launch_argv
+            .as_deref()
+            .is_some_and(|args| self.agent.opts_out_of_sessions(args))
     }
 
     fn recoverable_session_id(&self) -> Option<&str> {
-        let argv = self.launch_argv.as_deref();
-        if self.unstarted || argv.is_some_and(|args| self.agent.opts_out_of_sessions(args)) {
+        if self.unstarted {
             return None;
         }
         self.session_id
             .as_deref()
-            .or_else(|| self.agent.resumed_session_id(argv?))
+            .or_else(|| self.agent.resumed_session_id(self.launch_argv.as_deref()?))
     }
 }
 
@@ -653,25 +674,26 @@ impl MachineStore {
         let mut entries = self.recovery.lock().unwrap();
         entries.clear();
         for pane in &machine.panes {
-            if pane.ssh_spec.is_some() {
+            if pane.ssh_spec.is_some()
+                || pane
+                    .agent
+                    .as_ref()
+                    .is_some_and(AgentFacts::opts_out_of_sessions)
+            {
                 continue;
             }
-            match &pane.agent {
-                Some(agent) => {
-                    if let Some(id) = agent.recoverable_session_id() {
-                        entries.push(RecoveryEntry {
-                            pane: pane.id,
-                            cwd: pane.cwd.clone(),
-                            agent: agent.agent.slug().into(),
-                            session_id: id.into(),
-                        });
-                    }
-                }
-                None => {
-                    if let Some(previous) = by_pane.remove(&pane.id) {
-                        entries.push(previous);
-                    }
-                }
+            if let Some(agent) = &pane.agent
+                && let Some(id) = agent.recoverable_session_id()
+            {
+                entries.push(RecoveryEntry {
+                    pane: pane.id,
+                    cwd: pane.cwd.clone(),
+                    agent: agent.agent.slug().into(),
+                    session_id: id.into(),
+                });
+            } else if let Some(previous) = by_pane.remove(&pane.id) {
+                // Neither an empty shell nor an unidentified launch supersedes a failed resume.
+                entries.push(previous);
             }
         }
         if entries.is_empty() && !path.exists() {
@@ -687,21 +709,28 @@ impl MachineStore {
         )
     }
 
-    /// A replacement inherits the old pane's manual fallback. A confirmed
-    /// exit retires it. Neither case can roll back a live tree transaction.
-    pub(crate) fn update_recovery_pane(&self, old: u64, successor: Option<u64>) {
+    fn move_recovery_pane(&self, old: u64, new: u64) {
         let mut entries = self.recovery.lock().unwrap();
-        let Some(i) = entries.iter().position(|entry| entry.pane == old) else {
-            return;
-        };
-        match successor {
-            Some(new) => entries[i].pane = new,
-            None => {
-                entries.remove(i);
-            }
+        if let Some(entry) = entries.iter_mut().find(|e| e.pane == old) {
+            entry.pane = new;
+            self.persist_recovery_change(&entries);
         }
-        if let Err(error) = self.write_recovery_index(&entries) {
-            log::warn!("could not update manual agent recovery for pane {old}: {error}");
+    }
+
+    pub(crate) fn retire_recovery_target(&self, pane: u64, agent: CLIAgent, session_id: &str) {
+        let mut entries = self.recovery.lock().unwrap();
+        if let Some(i) = entries
+            .iter()
+            .position(|e| e.pane == pane && e.agent == agent.slug() && e.session_id == session_id)
+        {
+            entries.remove(i);
+            self.persist_recovery_change(&entries);
+        }
+    }
+
+    fn persist_recovery_change(&self, entries: &[RecoveryEntry]) {
+        if let Err(error) = self.write_recovery_index(entries) {
+            log::warn!("could not update manual agent recovery: {error}");
         }
     }
 
@@ -1166,7 +1195,7 @@ impl MachineStore {
                 return Ok((false, Vec::new()));
             }
             let recovery_changed = match (&before.agent, &record.agent) {
-                (Some(a), Some(b)) => !a.same_recovery_target(b),
+                (Some(a), Some(b)) => !a.same_launch(b) || a.restore_pending != b.restore_pending,
                 (None, None) => false,
                 _ => true,
             };
@@ -1278,7 +1307,7 @@ impl MachineStore {
                         Persist::Now => self.persist(&m)?,
                         Persist::Replace { old, new } => {
                             self.persist(&m)?;
-                            self.update_recovery_pane(old, Some(new));
+                            self.move_recovery_pane(old, new);
                         }
                         Persist::Soon => self.unwritten.store(true, Ordering::Release),
                     }
@@ -2429,15 +2458,42 @@ mod tests {
         assert_eq!(hints.len(), 2);
         assert!(hints.iter().any(|e| e.pane == 4 && e.session_id == "B"));
         assert!(reopened.pane(4).unwrap().agent.is_none(), "manual only");
-        reopened.update_recovery_pane(3, None);
+        reopened.retire_recovery_target(3, CLIAgent::Codex, "A");
         reopened.note_pane_facts(3, |p| p.agent = None);
         reopened.save_agent_recovery_index().unwrap();
         assert_eq!(read().len(), 1);
         assert_eq!(read()[0].session_id, "B");
+        reopened.retire_recovery_target(4, CLIAgent::Claude, "B");
+        reopened.retire_recovery_target(4, CLIAgent::Codex, "other");
+        assert_eq!(read()[0].session_id, "B");
+
+        let mut new_launch = agent("allocated");
+        new_launch.unstarted = true;
+        reopened.note_pane_facts(4, |p| p.agent = Some(new_launch.clone()));
+        MachineStore::open(store.path())
+            .save_agent_recovery_index()
+            .unwrap();
+        assert_eq!(read()[0].session_id, "B");
+        new_launch.unstarted = false;
+        new_launch.session_id = None;
+        reopened.note_pane_facts(4, |p| p.agent = Some(new_launch));
+        MachineStore::open(store.path())
+            .save_agent_recovery_index()
+            .unwrap();
+        assert_eq!(read()[0].session_id, "B");
+
         reopened.note_pane_facts(4, |p| p.agent = Some(agent("C")));
         reopened.save_agent_recovery_index().unwrap();
         assert_eq!(read().len(), 1);
         assert_eq!(read()[0].session_id, "C");
+
+        reopened.note_pane_facts(4, |p| {
+            let current = p.agent.as_mut().unwrap();
+            current.agent = CLIAgent::QoderCLI;
+            current.launch_argv = Some(vec!["qoder".into(), "--no-session-persistence".into()]);
+        });
+        reopened.save_agent_recovery_index().unwrap();
+        assert!(read().is_empty(), "respect explicit opt-out");
     }
 
     #[test]

@@ -187,7 +187,7 @@ mod tests {
         let path = dir.path().join("plugins.sync.lock");
         let owner = File::create(&path).unwrap();
         owner.lock().unwrap();
-        let waiter = File::open(path).unwrap();
+        let waiter = File::open(&path).unwrap();
         let handle = waiter.try_clone().unwrap();
         let waiting = std::thread::spawn(move || waiter.lock().unwrap());
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -207,7 +207,13 @@ mod tests {
         owner.unlock().unwrap();
         waiting.join().unwrap();
         scan.join().unwrap();
-        assert!(result.unwrap().contains(&rollout.canonicalize().unwrap()));
+        let paths = result.unwrap();
+        assert!(paths.contains(&rollout.canonicalize().unwrap()));
+        let locked = path.canonicalize().unwrap();
+        assert!(
+            paths.iter().filter(|p| **p == locked).count() >= 3,
+            "the owner, waiting handle and clone must all be visible"
+        );
     }
 
     #[test]

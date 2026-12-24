@@ -176,6 +176,8 @@ windows = { version = "0.58", features = [
 # additionally lets `daemon::windows_env` re-read the two environment hives at
 # pane-spawn time so a long-lived daemon stops handing out its startup `PATH`.
 windows-sys = { version = "0.59", features = [
+    "Wdk_Foundation",
+    "Wdk_Storage_FileSystem",
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
