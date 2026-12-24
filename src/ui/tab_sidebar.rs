@@ -2270,7 +2270,15 @@ impl HittyApp {
                             Some(ssh_hop_group_key(&remote.display_target()));
                         return None;
                     }
-                    Some((view.git_host_id(), view.git_status_cwd()?.to_path_buf()))
+                    // The daemon restores the local directory on SSH exit
+                    // before the next Git poll. Use it only to leave an SSH
+                    // group, preserving normal agent worktree selection.
+                    let cwd = view.git_status_cwd().map(Path::to_path_buf).or_else(|| {
+                        let stored = tab.sidebar_group.borrow();
+                        ssh_hop_group_target(stored.as_deref()?)?;
+                        view.local_cwd()
+                    })?;
+                    Some((view.git_host_id(), cwd))
                 });
                 if let Some((id, cwd)) = cwd {
                     let known = cx.global::<GitStatusCache>().known_repo_for(id, &cwd);
@@ -3497,6 +3505,48 @@ mod tests {
                 Some(Some(p("/w/repo")))
             );
         }
+    }
+
+    #[gpui::test]
+    fn ssh_exit_rejoins_the_cached_repo_before_the_git_poll(cx: &mut gpui::TestAppContext) {
+        use crate::daemon::protocol::DaemonMsg;
+        use crate::terminal::git_status::RepoSnapshot;
+        use crate::ui::app::{Tab, test_window::harness};
+        use crate::ui::host_ops::HostId;
+        use crate::ui::pane::{Pane, PaneSlot};
+
+        let (app, mut vcx) = harness(cx);
+        app.update_in(&mut vcx, |app, window, cx| {
+            cx.global_mut::<Config>().sidebar_grouping = SidebarGrouping::Repo;
+            let cwd = p("/w/project/src");
+            let repo = p("/w/project");
+            cx.global_mut::<GitStatusCache>().finish_probe(
+                HostId::LOCAL,
+                &cwd,
+                Some(RepoSnapshot {
+                    root: repo.clone(),
+                    home: repo.clone(),
+                    branch: "main".into(),
+                    counts: None,
+                }),
+            );
+            let (view, mut daemon) = crate::terminal::view::quiet_test_pane(1, window, cx);
+            let tab = Tab::new(Pane::leaf(PaneSlot::Ready(view.clone())));
+            *tab.sidebar_group.borrow_mut() = Some(ssh_hop_group_key("dev"));
+            app.tabs = vec![tab];
+            DaemonMsg::RemoteContext(None).encode(&mut daemon).unwrap();
+            DaemonMsg::Cwd(cwd.clone()).encode(&mut daemon).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while view.read(cx).cwd().as_ref() != Some(&cwd) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "waiting for daemon cwd"
+                );
+                std::thread::yield_now();
+            }
+            assert!(view.read(cx).git_status_cwd().is_none());
+            assert_eq!(app.sidebar_group_keys(cx), vec![Some(repo)]);
+        });
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
-use crate::daemon::pane::DaemonPane;
+use crate::daemon::pane::{AgentEventOrigin, DaemonPane};
 use crate::daemon::protocol::{ClientMsg, DaemonMsg, DaemonVersion, RemoteKind};
 use crate::daemon::ssh::SshConnection;
 use crate::daemon::transport::{self, Stream};
@@ -178,6 +178,12 @@ impl crate::host::server::PaneDirectory for Registry {
         states
     }
 
+    fn catch_up_agent(&self, pane: u64, machine: &Arc<crate::core::machine::MachineStore>) {
+        if let Some(pane) = self.get(pane) {
+            pane.catch_up_agent(machine);
+        }
+    }
+
     fn recent_pane_activity(
         &self,
         pane: u64,
@@ -201,17 +207,25 @@ fn report_agent_event(registry: &Registry, named: u64, pid: u32, body: &str) -> 
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
     if event.agent == Some(crate::core::cli_agent::CLIAgent::Codex) {
-        if let Some(pane) = registry.get(named)
-            && pane.owns_codex_hook(pid)
-        {
-            return pane.apply_reported_agent_event(body);
-        }
         let panes = registry.all();
+        let shells: HashMap<_, _> = panes
+            .iter()
+            .filter_map(|pane| Some((pane.shell_pid()?, pane)))
+            .collect();
+        if let Some(shell) =
+            crate::daemon::procinfo::codex_hook_shell(pid, |id| shells.contains_key(&id))
+        {
+            let pane = shells[&shell];
+            return pane.apply_reported_agent_event(body, AgentEventOrigin::Process);
+        }
         let candidates: Vec<_> = panes.iter().map(|pane| pane.codex_candidate()).collect();
         if let Some(target) = crate::daemon::pane::codex_report_target(&candidates, &event)
-            && let Some(pane) = panes.into_iter().find(|pane| pane.id == target)
+            && let Some((pane, candidate)) = panes
+                .iter()
+                .zip(&candidates)
+                .find(|(pane, _)| pane.id == target)
         {
-            return pane.apply_reported_agent_event(body);
+            return pane.apply_reported_agent_event(body, AgentEventOrigin::SharedCodex(candidate));
         }
         // Acknowledge unresolved Codex hooks without applying them. Returning
         // an error would replay them into the app-server's inherited terminal.
@@ -482,6 +496,15 @@ pub fn run_daemon() -> anyhow::Result<()> {
     #[cfg(any(unix, windows))]
     {
         let mut services = control_services();
+        if let Some(store) = &services.machine {
+            let config = crate::core::config::Config::load();
+            if config.restore_session
+                && config.restore_agent_sessions
+                && let Err(error) = store.save_agent_recovery_index()
+            {
+                log::warn!("could not save the pre-restore agent index: {error}");
+            }
+        }
         services.panes = Some(registry.clone());
         match crate::host::server::spawn_control_listener_with(
             crate::host::local::LocalHost::shared(),
@@ -1430,7 +1453,7 @@ fn handle_conn(stream: Stream, registry: Arc<Registry>) -> anyhow::Result<()> {
         ClientMsg::SendInput { pane_id, bytes } => {
             let mut w = write_stream;
             match registry.get(pane_id) {
-                Some(pane) if pane.alive() => match pane.try_write_input(&bytes) {
+                Some(pane) if pane.alive() => match pane.try_write_interactive_input(&bytes) {
                     Ok(()) => DaemonMsg::InputAck { pane_id }.encode(&mut w)?,
                     Err(error) => DaemonMsg::Error(error.to_string()).encode(&mut w)?,
                 },
@@ -1573,7 +1596,7 @@ fn run_stream(
                     if !pane.controls(epoch) {
                         break 'conn;
                     }
-                    pane.write_input(&bytes);
+                    pane.write_interactive_input(&bytes);
                 }
                 ClientMsg::PassiveInput(bytes) => {
                     if !pane.controls(epoch) {

@@ -37,6 +37,7 @@ gpui = { workspace = true }
 gpui_platform = { workspace = true }
 gpui-component = { workspace = true }
 gpui-component-assets = { workspace = true }
+raw-window-handle = "0.6"
 
 anyhow.workspace = true
 chrono = "=0.4.45"
@@ -153,8 +154,6 @@ tray-icon = "0.24"
 # Keep WRY off Linux: this GPUI integration does not use GTK/WebKitGTK.
 gpui-wry = { git = "https://github.com/cloudy-liu/gpui-component", rev = "0756593f125882783edfff98c31ff2751209f11e" }
 wry = { package = "lb-wry", version = "0.53.3" }
-# GPUI implements this existing dependency's safe native-window handle trait.
-raw-window-handle = "0.6"
 
 # The pty-size ioctl in `terminal::generator` is the only libc user left in the
 # GUI (the daemon's own libc calls went to hitty-core), and it is Unix-only — so
@@ -206,6 +205,7 @@ windows = { version = "0.58", features = [
     "Foundation",
     "UI_Notifications",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Storage_EnhancedStorage",
     # IShellLinkW::GetPath takes a WIN32_FIND_DATAW, so reading an existing
     # shortcut's target back — which is how `aumid` decides whether it has to
@@ -213,8 +213,11 @@ windows = { version = "0.58", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
     "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
@@ -261,6 +264,10 @@ jieba-rs = "0.10"
 # itself via `cfg`, so no feature is needed for them.
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["x11", "wayland"] }
+# Use the same native transports as gpui_linux for outgoing file drags.
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+x11rb = "0.13"
 # Play the bundled Agent WAV through the desktop's PulseAudio server, including
 # PipeWire's PulseAudio compatibility service. hound only decodes the WAV; the
 # native simple API handles playback without another audio runtime.
@@ -306,7 +313,7 @@ edition = "2024"
 # they must never drift apart. This is the line a release bump edits (and the
 # first explicit version line in the file; package entries above all use
 # `version.workspace = true`).
-version = "0.5.6"
+version = "0.5.7"
 
 [workspace.dependencies]
 # The maintenance fork retains the inherited menu, button and input changes

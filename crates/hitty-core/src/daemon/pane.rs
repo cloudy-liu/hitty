@@ -773,6 +773,9 @@ struct PaneState {
     observers: Vec<Observer>,
     observer_seq: u64,
     cwd: Option<PathBuf>,
+    /// Saved only while an in-pane SSH login owns the terminal. Remote
+    /// directory reports must never replace the local return directory.
+    pre_ssh_cwd: Option<PathBuf>,
     /// The last title the pane reported over OSC 0/2, for the machine tree to
     /// record. See [`crate::core::machine::PaneRecord::osc_title`].
     osc_title: Option<String>,
@@ -939,7 +942,49 @@ struct ForegroundProbes {
     cwd: Box<dyn Fn() -> Option<PathBuf> + Send>,
 }
 
+/// One worker per PTY. A submit resets the schedule even during the last
+/// probe. Claiming and releasing the worker share the same lock as the reset.
+#[derive(Default)]
+struct SubmissionProbes {
+    next: Mutex<Option<usize>>,
+    wake: Condvar,
+}
+
+impl SubmissionProbes {
+    fn request(&self) -> bool {
+        let start_worker = self.next.lock().unwrap().replace(0).is_none();
+        self.wake.notify_one();
+        start_worker
+    }
+
+    fn wait_for_probe(&self) -> bool {
+        const DELAYS_MS: [u64; 5] = [25, 50, 100, 200, 400];
+        let mut next = self.next.lock().unwrap();
+        while let Some(index) = *next {
+            let Some(&delay) = DELAYS_MS.get(index) else {
+                *next = None;
+                return false;
+            };
+            *next = Some(index + 1);
+            (next, _) = self
+                .wake
+                .wait_timeout_while(next, Duration::from_millis(delay), |step| *step != Some(0))
+                .unwrap();
+            if *next != Some(0) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn contains_enter(bytes: &[u8]) -> bool {
+    // Kitty's report-all-keys mode encodes plain Enter as CSI 13 u.
+    bytes.contains(&b'\r') || bytes.contains(&b'\n') || bytes.windows(5).any(|w| w == b"\x1b[13u")
+}
+
 struct PtyBackend {
+    submission_probes: Arc<SubmissionProbes>,
     /// Owns the PTY master until the pane is closed.
     ///
     /// Windows takes this value when the shell process exits. Dropping the
@@ -1153,6 +1198,7 @@ pub struct Carried {
     pub size: WinSize,
     pub ring: Vec<crate::daemon::scrollback::Segment>,
     pub cwd: Option<PathBuf>,
+    pub pre_ssh_cwd: Option<PathBuf>,
     pub osc_title: Option<String>,
     /// What the pane is running. Nothing on the other side of the exec can work
     /// it out again — the command line belongs to a child this image never
@@ -1846,6 +1892,7 @@ impl DaemonPane {
                 observers: Vec::new(),
                 observer_seq: 0,
                 cwd: spawn.initial_cwd,
+                pre_ssh_cwd: None,
                 osc_title: restored_title,
                 shell: ShellState::default(),
                 ssh_phase: None,
@@ -1909,6 +1956,7 @@ impl DaemonPane {
             id,
             owner,
             backend: PaneBackend::Pty(PtyBackend {
+                submission_probes: Arc::default(),
                 master: master.clone(),
                 child: child.clone(),
                 shell_pid,
@@ -2035,6 +2083,7 @@ impl DaemonPane {
             size: st.ring.tail_size(),
             ring: st.ring.snapshot(),
             cwd: st.cwd.clone(),
+            pre_ssh_cwd: st.pre_ssh_cwd.clone(),
             osc_title: st.osc_title.clone(),
             shell_spec: st.shell_spec.clone(),
             shell_active: st.shell.active,
@@ -2106,6 +2155,7 @@ impl DaemonPane {
                 observers: Vec::new(),
                 observer_seq: 0,
                 cwd: carried.cwd,
+                pre_ssh_cwd: carried.pre_ssh_cwd,
                 osc_title: carried.osc_title,
                 shell_spec: carried.shell_spec,
                 shell: ShellState {
@@ -2176,6 +2226,7 @@ impl DaemonPane {
             // it is, `ssh_spec` already says.
             shell_spec: None,
             cwd: remote_start_dir.as_ref().map(PathBuf::from),
+            pre_ssh_cwd: None,
             osc_title: None,
             shell: ShellState::default(),
             ssh_phase: None,
@@ -2399,7 +2450,10 @@ impl DaemonPane {
                             // whole chunk is sent as one `Output`; only a chunk with
                             // graphics splits into interleaved frames.
                             let mut frames: Vec<GraphicsFrame> = Vec::new();
-                            let passthrough: std::borrow::Cow<[u8]> = match graphics.sniff(raw) {
+                            // The Windows monitor can detect a login between reads.
+                            #[cfg(windows)]
+                            graphics.set_local(state.lock().unwrap().remote.is_none());
+                            let mut passthrough: std::borrow::Cow<[u8]> = match graphics.sniff(raw) {
                                 Sniffed::Plain(b) => std::borrow::Cow::Borrowed(b),
                                 Sniffed::Segments(segs) => {
                                     let mut pass = Vec::new();
@@ -2505,7 +2559,7 @@ impl DaemonPane {
                                 signals.shell.push(sniffer.shell.clone());
                             }
 
-                            let remote = if poll_now {
+                            let remote = if poll_now || signals.cwd.is_some() || !signals.shell.is_empty() {
                                 let managed = {
                                     let st = state.lock().unwrap();
                                     st.remote
@@ -2532,8 +2586,11 @@ impl DaemonPane {
                             let mut st = state.lock().unwrap();
                             let facts_before = may_change_facts.then(|| observed_facts(&st));
                             let previous_activity = st.last_terminal_activity_ms;
-                            st.ring.append(bytes);
-                            fan_out_output(&mut st, bytes, frames, &gate);
+                            let defer_output = !signals.agent_events.is_empty();
+                            if !defer_output {
+                                st.ring.append(bytes);
+                                fan_out_output(&mut st, bytes, std::mem::take(&mut frames), &gate);
+                            }
                             // The probe was taken before parsing these hooks;
                             // the hook and shell lifecycle must have the last word.
                             if let Some(agent) = agent {
@@ -2542,7 +2599,28 @@ impl DaemonPane {
                             if let Some(app) = app {
                                 apply_foreground_app(&mut st, app);
                             }
-                            let (agent_ended, command_started) = apply_signals(&mut st, signals);
+                            // A prompt and its directory can arrive in the same
+                            // read that first reveals the SSH transition.
+                            if let Some(remote) = remote {
+                                apply_remote_context(&mut st, remote);
+                            }
+                            let (agent_ended, command_started, rejected) = apply_signals(&mut st, signals);
+                            if !rejected.is_empty() {
+                                suppress_markers(passthrough.to_mut(), 0, &rejected);
+                                let mut offset = 0;
+                                for frame in &mut frames {
+                                    if let GraphicsFrame::Output(text) = frame {
+                                        let len = text.len();
+                                        suppress_markers(text, offset, &rejected);
+                                        offset += len;
+                                    }
+                                }
+                            }
+                            let bytes: &[u8] = &passthrough;
+                            if defer_output {
+                                st.ring.append(bytes);
+                                fan_out_output(&mut st, bytes, frames, &gate);
+                            }
                             if st.agent.is_none() {
                                 output_activity = None;
                             } else {
@@ -2553,9 +2631,6 @@ impl DaemonPane {
                                 if observation.feed(bytes, size) {
                                     note_terminal_activity(&mut st);
                                 }
-                            }
-                            if let Some(remote) = remote {
-                                apply_remote_context(&mut st, remote);
                             }
                             // Keep kitty file/shm transfer gated on the pane's
                             // *current* locality: an `ssh` that just took the PTY
@@ -2962,6 +3037,12 @@ impl DaemonPane {
         })
     }
 
+    pub(super) fn catch_up_agent(&self, machine: &Arc<crate::core::machine::MachineStore>) {
+        // Hold the pane lock through publication so a newer hook or exit
+        // cannot be overtaken by this replay of an early observation.
+        catch_up_agent(&self.state.lock().unwrap(), machine);
+    }
+
     pub(super) fn managed_ssh(&self) -> Option<crate::daemon::protocol::ManagedSshPane> {
         self.state.lock().unwrap().managed_ssh.clone()
     }
@@ -2982,6 +3063,48 @@ impl DaemonPane {
         }
     }
 
+    /// Enter can submit a first turn or select a different conversation in
+    /// an agent's own picker. An existing ID may still name the old thread.
+    /// Check only the submitting pane and coalesce repeated submits.
+    pub(super) fn write_interactive_input(self: &Arc<Self>, bytes: &[u8]) {
+        if let Err(error) = self.try_write_interactive_input(bytes) {
+            self.report_input_failure(&error);
+        }
+    }
+
+    pub(super) fn try_write_interactive_input(self: &Arc<Self>, bytes: &[u8]) -> io::Result<()> {
+        self.try_write_input(bytes)?;
+        if !contains_enter(bytes) {
+            return Ok(());
+        }
+        let Some(pty) = self.pty() else {
+            return Ok(());
+        };
+        if self.state.lock().unwrap().probe_eligible_agent().is_none()
+            || !pty.submission_probes.request()
+        {
+            return Ok(());
+        }
+        let weak = Arc::downgrade(self);
+        let probes = pty.submission_probes.clone();
+        let worker = std::thread::Builder::new()
+            .name("hitty-agent-session".into())
+            .spawn(move || {
+                while probes.wait_for_probe() {
+                    let Some(pane) = weak.upgrade() else { return };
+                    if pane.shutting_down.load(Ordering::Acquire) {
+                        return;
+                    }
+                    pane.refresh_agent_session();
+                }
+            });
+        if let Err(error) = worker {
+            *pty.submission_probes.next.lock().unwrap() = None;
+            log::warn!("could not start early agent session check: {error}");
+        }
+        Ok(())
+    }
+
     pub(crate) fn refresh_agent_session(&self) {
         use crate::daemon::agent_session::{LiveSession, probe};
 
@@ -2991,21 +3114,11 @@ impl DaemonPane {
         };
         let (agent, before, argv) = {
             let state = self.state.lock().unwrap();
-            if !state.alive
-                || state.remote.is_some()
-                || (state.shell.active && state.shell.at_prompt)
-            {
+            let Some(agent) = state.probe_eligible_agent() else {
                 return;
-            }
-            let Some(agent) = state.agent else { return };
+            };
             (agent, state.agent_session.clone(), state.agent_argv.clone())
         };
-        if argv
-            .as_deref()
-            .is_some_and(|argv| agent.opts_out_of_sessions(argv))
-        {
-            return;
-        }
         let Some(observed) = probe(agent, shell_pid, pty_foreground_pgid(&pty.master)) else {
             return;
         };
@@ -3023,8 +3136,7 @@ impl DaemonPane {
             }
         };
         let mut state = self.state.lock().unwrap();
-        if !state.alive
-            || state.agent != Some(agent)
+        if state.probe_eligible_agent() != Some(agent)
             || state.agent_session != before
             || state.agent_argv != argv
         {
@@ -3047,6 +3159,9 @@ impl DaemonPane {
                 .is_none_or(|args| session.launch_argv.as_ref() == Some(args))
         {
             return;
+        }
+        if agent == crate::core::cli_agent::CLIAgent::Codex {
+            session.reset_on_codex_switch(id.as_deref());
         }
         session.session_id = id;
         session.unstarted = false;
@@ -3073,23 +3188,32 @@ impl DaemonPane {
         if !crate::daemon::procinfo::descends_from(pid, shell) {
             return Err(format!("process {pid} does not run in pane {}", self.id));
         }
-        self.apply_reported_agent_event(body)
+        self.apply_reported_agent_event(body, AgentEventOrigin::Process)
     }
 
     /// Apply a socket report and preserve the fork's conversation markers.
-    pub fn apply_reported_agent_event(&self, body: &str) -> Result<(), String> {
+    pub(super) fn apply_reported_agent_event(
+        &self,
+        body: &str,
+        origin: AgentEventOrigin<'_>,
+    ) -> Result<(), String> {
         let _ordered = self.agent_reports.lock().unwrap();
         let mut st = self.state.lock().unwrap();
         let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
             .ok_or_else(|| "not an agent event".to_string())?;
-        if !accepts_agent_event(&st, &event) {
+        if let AgentEventOrigin::SharedCodex(expected) = origin
+            && *expected != CodexCandidate::from_state(&st)
+        {
+            return Ok(());
+        }
+        if !accepts_agent_event(&st, &event, &origin) {
             return Ok(());
         }
         let before = observed_facts(&st);
         // A repeated Stop can fill in a missing reply. Do not let it
         // publish idle again after the terminal has started another turn.
         let duplicate = duplicate_stop(&st, &event);
-        apply_socket_agent_event(&mut st, body, &self.gate)?;
+        apply_socket_agent_event(&mut st, body, &self.gate, origin)?;
         let after = observed_facts(&st);
         let publication = self.hc_session().filter(|_| !duplicate).and_then(|hc| {
             crate::core::agent_hooks::hc_status_sequence(
@@ -3111,20 +3235,12 @@ impl DaemonPane {
         Ok(())
     }
 
-    pub(super) fn owns_codex_hook(&self, pid: u32) -> bool {
-        self.pty()
-            .and_then(|pty| pty.shell_pid)
-            .is_some_and(|shell| crate::daemon::procinfo::local_codex_hook(pid, shell))
+    pub(super) fn shell_pid(&self) -> Option<u32> {
+        self.pty()?.shell_pid
     }
 
     pub fn codex_candidate(&self) -> CodexCandidate {
-        let st = self.state.lock().unwrap();
-        CodexCandidate {
-            pane: self.id,
-            runs_codex: st.alive && st.agent == Some(crate::core::cli_agent::CLIAgent::Codex),
-            cwd: st.cwd.clone(),
-            session: st.agent_session.as_ref().and_then(|s| s.session_id.clone()),
-        }
+        CodexCandidate::from_state(&self.state.lock().unwrap())
     }
 
     pub fn gate(&self) -> Arc<OutputGate> {
@@ -3477,12 +3593,26 @@ impl DaemonPane {
                     }
                     // An idle editor may emit no more output after taking or
                     // returning console input. Refresh independently of reads.
+                    let previous = state.lock().unwrap().remote.clone();
+                    let procs = crate::daemon::winproc::snapshot();
+                    let ssh = previous
+                        .as_ref()
+                        .is_none_or(|ctx| ctx.kind == RemoteKind::Ssh)
+                        .then(|| crate::daemon::winproc::foreground_ssh(&procs, pid));
                     let (detected, suspended) = crate::daemon::winproc::foreground_agent_input(
+                        &procs,
                         pid,
                         crate::core::config::agent_commands_cached(),
                     );
                     let mut st = state.lock().unwrap();
                     let before = observed_facts(&st);
+                    // A silent pane has no reader poll. Discard this snapshot
+                    // if the reader already observed a transition during it.
+                    if st.remote == previous
+                        && let Some(ssh) = ssh
+                    {
+                        apply_remote_context(&mut st, ssh);
+                    }
                     // The first TUI frame can arrive before its process scan
                     // is due. An idle agent then emits no more output to trigger
                     // detection, so the monitor also establishes its identity.
@@ -3968,6 +4098,19 @@ fn observed_facts(st: &PaneState) -> ObservedFacts {
     }
 }
 
+fn catch_up_agent(st: &PaneState, machine: &Arc<crate::core::machine::MachineStore>) {
+    if !st.alive || st.agent.is_none() {
+        return;
+    }
+    let Some(observed) = observed_facts(st).agent else {
+        return;
+    };
+    if observed.session_id.is_none() && !observed.unstarted {
+        return;
+    }
+    machine.note_pane_facts(st.id, |record| record.catch_up_agent(observed));
+}
+
 fn publish_facts(
     pane: u64,
     alive: bool,
@@ -4038,13 +4181,7 @@ fn agent_facts_changed(
 ) -> bool {
     match (before, after) {
         (None, None) => false,
-        (Some(a), Some(b)) => {
-            a.agent != b.agent
-                || a.session_id != b.session_id
-                || a.launch_argv != b.launch_argv
-                || a.unstarted != b.unstarted
-                || a.status != b.status
-        }
+        (Some(a), Some(b)) => !a.same_launch(b) || a.status != b.status,
         _ => true,
     }
 }
@@ -4053,7 +4190,8 @@ fn agent_facts_changed(
 /// if no process ever started, or it started and ended in this same read,
 /// that invalidates a resume seeded only in the machine tree. The second
 /// result marks a command starting, which dismisses a pending user choice.
-fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
+/// The final result identifies rejected hooks to omit from output and replay.
+fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool, Vec<AgentMarker>) {
     if let Some(cwd) = signals.cwd {
         if st.cwd.as_ref() != Some(&cwd) {
             notify(st, DaemonMsg::Cwd(cwd.clone()));
@@ -4068,8 +4206,14 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
     let mut command_finished = false;
     let mut command_started = false;
     for shell in signals.shell {
-        command_finished |=
-            shell.active && shell.at_prompt && st.shell.active && !st.shell.at_prompt;
+        let finished = shell.active && shell.at_prompt && st.shell.active && !st.shell.at_prompt;
+        command_finished |= finished;
+        // Only a real completion mark carries this command's exit status.
+        // An initial prompt, a failed launch or a lost process proves no exit.
+        if finished && !shell.prompt_ready && shell.last_exit_code == Some(0) && st.agent.is_some()
+        {
+            retire_recovery_target(st, None);
+        }
         if shell.active && !shell.at_prompt && st.shell.at_prompt {
             command_started = true;
             st.ended_agent = None;
@@ -4096,7 +4240,7 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
             },
         );
     }
-    let session_ended = apply_agent_signals(st, signals.agent_events, signals.notification);
+    let result = apply_agent_signals(st, signals.agent_events, signals.notification);
     let command_finished = command_finished && st.shell.at_prompt;
     if command_finished {
         let had_session = st.agent_session.is_some();
@@ -4105,7 +4249,34 @@ fn apply_signals(st: &mut PaneState, signals: SniffSignals) -> (bool, bool) {
             notify(st, DaemonMsg::AgentStatus(None));
         }
     }
-    (command_finished || session_ended, command_started)
+    let rejected = result
+        .rejected
+        .into_iter()
+        .map(|i| signals.agent_markers[i])
+        .collect();
+    (
+        command_finished || result.session_ended,
+        command_started,
+        rejected,
+    )
+}
+
+fn retire_recovery_target(st: &PaneState, event_id: Option<&str>) {
+    let Some(agent) = st.agent else { return };
+    let session = st.agent_session.as_ref();
+    let id = event_id
+        .or_else(|| session?.session_id.as_deref())
+        .or_else(|| {
+            let argv = session
+                .and_then(|s| s.launch_argv.as_deref())
+                .or(st.agent_argv.as_deref())?;
+            agent.resumed_session_id(argv)
+        });
+    if let Some(id) = id
+        && let Some(store) = crate::core::machine::observed_store()
+    {
+        store.retire_recovery_target(st.id, agent, id);
+    }
 }
 
 fn end_agent(st: &mut PaneState) {
@@ -4158,63 +4329,115 @@ fn apply_agent_signals(
     st: &mut PaneState,
     events: Vec<crate::core::cli_agent::AgentEvent>,
     notification: Option<String>,
-) -> bool {
-    use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus};
+) -> AgentSignalResult {
+    apply_agent_events(st, events, notification, AgentEventOrigin::Terminal)
+}
 
-    if events.is_empty() && notification.is_none() {
+pub(super) enum AgentEventOrigin<'a> {
+    Terminal,
+    Process,
+    SharedCodex(&'a CodexCandidate),
+}
+
+#[derive(Default)]
+struct AgentSignalResult {
+    rejected: Vec<usize>,
+    session_ended: bool,
+}
+
+fn accepts_agent_event(
+    st: &PaneState,
+    event: &crate::core::cli_agent::AgentEvent,
+    origin: &AgentEventOrigin<'_>,
+) -> bool {
+    use crate::core::cli_agent::{AgentEventKind, AgentStatus, CLIAgent};
+
+    if !st.requests.accepts(event) {
         return false;
     }
-    let before = st.agent_session.clone();
-    let mut session_ended = false;
-    let mut activity = None;
-
-    for event in &events {
-        if !accepts_agent_event(st, event) {
-            continue;
-        }
-        let same_session = match (
-            event.session_id.as_deref(),
-            st.agent_session
-                .as_ref()
-                .and_then(|session| session.session_id.as_deref()),
-        ) {
-            (Some(event), Some(active)) => event == active,
-            _ => true,
-        };
-        let same_agent = event.agent.is_none() || event.agent == st.agent;
-
-        if event.kind == AgentEventKind::SessionEnd {
-            // A hook can arrive after another agent has already replaced the
-            // process in this pane. Only the session that still owns the row
-            // may remove it; a late Claude shutdown must not erase Cursor.
-            if st.agent.is_some() && same_agent && same_session {
-                end_agent(st);
-                session_ended = true;
-            }
-            continue;
-        }
-
-        // A new session must start explicitly before it can replace a known
-        // owner. Delayed status hooks from the previous session cannot take
-        // its identity or conversation id back. A legacy hook that lost its
-        // payload cannot establish a replacement session without its id.
-        let starts_session =
-            event.kind == AgentEventKind::SessionStart && event.session_id.is_some();
-        if (event.kind != AgentEventKind::SessionStart && !same_session)
-            || (st.agent.is_some() && !same_agent && !starts_session)
-        {
-            continue;
-        }
-
-        if event.kind != AgentEventKind::SessionStart
-            && st
+    let same_agent = event.agent.is_none() || event.agent == st.agent;
+    let active = st
+        .agent_session
+        .as_ref()
+        .and_then(|s| s.session_id.as_deref());
+    let incoming = event.session_id.as_deref();
+    let different = active.zip(incoming).is_some_and(|(a, b)| a != b);
+    if matches!(origin, AgentEventOrigin::Terminal)
+        && active.is_some()
+        && event.agent == Some(CLIAgent::Codex)
+        && (!same_agent || incoming.is_none())
+    {
+        // A fallback with no conversation ID cannot stop or redirect a
+        // known session. It cannot evict a different agent either.
+        return false;
+    }
+    if event.kind == AgentEventKind::SessionEnd {
+        return st.agent.is_some() && same_agent && !different;
+    }
+    if event.kind != AgentEventKind::SessionStart {
+        // Delayed hooks cannot reclaim a replaced or ended conversation.
+        return !different
+            && (st.agent.is_none() || same_agent)
+            && !st
                 .ended_agent
                 .as_ref()
-                .is_some_and(|(agent, _)| event.agent.is_none_or(|reported| reported == *agent))
-        {
+                .is_some_and(|(agent, _)| event.agent.is_none_or(|reported| reported == *agent));
+    }
+    if st.agent.is_some() && !same_agent {
+        return incoming.is_some();
+    }
+    if st.agent != Some(CLIAgent::Codex) || active.is_none() || incoming == active {
+        return true;
+    }
+    if incoming.is_none() {
+        return false;
+    }
+    if matches!(origin, AgentEventOrigin::Process) {
+        return true;
+    }
+    // An inherited terminal or shared server cannot identify which client
+    // resumed history. Only allow /new after the current turn has ended.
+    let Some(session) = &st.agent_session else {
+        return false;
+    };
+    if event.source.as_deref() != Some("clear")
+        || matches!(session.status, AgentStatus::Working | AgentStatus::Waiting)
+    {
+        return false;
+    }
+    // Socket routing already matched the directory and rechecked the snapshot.
+    matches!(origin, AgentEventOrigin::SharedCodex(_))
+        || session
+            .cwd
+            .as_deref()
+            .or(st.cwd.as_deref())
+            .is_none_or(|cwd| event.cwd.as_deref().is_some_and(|next| same_dir(cwd, next)))
+}
+
+fn apply_agent_events(
+    st: &mut PaneState,
+    events: Vec<crate::core::cli_agent::AgentEvent>,
+    notification: Option<String>,
+    origin: AgentEventOrigin<'_>,
+) -> AgentSignalResult {
+    use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus};
+
+    let mut result = AgentSignalResult::default();
+    if events.is_empty() && notification.is_none() {
+        return result;
+    }
+    let before = st.agent_session.clone();
+    let mut activity = None;
+
+    for (index, event) in events.iter().enumerate() {
+        if !accepts_agent_event(st, event, &origin) {
+            result.rejected.push(index);
             continue;
         }
-        if !st.requests.accepts(event) {
+        if event.kind == AgentEventKind::SessionEnd {
+            retire_recovery_target(st, event.session_id.as_deref());
+            end_agent(st);
+            result.session_ended = true;
             continue;
         }
         st.requests.event(event);
@@ -4299,7 +4522,8 @@ fn apply_agent_signals(
     if st.agent_session != before {
         publish_agent_status(st);
     }
-    session_ended && st.agent.is_none()
+    result.session_ended &= st.agent.is_none();
+    result
 }
 
 fn apply_probed_cwd(st: &mut PaneState, probed: Option<PathBuf>) {
@@ -4317,7 +4541,7 @@ fn apply_probed_cwd(st: &mut PaneState, probed: Option<PathBuf>) {
 }
 
 /// A running Codex pane as seen by a hook from its shared app-server.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CodexCandidate {
     pub pane: u64,
     pub runs_codex: bool,
@@ -4325,65 +4549,90 @@ pub struct CodexCandidate {
     pub session: Option<String>,
 }
 
+impl CodexCandidate {
+    fn from_state(st: &PaneState) -> Self {
+        use super::procinfo::{CodexLaunch, codex_launch};
+        let launch = codex_launch(st.agent_argv.as_deref().unwrap_or_default());
+        let directory = match launch {
+            CodexLaunch::Client {
+                directory: Some(dir),
+            } => {
+                let path = Path::new(dir);
+                if path.is_absolute() {
+                    Some(path.to_owned())
+                } else {
+                    st.cwd.as_ref().map(|cwd| cwd.join(path))
+                }
+            }
+            _ => st.cwd.clone(),
+        };
+        Self {
+            pane: st.id,
+            runs_codex: st.alive
+                && st.remote.is_none()
+                && !matches!(launch, CodexLaunch::SharedServer)
+                && st.agent == Some(crate::core::cli_agent::CLIAgent::Codex),
+            cwd: st
+                .agent_session
+                .as_ref()
+                .and_then(|s| s.cwd.clone())
+                .or(directory),
+            session: st.agent_session.as_ref().and_then(|s| s.session_id.clone()),
+        }
+    }
+}
+
 /// Codex's shared app-server inherits its first client's HITTY_PANE, so that
 /// value cannot break ties. Match a unique session or new-session candidate.
-/// A `/new` session prefers a pane that already had a session.
+/// Only `/new` can replace a binding, and only in its own directory.
 pub fn codex_report_target(
     panes: &[CodexCandidate],
     event: &crate::core::cli_agent::AgentEvent,
 ) -> Option<u64> {
     let codex = || panes.iter().filter(|p| p.runs_codex);
-    if let Some(session) = event.session_id.as_deref() {
-        let mut owners = codex().filter(|p| p.session.as_deref() == Some(session));
-        if let Some(owner) = owners.next() {
-            return owners.next().is_none().then_some(owner.pane);
-        }
+    let session = event.session_id.as_deref()?;
+    let mut owners = codex().filter(|p| p.session.as_deref() == Some(session));
+    if let Some(owner) = owners.next() {
+        return owners.next().is_none().then_some(owner.pane);
     }
     if event.kind != crate::core::cli_agent::AgentEventKind::SessionStart {
         // Later hooks for an unresolved session cannot establish its owner.
         return None;
     }
+    let cwd = event.cwd.as_deref()?;
     let cleared = event.source.as_deref() == Some("clear");
-    let here: Vec<&CodexCandidate> = codex()
-        .filter(|p| {
-            event
-                .cwd
-                .as_deref()
-                .zip(p.cwd.as_deref())
-                .is_some_and(|(cwd, c)| same_dir(c, cwd))
-        })
-        .collect();
-    let pool = if here.is_empty() {
-        codex().collect()
-    } else {
-        here
-    };
-    let likely: Vec<&CodexCandidate> = pool
-        .iter()
-        .copied()
+    // A lone unbound pane elsewhere is not evidence of a -C launch.
+    let mut eligible = codex()
         .filter(|p| p.session.is_some() == cleared)
-        .collect();
-    let pool = if likely.is_empty() { pool } else { likely };
-    match pool.as_slice() {
-        [only] => Some(only.pane),
-        _ => None,
-    }
+        .filter(|p| p.cwd.as_deref().is_some_and(|c| same_dir(c, cwd)));
+    let owner = eligible.next()?;
+    eligible.next().is_none().then_some(owner.pane)
 }
 
 fn apply_socket_agent_event(
     st: &mut PaneState,
     body: &str,
     gate: &OutputGate,
+    origin: AgentEventOrigin<'_>,
 ) -> Result<(), String> {
+    // Selection took place outside this lock. A different hook may already
+    // have claimed or switched the pane. Acknowledge without replaying it.
+    if let AgentEventOrigin::SharedCodex(expected) = origin
+        && *expected != CodexCandidate::from_state(st)
+    {
+        return Ok(());
+    }
     if !st.alive {
         return Err(format!("pane {} is not running", st.id));
     }
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
-    if !accepts_agent_event(st, &event) {
+    if !apply_agent_events(st, vec![event], None, origin)
+        .rejected
+        .is_empty()
+    {
         return Ok(());
     }
-    apply_agent_signals(st, vec![event], None);
     // The GUI's conversation outline scans these markers. Record and deliver
     // the complete sequence under the same lock as PTY output, never by
     // writing into the agent's console from another process. The reply stays
@@ -4394,32 +4643,6 @@ fn apply_socket_agent_event(
     st.ring.append(&marker);
     fan_out_output(st, &marker, Vec::new(), gate);
     Ok(())
-}
-
-fn accepts_agent_event(st: &PaneState, event: &crate::core::cli_agent::AgentEvent) -> bool {
-    use crate::core::cli_agent::AgentEventKind;
-    let same_session = event
-        .session_id
-        .as_deref()
-        .zip(
-            st.agent_session
-                .as_ref()
-                .and_then(|s| s.session_id.as_deref()),
-        )
-        .is_none_or(|(a, b)| a == b);
-    let same_agent = event.agent.is_none() || event.agent == st.agent;
-    if event.kind == AgentEventKind::SessionEnd {
-        return st.agent.is_some() && same_agent && same_session;
-    }
-    let starts = event.kind == AgentEventKind::SessionStart && event.session_id.is_some();
-    (event.kind == AgentEventKind::SessionStart || same_session)
-        && (st.agent.is_none() || same_agent || starts)
-        && (event.kind == AgentEventKind::SessionStart
-            || !st
-                .ended_agent
-                .as_ref()
-                .is_some_and(|(agent, _)| event.agent.is_none_or(|a| a == *agent)))
-        && st.requests.accepts(event)
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
@@ -4434,9 +4657,21 @@ fn apply_remote_context(st: &mut PaneState, remote: Option<RemoteContext>) {
     if st.remote == remote {
         return;
     }
-    st.cwd = None;
+    if st.remote.is_none() {
+        st.pre_ssh_cwd = st.cwd.take();
+    } else {
+        st.cwd = None;
+    }
+    // Clients invalidate cwd on each context change. Restore it afterwards
+    // even when an agent keeps the shell from printing another prompt.
     notify(st, DaemonMsg::RemoteContext(remote.clone()));
     st.remote = remote;
+    if st.remote.is_none() {
+        st.cwd = st.pre_ssh_cwd.take();
+        if let Some(cwd) = &st.cwd {
+            notify(st, DaemonMsg::Cwd(cwd.clone()));
+        }
+    }
 }
 
 fn apply_foreground_app(
@@ -4461,6 +4696,10 @@ fn apply_agent(
     st: &mut PaneState,
     detected: Option<(crate::core::cli_agent::CLIAgent, Vec<String>)>,
 ) {
+    let detected = detected.filter(|(agent, argv)| {
+        *agent != crate::core::cli_agent::CLIAgent::Codex
+            || !super::procinfo::codex_shared_server(argv)
+    });
     if let (Some((ended, previous)), Some((agent, argv))) = (&st.ended_agent, &detected)
         && ended == agent
         && (argv.is_empty() || previous.as_ref().is_none_or(|previous| previous == argv))
@@ -4631,6 +4870,23 @@ fn publish_terminal_activity(pane: u64, activity: Option<u64>) {
     crate::core::machine::observe_pane(pane, |record| {
         record.note_activity(None, activity);
     });
+}
+
+impl PaneState {
+    fn probe_eligible_agent(&self) -> Option<crate::core::cli_agent::CLIAgent> {
+        let agent = self.agent?;
+        if !self.alive
+            || self.remote.is_some()
+            || (self.shell.active && self.shell.at_prompt)
+            || self
+                .agent_argv
+                .as_deref()
+                .is_some_and(|args| agent.opts_out_of_sessions(args))
+        {
+            return None;
+        }
+        crate::daemon::agent_session::identifier(agent).map(|_| agent)
+    }
 }
 
 fn note_agent_input(st: &mut PaneState, bytes: &[u8]) {
@@ -4857,7 +5113,7 @@ fn foreground_remote_context(
     _master: &Mutex<Option<Box<dyn MasterPty + Send>>>,
     shell_pid: Option<u32>,
 ) -> Option<RemoteContext> {
-    crate::daemon::winproc::foreground_ssh(shell_pid?)
+    crate::daemon::winproc::foreground_ssh(&crate::daemon::winproc::snapshot(), shell_pid?)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
@@ -4987,7 +5243,33 @@ struct SniffSignals {
     title: Option<String>,
     shell: Vec<ShellState>,
     agent_events: Vec<crate::core::cli_agent::AgentEvent>,
+    agent_markers: Vec<AgentMarker>,
     notification: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct AgentMarker {
+    // None if the sequence began in a previous PTY read.
+    start: Option<usize>,
+    end: usize,
+}
+
+/// Keep the outline and reattachment stream consistent with accepted hooks.
+/// Offsets refer to the text stream, which may span inline graphics frames.
+fn suppress_markers(bytes: &mut Vec<u8>, offset: usize, rejected: &[AgentMarker]) {
+    let end = offset + bytes.len();
+    for marker in rejected.iter().rev() {
+        let start = marker.start.unwrap_or(0).max(offset);
+        let stop = marker.end.min(end);
+        if start >= stop {
+            continue;
+        }
+        bytes.drain(start - offset..stop - offset);
+        if marker.start.is_none() && offset == 0 {
+            // Cancel an unfinished OSC, even if all its JSON already went out.
+            bytes.splice(..0, *b"\x18\x1b\\");
+        }
+    }
 }
 
 struct OscSniffer {
@@ -5020,7 +5302,7 @@ impl OscSniffer {
         let clink_prompt_seen = &mut self.clink_prompt_seen;
         let cmd_command_pending = &mut self.cmd_command_pending;
         let osc133_prompt_start = &mut self.osc133_prompt_start;
-        self.tok.feed(bytes, |payload| {
+        self.tok.feed_at(bytes, |end, payload| {
             if let Some(path) = parse_osc7(payload) {
                 signals.cwd = Some(path);
             } else if let Some((path, hitty_cmd_prompt)) = parse_osc9_cwd_report(payload) {
@@ -5074,6 +5356,11 @@ impl OscSniffer {
                     }
                 }
             } else if let Some(event) = crate::core::cli_agent::parse_agent_event(payload) {
+                let terminator = if bytes[end - 1] == 7 { 1 } else { 2 };
+                signals.agent_markers.push(AgentMarker {
+                    start: end.checked_sub(2 + payload.len() + terminator),
+                    end,
+                });
                 signals.agent_events.push(event);
             } else if let Some((title, body)) = crate::core::osc::parse_notification(payload) {
                 if title.as_deref() != Some(crate::core::cli_agent::AGENT_EVENT_SENTINEL) {
@@ -7722,6 +8009,7 @@ mod tests {
             observer_seq: 0,
             shell_spec: None,
             cwd: None,
+            pre_ssh_cwd: None,
             osc_title: None,
             shell: ShellState::default(),
             ssh_phase: None,
@@ -7744,6 +8032,137 @@ mod tests {
             alive,
             exit_code: None,
         }
+    }
+
+    fn before_registration() -> (
+        tempfile::TempDir,
+        Arc<crate::core::machine::MachineStore>,
+        crate::core::machine::Workspace,
+        PaneState,
+    ) {
+        use crate::core::machine::{MACHINE_FILE, MachineStore};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = MachineStore::open(dir.path().join(MACHINE_FILE));
+        let ws = store.workspace_create(None, None, None).unwrap();
+        let mut state = test_state(true);
+        state.id = 7;
+        (dir, store, ws, state)
+    }
+
+    #[test]
+    fn a_hook_before_registration_survives_a_blank_shell_seed() {
+        use crate::core::cli_agent::{AgentSessionState, CLIAgent};
+        use crate::core::machine::{MachineStore, PaneSeed};
+
+        let (_dir, store, ws, mut state) = before_registration();
+        state.agent = Some(CLIAgent::QoderCLI);
+        state.agent_session = Some(AgentSessionState {
+            session_id: Some("early".into()),
+            ..Default::default()
+        });
+        catch_up_agent(&state, &store);
+        store
+            .tab_create(ws.id, None, PaneSeed::bare(state.id), None, None)
+            .unwrap();
+        catch_up_agent(&state, &store);
+        state.agent_session.as_mut().unwrap().session_id = Some("other".into());
+        catch_up_agent(&state, &store);
+        let saved = MachineStore::open(store.path())
+            .pane(state.id)
+            .unwrap()
+            .agent
+            .unwrap();
+        assert_eq!(saved.session_id.as_deref(), Some("early"));
+    }
+
+    #[test]
+    fn early_probes_recognize_plain_and_kitty_enter() {
+        for bytes in [b"\r".as_slice(), b"prompt\n", b"\x1b[13u", b"text\x1b[13u"] {
+            assert!(contains_enter(bytes));
+        }
+        for bytes in [b"hello".as_slice(), b"\x1b[13;2u", b"\x1b[13~", b"\x1b[27u"] {
+            assert!(!contains_enter(bytes));
+        }
+    }
+
+    #[test]
+    fn a_submit_during_the_last_probe_rearms_the_same_worker() {
+        let probes = SubmissionProbes::default();
+        assert!(probes.request());
+        for _ in 0..5 {
+            assert!(probes.wait_for_probe());
+        }
+        assert!(!probes.request(), "the current worker still owns the pane");
+        for _ in 0..5 {
+            assert!(probes.wait_for_probe());
+        }
+        assert!(!probes.wait_for_probe());
+        assert!(probes.request(), "a later submit can start a new worker");
+    }
+
+    #[test]
+    fn early_probes_include_history_switches_but_exclude_ineligible_panes() {
+        use crate::core::cli_agent::{AgentSessionState, CLIAgent};
+        for agent in CLIAgent::ALL {
+            let mut state = test_state(true);
+            state.agent = Some(agent);
+            let supported = matches!(
+                agent,
+                CLIAgent::Codex | CLIAgent::QoderCLI | CLIAgent::QoderCLICn
+            );
+            assert_eq!(state.probe_eligible_agent(), supported.then_some(agent));
+            state.agent_session = Some(AgentSessionState {
+                session_id: Some("known".into()),
+                ..Default::default()
+            });
+            assert_eq!(state.probe_eligible_agent(), supported.then_some(agent));
+            state.remote = Some(RemoteContext {
+                kind: RemoteKind::Ssh,
+                argv: vec![],
+                target: "example".into(),
+            });
+            assert!(state.probe_eligible_agent().is_none());
+            state.remote = None;
+            state.shell.active = true;
+            state.shell.at_prompt = true;
+            assert!(state.probe_eligible_agent().is_none());
+        }
+    }
+
+    #[test]
+    fn a_first_turn_before_registration_consumes_the_matching_untouched_launch() {
+        use crate::core::cli_agent::{AgentSessionState, CLIAgent, command_argv};
+        use crate::core::machine::{MachineStore, PaneSeed};
+
+        let (_dir, store, ws, mut state) = before_registration();
+        state.agent = Some(CLIAgent::Claude);
+        state.agent_session = Some(AgentSessionState {
+            session_id: Some("same".into()),
+            unstarted: true,
+            ..Default::default()
+        });
+        let mut seed = PaneSeed::bare(state.id);
+        seed.agent = observed_facts(&state).agent;
+        let argv = command_argv("claude --model opus");
+        seed.agent.as_mut().unwrap().launch_argv = Some(argv.clone());
+        let mut sniffer = OscSniffer::new();
+        apply_signals(&mut state, sniffer.feed(
+            b"\x1b]777;notify;hitty://cli-agent;{\"agent\":\"claude\",\"event\":\"prompt-submit\",\"session_id\":\"same\"}\x07"
+        ));
+        assert!(!state.agent_session.as_ref().unwrap().unstarted);
+        store.tab_create(ws.id, None, seed, None, None).unwrap();
+        catch_up_agent(&state, &store);
+        state.agent_session.as_mut().unwrap().unstarted = true;
+        catch_up_agent(&state, &store);
+        let saved = MachineStore::open(store.path())
+            .pane(state.id)
+            .unwrap()
+            .agent
+            .unwrap();
+        assert!(!saved.unstarted);
+        assert_eq!(saved.session_id.as_deref(), Some("same"));
+        assert_eq!(saved.launch_argv, Some(argv));
     }
 
     #[test]
@@ -8052,7 +8471,7 @@ mod tests {
             sniffer.feed(
                 concat!(
                     "\x1b]777;notify;hitty://cli-agent;",
-                    r#"{"agent":"codex","event":"session-start","session_id":"new-session"}"#,
+                    r#"{"agent":"codex","event":"session-start","session_id":"new-session","source":"clear"}"#,
                     "\x07",
                 )
                 .as_bytes(),
@@ -8452,7 +8871,7 @@ mod tests {
         ] {
             let body = format!(r#"{{"agent":"codex","event":"{event}","session_id":"test"}}"#);
             let previous = state.last_terminal_activity_ms;
-            apply_socket_agent_event(&mut state, &body, &gate).unwrap();
+            apply_socket_agent_event(&mut state, &body, &gate, AgentEventOrigin::Process).unwrap();
             assert_eq!(
                 state.last_agent_activity.map(|a| a.kind),
                 expected,
@@ -9093,6 +9512,7 @@ mod tests {
         store
             .tab_create(workspace.id, None, seed, None, None)
             .unwrap();
+        store.save_agent_recovery_index().unwrap();
         publish_observations(&store);
         let mut state = test_state(true);
         state.id = 1;
@@ -9114,11 +9534,52 @@ mod tests {
             },
             Arc::new(DeathReporter::new(|| {})),
         ).join().unwrap();
+        let hints = || -> Vec<serde_json::Value> {
+            serde_json::from_slice(&std::fs::read(dir.path().join("agent-recovery.json")).unwrap())
+                .unwrap()
+        };
+        store.save_agent_recovery_index().unwrap();
+        let after_failure = hints();
+
+        // Neither a different session's hook nor an unidentified exit owns the hint.
+        let mut other = test_state(true);
+        other.id = 1;
+        let mut sniffer = OscSniffer::new();
+        apply_signals(&mut other, sniffer.feed(
+            b"\x1b]777;notify;hitty://cli-agent;{\"agent\":\"claude\",\"event\":\"session-start\",\"session_id\":\"other\"}\x07"
+        ));
+        apply_signals(&mut other, sniffer.feed(
+            b"\x1b]777;notify;hitty://cli-agent;{\"agent\":\"claude\",\"event\":\"session-end\",\"session_id\":\"other\"}\x07"
+        ));
+        assert!(other.agent.is_none());
+        assert_eq!(hints(), after_failure);
+        other.agent = Some(CLIAgent::Codex);
+        other.shell.active = true;
+        other.shell.at_prompt = false;
+        apply_signals(&mut other, sniffer.feed(b"\x1b]133;D;0\x07"));
+        assert_eq!(hints(), after_failure);
+
+        // A successful manual retry and clean exit retire the fallback.
+        let mut retry = test_state(true);
+        retry.id = 1;
+        retry.agent = Some(CLIAgent::Codex);
+        retry.agent_argv = Some(command_argv(
+            "codex resume 0199c3f2-1b0e-7c3a-9f21-6d4b8e2a5c17",
+        ));
+        retry.shell.active = true;
+        retry.shell.at_prompt = false;
+        apply_signals(&mut retry, OscSniffer::new().feed(b"\x1b]133;D;0\x07"));
         withdraw_observations();
         assert!(
             store.pane(1).unwrap().agent.is_none(),
             "the next restart must not retry a failed resume"
         );
+        assert_eq!(after_failure.len(), 1);
+        assert_eq!(
+            after_failure[0]["session_id"],
+            "0199c3f2-1b0e-7c3a-9f21-6d4b8e2a5c17"
+        );
+        assert!(hints().is_empty());
     }
 
     #[test]
@@ -9371,6 +9832,33 @@ mod tests {
 
         assert_eq!(st.cwd, None);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn ssh_exit_restores_local_cwd_without_another_prompt() {
+        let mut st = test_state(true);
+        let local = PathBuf::from("/work/repo");
+        st.cwd = Some(local.clone());
+        let (tx, rx) = mpsc::channel();
+        st.subscriber = Some(tx);
+        apply_remote_context(
+            &mut st,
+            Some(RemoteContext {
+                kind: RemoteKind::Ssh,
+                argv: vec!["ssh".into(), "dev".into()],
+                target: "dev".into(),
+            }),
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(DaemonMsg::RemoteContext(Some(_)))
+        ));
+        assert_eq!(st.cwd, None);
+        st.cwd = Some(PathBuf::from("/remote"));
+        apply_remote_context(&mut st, None);
+        assert!(matches!(rx.try_recv(), Ok(DaemonMsg::RemoteContext(None))));
+        assert_eq!(st.cwd, Some(local.clone()));
+        assert!(matches!(rx.try_recv(), Ok(DaemonMsg::Cwd(path)) if path == local));
     }
 
     #[test]
@@ -10227,6 +10715,43 @@ mod tests {
     }
 
     #[test]
+    fn ssh_exit_and_a_new_local_cwd_in_one_read_keep_the_new_directory() {
+        let state = Arc::new(Mutex::new(test_state(true)));
+        state.lock().unwrap().cwd = Some(PathBuf::from("/local"));
+        let reads = std::io::Cursor::new(b"\x1b]7;file://host/remote\x07")
+            .chain(std::io::Cursor::new(b"\x1b]7;file://host/next\x07"));
+        let first = AtomicBool::new(true);
+        DaemonPane::spawn_reader(
+            state.clone(),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(OutputGate::new()),
+            Box::new(reads),
+            null_writer(),
+            StartupQuery::new(false),
+            |_| false,
+            ForegroundProbes {
+                remote: Box::new(move || {
+                    first.swap(false, Ordering::SeqCst).then(|| RemoteContext {
+                        kind: RemoteKind::Ssh,
+                        argv: vec!["ssh".into(), "dev".into()],
+                        target: "dev".into(),
+                    })
+                }),
+                agent: Box::new(|| None),
+                app: Box::new(|| None),
+                cwd: Box::new(|| None),
+            },
+            Arc::new(DeathReporter::new(|| {})),
+        )
+        .join()
+        .unwrap();
+
+        let st = state.lock().unwrap();
+        assert!(st.remote.is_none());
+        assert_eq!(st.cwd.as_deref(), Some(Path::new("/next")));
+    }
+
+    #[test]
     fn reader_poll_applies_the_probed_cwd() {
         let state = Arc::new(Mutex::new(test_state(true)));
         let (sub_tx, sub_rx) = mpsc::channel();
@@ -10930,8 +11455,8 @@ mod tests {
         );
         assert_eq!(
             target(Some("s-next"), "/work/a"),
-            Some(1),
-            "a new session in a pane that had one before (/new) is still that pane's"
+            None,
+            "startup in the same directory is not evidence of /new"
         );
         assert_eq!(
             codex_report_target(&panes, &event(Some("s-c2"), "/work/c", true)),
@@ -10943,15 +11468,34 @@ mod tests {
             None,
             "a directory no pane runs Codex in leaves every fresh pane in the running"
         );
-        let elsewhere = [
+        let mut elsewhere = [
             pane(1, true, "/work/a", Some("s-a")),
             pane(2, true, "/home", None),
         ];
+        let start = event(Some("s-b"), "/work/b", false);
         assert_eq!(
-            codex_report_target(&elsewhere, &event(Some("s-b"), "/work/b", false),),
-            Some(2),
-            "codex -C: the one Codex pane yet to report, not the app-server's"
+            codex_report_target(&elsewhere, &start),
+            None,
+            "an unrelated launch cannot claim the last unbound pane"
         );
+        for args in ["-C /work/b", "--cd=/work/b", "--cd /work/b"] {
+            let mut st = test_state(true);
+            st.id = 2;
+            st.cwd = Some("/home".into());
+            apply_agent(
+                &mut st,
+                Some((
+                    crate::core::cli_agent::CLIAgent::Codex,
+                    crate::core::cli_agent::command_argv(&format!("codex {args}")),
+                )),
+            );
+            elsewhere[1] = CodexCandidate::from_state(&st);
+            assert_eq!(codex_report_target(&elsewhere, &start), Some(2), "{args}");
+            assert_eq!(
+                codex_report_target(&elsewhere, &event(Some("other"), "/home", false)),
+                None
+            );
+        }
 
         let twins = [
             pane(6, true, "/work/d", None),
@@ -10961,6 +11505,198 @@ mod tests {
             codex_report_target(&twins, &event(Some("s"), "/work/d", false)),
             None,
             "an inherited pane cannot resolve a tie"
+        );
+    }
+
+    #[test]
+    fn an_unowned_codex_start_cannot_replace_a_running_session() {
+        use crate::core::cli_agent::parse_agent_event_body;
+
+        let owner = CodexCandidate {
+            pane: 1,
+            runs_codex: true,
+            cwd: Some("/work/plain".into()),
+            session: Some("plain".into()),
+        };
+        let panes = std::slice::from_ref(&owner);
+        let mut event = parse_agent_event_body(
+            br#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/other","source":"startup"}"#,
+        ).unwrap();
+        for cwd in [Some("/work/other"), None, Some("/work/plain")] {
+            event.cwd = cwd.map(PathBuf::from);
+            for source in ["startup", "resume"] {
+                event.source = Some(source.into());
+                assert_eq!(codex_report_target(panes, &event), None, "{event:?}");
+            }
+            event.source = Some("clear".into());
+            let expected = (event.cwd == owner.cwd).then_some(1);
+            assert_eq!(codex_report_target(panes, &event), expected);
+        }
+        event.session_id = None;
+        assert_eq!(codex_report_target(panes, &event), None);
+    }
+
+    #[test]
+    fn a_terminal_codex_start_needs_switch_evidence_to_replace_a_session() {
+        use crate::core::cli_agent::parse_agent_event_body;
+
+        let mut state = test_state(true);
+        let prompt = parse_agent_event_body(
+            br#"{"agent":"codex","event":"prompt-submit","session_id":"plain","cwd":"/work/plain"}"#,
+        ).unwrap();
+        apply_agent_signals(&mut state, vec![prompt], None);
+        let before = state.agent_session.clone();
+        for kind in ["stop", "session-end", "notification", "prompt-submit"] {
+            let body = serde_json::json!({"agent":"codex","event":kind,"cwd":"/work/other"});
+            let event = parse_agent_event_body(body.to_string().as_bytes()).unwrap();
+            apply_agent_signals(&mut state, vec![event], None);
+            assert_eq!(state.agent_session, before, "unidentified {kind}");
+        }
+        let mut start = parse_agent_event_body(
+            br#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/other","source":"startup"}"#,
+        ).unwrap();
+        for reason in ["startup", "resume", "clear"] {
+            start.source = Some(reason.into());
+            apply_agent_signals(&mut state, vec![start.clone()], None);
+            assert_eq!(state.agent_session, before, "{reason}");
+        }
+        let candidate = CodexCandidate::from_state(&state);
+        let gate = OutputGate::new();
+        let clear = r#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work/plain","source":"clear"}"#;
+        apply_socket_agent_event(
+            &mut state,
+            clear,
+            &gate,
+            AgentEventOrigin::SharedCodex(&candidate),
+        )
+        .unwrap();
+        assert_eq!(
+            state.agent_session, before,
+            "clear in another client during a turn"
+        );
+        assert!(state.ring.flatten().is_empty());
+        apply_socket_agent_event(&mut state, clear, &gate, AgentEventOrigin::Process).unwrap();
+        assert_eq!(
+            state.agent_session.unwrap().session_id.as_deref(),
+            Some("nested")
+        );
+    }
+
+    #[test]
+    fn rejected_codex_markers_never_reset_the_replayed_outline() {
+        use crate::core::agent_hooks::hook_sequence;
+        let owner =
+            hook_sequence(r#"{"agent":"codex","event":"prompt-submit","session_id":"owner"}"#);
+        let other = hook_sequence(
+            r#"{"agent":"codex","event":"session-start","session_id":"foreign","source":"resume"}"#,
+        );
+        let stop = hook_sequence(r#"{"agent":"codex","event":"stop","session_id":"owner"}"#);
+        for split in 0..=other.len() {
+            let mut st = test_state(true);
+            let mut sniffer = OscSniffer::new();
+            let mut output = Vec::new();
+            for mut chunk in [
+                [owner.as_slice(), b"left", &other[..split]].concat(),
+                [&other[split..], b"right", stop.as_slice()].concat(),
+            ] {
+                let (_, _, rejected) = apply_signals(&mut st, sniffer.feed(&chunk));
+                suppress_markers(&mut chunk, 0, &rejected);
+                output.extend(chunk);
+            }
+            let replay = OscSniffer::new().feed(&output);
+            assert_eq!(replay.agent_events.len(), 2, "split at {split}");
+            assert!(
+                replay
+                    .agent_events
+                    .iter()
+                    .all(|e| e.session_id.as_deref() == Some("owner"))
+            );
+            assert!(output.starts_with(&[owner.as_slice(), b"left"].concat()));
+            assert!(output.ends_with(&[b"right".as_slice(), &stop].concat()));
+        }
+    }
+
+    #[test]
+    fn switching_codex_conversations_drops_the_previous_directory_and_activity() {
+        let mut st = test_state(true);
+        let gate = OutputGate::new();
+        for body in [
+            r#"{"agent":"codex","event":"tool-complete","session_id":"old","cwd":"/old"}"#,
+            r#"{"agent":"codex","event":"session-start","session_id":"new","source":"resume"}"#,
+        ] {
+            apply_socket_agent_event(&mut st, body, &gate, AgentEventOrigin::Process).unwrap();
+        }
+        let session = st.agent_session.unwrap();
+        assert_eq!(session.session_id.as_deref(), Some("new"));
+        assert_eq!(session.cwd, None);
+        assert_eq!(session.activity, 0);
+    }
+
+    #[test]
+    fn nested_codex_sessions_keep_their_own_hooks_in_a_shared_directory() {
+        use crate::core::cli_agent::{CLIAgent, parse_agent_event_body};
+        use crate::core::foreground_app::ForegroundApp;
+
+        let gate = OutputGate::new();
+        let panes = [1, 2, 3].map(|id| {
+            let mut st = test_state(true);
+            st.id = id;
+            st.cwd = Some("/work".into());
+            st.agent = Some(CLIAgent::Codex);
+            st.foreground_app = (id != 1).then_some(ForegroundApp::Herdr);
+            let body = serde_json::json!({"agent":"codex", "event":"session-start",
+                "session_id":format!("session-{id}"), "cwd":"/work"})
+            .to_string();
+            apply_socket_agent_event(&mut st, &body, &gate, AgentEventOrigin::Process).unwrap();
+            assert_eq!(st.foreground_app.is_some(), id != 1);
+            CodexCandidate::from_state(&st)
+        });
+        let mut event = parse_agent_event_body(
+            br#"{"agent":"codex","event":"session-start","session_id":"unknown","cwd":"/work","source":"startup"}"#,
+        ).unwrap();
+        assert_eq!(codex_report_target(&panes, &event), None);
+        event.kind = crate::core::cli_agent::AgentEventKind::Stop;
+        event.cwd = Some("/other/worktree".into());
+        for id in 1..=3 {
+            event.session_id = Some(format!("session-{id}"));
+            assert_eq!(codex_report_target(&panes, &event), Some(id));
+        }
+    }
+
+    #[test]
+    fn a_stale_shared_codex_start_cannot_change_state_or_replay() {
+        use crate::core::cli_agent::CLIAgent;
+        let mut st = test_state(true);
+        st.agent = Some(CLIAgent::Codex);
+        st.cwd = Some("/work".into());
+        let fresh = CodexCandidate::from_state(&st);
+        let gate = OutputGate::new();
+        let prompt =
+            r#"{"agent":"codex","event":"prompt-submit","session_id":"plain","cwd":"/work"}"#;
+        apply_socket_agent_event(&mut st, prompt, &gate, AgentEventOrigin::Process).unwrap();
+        let before = st.agent_session.clone();
+        let replay = st.ring.flatten();
+        let (tx, rx) = mpsc::channel();
+        st.subscriber = Some(tx);
+        let start = r#"{"agent":"codex","event":"session-start","session_id":"nested","cwd":"/work","source":"startup"}"#;
+        apply_socket_agent_event(&mut st, start, &gate, AgentEventOrigin::SharedCodex(&fresh))
+            .unwrap();
+        assert_eq!(st.agent_session, before);
+        assert_eq!(st.ring.flatten(), replay);
+        assert!(rx.try_recv().is_err());
+
+        // The very same report is authoritative from the pane's own process.
+        apply_socket_agent_event(&mut st, start, &gate, AgentEventOrigin::Process).unwrap();
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("nested")
+        );
+        let replay = st.ring.flatten();
+        apply_socket_agent_event(&mut st, prompt, &gate, AgentEventOrigin::Process).unwrap();
+        assert_eq!(
+            st.ring.flatten(),
+            replay,
+            "late prompt from the old session"
         );
     }
 
@@ -11036,8 +11772,10 @@ mod tests {
             "session_id":"hitty-session", "cwd":first_dir})
         .to_string();
         let gate = OutputGate::new();
-        apply_socket_agent_event(&mut first, &first_start, &gate).unwrap();
+        apply_socket_agent_event(&mut first, &first_start, &gate, AgentEventOrigin::Process)
+            .unwrap();
         let mut second = test_state(true);
+        second.id = 2;
         second.cwd = Some(second_dir.clone());
         second.agent = Some(CLIAgent::Codex);
         let (tx, rx) = mpsc::channel();
@@ -11068,11 +11806,17 @@ mod tests {
             Some(2) => &mut second,
             _ => panic!("no owner"),
         };
-        apply_socket_agent_event(owner, &start, &gate).unwrap();
+        apply_socket_agent_event(
+            owner,
+            &start,
+            &gate,
+            AgentEventOrigin::SharedCodex(&candidates[1]),
+        )
+        .unwrap();
         let prompt = serde_json::json!({"agent":"codex", "event":"prompt-submit",
             "session_id":"new-session", "cwd":second_dir, "prompt":"first message"})
         .to_string();
-        apply_socket_agent_event(&mut second, &prompt, &gate).unwrap();
+        apply_socket_agent_event(&mut second, &prompt, &gate, AgentEventOrigin::Process).unwrap();
         assert_eq!(
             first.agent_session.as_ref().unwrap().cwd.as_ref(),
             Some(&first_dir)
@@ -11115,13 +11859,16 @@ mod tests {
     fn socket_reports_reject_invalid_and_dead_panes_without_output() {
         let mut st = test_state(true);
         let gate = OutputGate::new();
-        assert!(apply_socket_agent_event(&mut st, "{broken", &gate).is_err());
+        assert!(
+            apply_socket_agent_event(&mut st, "{broken", &gate, AgentEventOrigin::Process).is_err()
+        );
         st.alive = false;
         assert!(
             apply_socket_agent_event(
                 &mut st,
                 r#"{"agent":"codex","event":"session-start"}"#,
-                &gate
+                &gate,
+                AgentEventOrigin::Process,
             )
             .is_err()
         );
@@ -11136,7 +11883,8 @@ mod tests {
         let mut st = test_state(true);
         let gate = OutputGate::new();
         let report = |st: &mut PaneState, event: serde_json::Value| {
-            apply_socket_agent_event(st, &event.to_string(), &gate).unwrap();
+            apply_socket_agent_event(st, &event.to_string(), &gate, AgentEventOrigin::Process)
+                .unwrap();
         };
         let answer = "y".repeat(10_000);
 

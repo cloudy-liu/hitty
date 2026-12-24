@@ -12,6 +12,15 @@
   `hitty prompt`, and inspect the target pane without resending the task.
   Permission prompts stay with the user (cloudy-liu/hitty#46).
 
+## v0.5.7 - 2026-12-19
+
+- Drag local files from **Files** into desktop apps and hover over a file or folder to read its full name (cloudy-liu/hitty#93, cloudy-liu/hitty#92).
+- Preview local HTML reports larger than 4 MiB on Windows and macOS (cloudy-liu/hitty#90).
+- Keep pipes in inline code inside their Markdown table cells (cloudy-liu/hitty#91).
+- Keep local agent sessions in their repository group when they run one-off SSH commands (cloudy-liu/hitty#94).
+
+See the [release notes](docs/releases/hitty-v0.5.7.md) for scope and limitations.
+
 ## v0.5.6 - 2026-12-12
 
 - Zoom Markdown and HTML images in a full-viewport lightbox via double-click or the corner expand button (cloudy-liu/hitty#88).

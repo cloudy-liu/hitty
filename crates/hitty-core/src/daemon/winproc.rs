@@ -136,6 +136,14 @@ where
                 agent = CLIAgent::detect_from_image_path_with(&path, custom);
             }
             if let Some(agent) = agent {
+                // A background server is not a fresh client in the shell's
+                // directory. It can outlive the client that launched it.
+                if agent == CLIAgent::Codex
+                    && process_argv(pid)
+                        .is_some_and(|argv| super::procinfo::codex_shared_server(&argv))
+                {
+                    continue;
+                }
                 // ToolHelp does not expose the command line. An invented argv is
                 // unsafe to replay for session resume (especially interpreter
                 // wrappers), so this probe reports identity only.
@@ -148,26 +156,25 @@ where
 }
 
 pub(crate) fn foreground_agent_input(
+    procs: &[Proc],
     shell_pid: u32,
     custom: &std::collections::HashMap<String, String>,
 ) -> (Option<(CLIAgent, Vec<String>)>, bool) {
-    let procs = snapshot();
-    let Some((pid, agent)) = detect_agent_process_with(&procs, shell_pid, image_path, custom)
-    else {
+    let Some((pid, agent)) = detect_agent_process_with(procs, shell_pid, image_path, custom) else {
         return (None, false);
     };
     // A detached Hitty server cannot always query another console's mode.
     // In that case require the exact input object inherited from this pane's
     // shell. A matching pipe shared only by an agent and its tools won't do.
-    let input = stdin_handle(pid).filter(|input| {
+    let input = duplicate_stdin(pid).filter(|input| {
         let mut mode = 0;
         let is_console =
             unsafe { windows_sys::Win32::System::Console::GetConsoleMode(input.0, &mut mode) != 0 };
-        is_console || stdin_handle(shell_pid).is_some_and(|shell| input.same_as(&shell))
+        is_console || duplicate_stdin(shell_pid).is_some_and(|shell| input.same_as(&shell))
     });
-    let suspended = agent_input_suspended_with(&procs, pid, |child| {
+    let suspended = agent_input_suspended_with(procs, pid, |child| {
         let Some(input) = &input else { return false };
-        stdin_handle(child).is_some_and(|child_input| input.same_as(&child_input))
+        duplicate_stdin(child).is_some_and(|child_input| input.same_as(&child_input))
     });
     (Some((agent, Vec::new())), suspended)
 }
@@ -191,15 +198,15 @@ fn agent_input_suspended_with(
         .any(|(_, pid, _)| shares_input(pid))
 }
 
-struct StdinHandle(windows_sys::Win32::Foundation::HANDLE);
+struct ProcessInput(windows_sys::Win32::Foundation::HANDLE);
 
-impl StdinHandle {
+impl ProcessInput {
     fn same_as(&self, other: &Self) -> bool {
         unsafe { windows_sys::Win32::Foundation::CompareObjectHandles(self.0, other.0) != 0 }
     }
 }
 
-impl Drop for StdinHandle {
+impl Drop for ProcessInput {
     fn drop(&mut self) {
         unsafe {
             windows_sys::Win32::Foundation::CloseHandle(self.0);
@@ -207,7 +214,7 @@ impl Drop for StdinHandle {
     }
 }
 
-fn stdin_handle(pid: u32) -> Option<StdinHandle> {
+fn duplicate_stdin(pid: u32) -> Option<ProcessInput> {
     use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle};
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::{
@@ -295,7 +302,7 @@ fn stdin_handle(pid: u32) -> Option<StdinHandle> {
             {
                 return None;
             }
-            Some(StdinHandle(handle))
+            Some(ProcessInput(handle))
         })();
         CloseHandle(process);
         result
@@ -305,36 +312,52 @@ fn stdin_handle(pid: u32) -> Option<StdinHandle> {
 /// The OpenSSH client in this pane's process tree, if one is the hop the
 /// shell is sitting in — the Windows counterpart of reading `ssh` off the
 /// Unix foreground pgid.
-pub(crate) fn foreground_ssh(shell_pid: u32) -> Option<crate::daemon::protocol::RemoteContext> {
-    detect_foreground_ssh_with(&snapshot(), shell_pid, process_argv)
+pub(crate) fn foreground_ssh(
+    procs: &[Proc],
+    shell_pid: u32,
+) -> Option<crate::daemon::protocol::RemoteContext> {
+    detect_foreground_ssh_with(procs, shell_pid, process_argv, |pid| {
+        shares_pane_input(shell_pid, pid)
+    })
+}
+
+// GetConsoleMode can fail with ERROR_INVALID_HANDLE in the detached daemon
+// even for ConPTY input. Require the same character device as the shell:
+// a pipe, redirected file, NUL or a separate terminal is not this pane.
+fn shares_pane_input(shell_pid: u32, pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::CompareObjectHandles;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_CHAR, GetFileType};
+
+    let Some(input) = duplicate_stdin(pid) else {
+        return false;
+    };
+    if unsafe { GetFileType(input.0) } != FILE_TYPE_CHAR {
+        return false;
+    }
+    pid == shell_pid
+        || duplicate_stdin(shell_pid)
+            .is_some_and(|shell| unsafe { CompareObjectHandles(input.0, shell.0) != 0 })
 }
 
 fn detect_foreground_ssh_with<F>(
     procs: &[Proc],
     shell_pid: u32,
     argv_for: F,
+    has_console_input: impl Fn(u32) -> bool,
 ) -> Option<crate::daemon::protocol::RemoteContext>
 where
     F: Fn(u32) -> Option<Vec<String>>,
 {
-    use crate::daemon::protocol::{RemoteContext, RemoteKind};
     use crate::daemon::remote::{is_ssh_program, parse_ssh_invocation};
 
-    let ssh_from = |pid: u32, name: &str| -> Option<RemoteContext> {
-        if let Some(argv) = argv_for(pid) {
-            return parse_ssh_invocation(&argv).map(|inv| inv.context);
-        }
+    let ssh_from = |pid: u32, name: &str| {
+        // An exiting ssh.exe can outlive its readable command line in
+        // ToolHelp. Its image alone says nothing about a login or its host.
         if !is_ssh_program(name) {
             return None;
         }
-        Some(RemoteContext {
-            kind: RemoteKind::Ssh,
-            argv: vec![name.to_string()],
-            target: std::path::Path::new(name)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| name.to_string()),
-        })
+        let invocation = parse_ssh_invocation(&argv_for(pid)?)?;
+        has_console_input(pid).then_some(invocation.context)
     };
 
     if let Some(shell) = procs.iter().find(|p| p.pid == shell_pid)
@@ -424,16 +447,64 @@ fn process_command_line(pid: u32) -> Option<String> {
     }
 }
 
+// A duplicate shares pending I/O with the original. An empty name relative to
+// the handle reopens the same object for metadata without waiting behind a
+// synchronous lock request. Unlike ReOpenFile this also works on directories
+// with outstanding change notifications.
+fn reopen_for_attributes(
+    file: &std::os::windows::io::OwnedHandle,
+) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
+    use windows_sys::Wdk::Storage::FileSystem::NtOpenFile;
+    use windows_sys::Win32::Foundation::UNICODE_STRING;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let name = UNICODE_STRING {
+        Length: 0,
+        MaximumLength: 0,
+        Buffer: std::ptr::null_mut(),
+    };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: file.as_raw_handle(),
+        ObjectName: &name,
+        Attributes: 0,
+        SecurityDescriptor: std::ptr::null(),
+        SecurityQualityOfService: std::ptr::null(),
+    };
+    let mut handle = std::ptr::null_mut();
+    let mut status = std::mem::MaybeUninit::uninit();
+    // SAFETY: the borrowed handle and empty name live through the call.
+    // Only a successful open transfers a new handle to the caller.
+    unsafe {
+        let result = NtOpenFile(
+            &mut handle,
+            FILE_READ_ATTRIBUTES,
+            &attributes,
+            status.as_mut_ptr(),
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            0,
+        );
+        (result == 0).then(|| OwnedHandle::from_raw_handle(handle))
+    }
+}
+
 /// Files held by one process. In particular, a Codex resume opens its rollout
 /// before it emits SessionStart, so that file identifies the active session.
 pub(crate) fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, WAIT_TIMEOUT,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_TYPE_DISK, GetFileType, GetFinalPathNameByHandleW,
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION,
+        WaitForSingleObject,
     };
 
     #[repr(C)]
@@ -495,18 +566,32 @@ pub(crate) fn open_files(pid: u32) -> Vec<std::path::PathBuf> {
                 {
                     continue;
                 }
-                if GetFileType(duplicate) == FILE_TYPE_DISK {
-                    let len = GetFinalPathNameByHandleW(
-                        duplicate,
-                        name.as_mut_ptr(),
-                        name.len() as u32,
-                        0,
-                    ) as usize;
-                    if len > 0 && len < name.len() {
-                        paths.push(std::ffi::OsString::from_wide(&name[..len]).into());
-                    }
+                let file = OwnedHandle::from_raw_handle(duplicate);
+                if GetFileType(file.as_raw_handle()) != FILE_TYPE_DISK {
+                    continue;
                 }
-                CloseHandle(duplicate);
+                // A busy second conversation must never look absent.
+                let file = if WaitForSingleObject(file.as_raw_handle(), 0) == WAIT_TIMEOUT {
+                    let Some(reopened) = reopen_for_attributes(&file) else {
+                        paths.clear();
+                        break;
+                    };
+                    reopened
+                } else {
+                    file
+                };
+                let len = GetFinalPathNameByHandleW(
+                    file.as_raw_handle(),
+                    name.as_mut_ptr(),
+                    name.len() as u32,
+                    0,
+                ) as usize;
+                if len == 0 || len >= name.len() {
+                    // A partial set cannot establish a unique conversation.
+                    paths.clear();
+                    break;
+                }
+                paths.push(std::ffi::OsString::from_wide(&name[..len]).into());
             }
         }
         CloseHandle(process);
@@ -1022,6 +1107,23 @@ mod tests {
     }
 
     #[test]
+    fn the_metadata_probe_also_reopens_watched_directories() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let watch = std::fs::OpenOptions::new()
+            .access_mode(FILE_LIST_DIRECTORY)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED)
+            .open(dir.path())
+            .unwrap();
+        let reopened = reopen_for_attributes(&watch.into()).unwrap();
+        assert!(std::fs::File::from(reopened).metadata().unwrap().is_dir());
+    }
+
+    #[test]
     fn descendants_collects_only_the_shell_subtree() {
         let procs = vec![
             p(1, 0, "System"),
@@ -1306,48 +1408,66 @@ mod tests {
     }
 
     #[test]
-    fn an_ssh_child_of_cmd_is_an_in_pane_hop() {
+    fn unreadable_ssh_argv_does_not_invent_a_hop() {
         let procs = vec![
             p(100, 1, "cmd.exe"),
             p(200, 100, "ssh.exe"),
             p(999, 1, "explorer.exe"),
         ];
-        let ctx = detect_foreground_ssh_with(&procs, 100, |_| None).expect("ssh.exe is the hop");
-        assert_eq!(ctx.kind, crate::daemon::protocol::RemoteKind::Ssh);
-        assert_eq!(ctx.target, "ssh");
+        assert!(detect_foreground_ssh_with(&procs, 100, |_| None, |_| true).is_none());
     }
 
     #[test]
     fn ssh_argv_names_the_destination_when_toolhelp_cannot() {
         let procs = vec![p(100, 1, "powershell.exe"), p(200, 100, "ssh.exe")];
-        let ctx = detect_foreground_ssh_with(&procs, 100, |pid| {
-            (pid == 200).then(|| {
-                vec![
-                    r"C:\Windows\System32\OpenSSH\ssh.exe".into(),
-                    "user@devbox".into(),
-                ]
-            })
-        })
+        let ctx = detect_foreground_ssh_with(
+            &procs,
+            100,
+            |pid| {
+                (pid == 200).then(|| {
+                    vec![
+                        r"C:\Windows\System32\OpenSSH\ssh.exe".into(),
+                        "user@devbox".into(),
+                    ]
+                })
+            },
+            |_| true,
+        )
         .expect("parsed hop");
         assert_eq!(ctx.target, "user@devbox");
     }
 
     #[test]
+    fn piped_ssh_does_not_take_over_the_agent_pane() {
+        let procs = vec![
+            p(100, 1, "cmd.exe"),
+            p(200, 100, "agy.exe"),
+            p(300, 200, "powershell.exe"),
+            p(400, 300, "ssh.exe"),
+        ];
+        let argv = |_| Some(vec!["ssh.exe".into(), "-T".into(), "dev".into()]);
+        assert!(detect_foreground_ssh_with(&procs, 100, argv, |_| false).is_none());
+    }
+
+    #[test]
     fn git_and_ssh_agent_are_not_hops() {
         let git = vec![p(100, 1, "cmd.exe"), p(200, 100, "git.exe")];
-        assert!(detect_foreground_ssh_with(&git, 100, |_| None).is_none());
+        assert!(detect_foreground_ssh_with(&git, 100, |_| None, |_| true).is_none());
 
         let agent = vec![p(100, 1, "cmd.exe"), p(200, 100, "ssh-agent.exe")];
-        assert!(detect_foreground_ssh_with(&agent, 100, |_| None).is_none());
+        assert!(detect_foreground_ssh_with(&agent, 100, |_| None, |_| true).is_none());
     }
 
     #[test]
     fn a_remote_command_on_ssh_is_not_an_interactive_hop() {
         let procs = vec![p(100, 1, "cmd.exe"), p(200, 100, "ssh.exe")];
         assert!(
-            detect_foreground_ssh_with(&procs, 100, |pid| {
-                (pid == 200).then(|| vec!["ssh.exe".into(), "dev".into(), "htop".into()])
-            })
+            detect_foreground_ssh_with(
+                &procs,
+                100,
+                |pid| { (pid == 200).then(|| vec!["ssh.exe".into(), "dev".into(), "htop".into()]) },
+                |_| true
+            )
             .is_none(),
             "ssh host cmd is not a login hop; the local cwd still belongs here"
         );

@@ -84,6 +84,8 @@ struct PaneRecord {
     size: WinSize,
     cwd: Option<PathBuf>,
     #[serde(default)]
+    pre_ssh_cwd: Option<PathBuf>,
+    #[serde(default)]
     osc_title: Option<String>,
     #[serde(default)]
     shell: Option<crate::daemon::protocol::ShellSpec>,
@@ -241,6 +243,7 @@ fn stage(panes: &[Carried], next_pane_id: u64) -> std::io::Result<std::fs::File>
             integration_dir: pane.integration_dir.clone(),
             size: pane.size,
             cwd: pane.cwd.clone(),
+            pre_ssh_cwd: pane.pre_ssh_cwd.clone(),
             osc_title: pane.osc_title.clone(),
             shell: pane.shell_spec.clone(),
             shell_active: pane.shell_active,
@@ -379,6 +382,7 @@ pub fn adopt(fd: RawFd) -> Option<Adopted> {
             size: record.size,
             ring,
             cwd: record.cwd,
+            pre_ssh_cwd: record.pre_ssh_cwd,
             osc_title: record.osc_title,
             shell_spec: record.shell,
             shell_active: record.shell_active,
@@ -427,6 +431,7 @@ mod tests {
                 bytes: output.to_vec(),
             }],
             cwd: Some(PathBuf::from("/work")),
+            pre_ssh_cwd: None,
             osc_title: Some("user@host:~/work".into()),
             shell_spec: None,
             shell_active: true,
@@ -451,6 +456,7 @@ mod tests {
             Some(vec!["claude".into()]),
         ));
         first.ended_agent = ended.clone();
+        first.pre_ssh_cwd = Some(PathBuf::from("/local"));
         let staged = stage(&[first, carried(9, 32, b"second pane")], 10).expect("stage the blob");
 
         let adopted = adopt(std::os::fd::IntoRawFd::into_raw_fd(staged)).expect("read it back");
@@ -465,6 +471,7 @@ mod tests {
         assert_eq!(adopted.panes[0].child_pid, 4242);
         assert_eq!(adopted.panes[0].ring[0].bytes, b"first pane");
         assert_eq!(adopted.panes[0].cwd, Some(PathBuf::from("/work")));
+        assert_eq!(adopted.panes[0].pre_ssh_cwd, Some(PathBuf::from("/local")));
         assert!(adopted.panes[0].at_prompt);
         assert_eq!(
             adopted.panes[0].ended_agent, ended,
