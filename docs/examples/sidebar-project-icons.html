@@ -47,34 +47,37 @@ article{min-width:0}
 .search input::placeholder{color:var(--muted);opacity:1}
 .search input:focus{outline:none}
 .search:focus-within{color:var(--blue)}
-.list{position:relative;padding:4px 9px 12px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent;flex:1}
-section{margin:2px 0 7px}
+.list{position:relative;padding:6px 4px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent;flex:1}
+section{display:grid;gap:2px;min-width:0;grid-template-columns:minmax(0,1fr)}
+section+section{margin-top:2px}
+section.pinned+section:not(.pinned)::before{content:"";height:1px;background:var(--border);margin:6px 12px}
 .group{position:relative;border-radius:8px}
 .group:hover,.group:focus-within{background:var(--hover)}
-.summary{height:40px;width:100%;padding:0 37px 0 11px;gap:10px;justify-content:flex-start;text-align:left;font-weight:400;font-size:14px}
-.group:is(:hover,:focus-within) .summary{padding-right:136px}
+.summary{height:28px;width:100%;padding:0 24px 0 8px;gap:4px;justify-content:flex-start;text-align:left;font-weight:400;font-size:13px}
+.group:is(:hover,:focus-within) .summary{padding-right:100px}
 .summary:hover{background:transparent}
-.mark{width:19px;height:19px;border-radius:5px;flex:none;display:grid;place-items:center;font:700 11px/1 "Segoe UI",sans-serif;letter-spacing:-.2px;color:var(--ink);background:var(--tint)}
+.mark{width:18px;height:18px;margin-right:6px;border-radius:5px;flex:none;display:grid;place-items:center;font:700 11px/1 "Segoe UI",sans-serif;letter-spacing:-.2px;color:var(--ink);background:var(--tint)}
 .mark.single{font-size:12px}
 .dark .mark{background:var(--night);color:var(--bright)}
-.logo{width:21px;height:21px;margin:0 -1px}
-.folder{width:19px;height:19px;color:var(--sub)}
+.logo{width:18px;height:18px;margin-right:6px}
+.folder{width:18px;height:18px;margin-right:6px;color:var(--sub)}
 .ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .count{color:var(--muted);font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}
 .pin{width:12px;height:12px;color:var(--muted);margin:0 -3px}
-.arrow{position:absolute;right:13px;color:var(--muted);width:14px;transition:transform .16s ease}
+.arrow{position:absolute;right:10px;color:var(--muted);width:12px;transition:transform .16s ease}
 [aria-expanded=false] .arrow{transform:rotate(-90deg)}
 .current .arrow{color:var(--blue)}
-.dots{gap:4px}
+.dots{gap:3px;margin-left:4px}
 .dots i{width:6px;height:6px;background:currentColor;border-radius:50%}
-.actions{position:absolute;right:34px;display:none;gap:1px}
+.actions{position:absolute;right:24px;display:none;gap:2px;padding:0 6px}
 .group:is(:hover,:focus-within) .actions{display:flex}
-.actions svg{width:15px}
-.row{padding:8px 11px 8px 39px;width:100%;gap:8px;justify-content:space-between;border:1px solid transparent;border-radius:9px;text-align:left}
+.actions .square{width:20px;height:20px}
+.actions svg{width:12px;height:12px}
+.row{padding:4px 7px 4px 35px;width:100%;gap:8px;justify-content:space-between;border:1px solid transparent;border-radius:9px;text-align:left}
 .row[aria-current=true]{background:var(--active);border-color:var(--border);box-shadow:0 1px 3px #13182708}
 .dark .row[aria-current=true]{border-color:#414650}
-.line{line-height:20px;display:block;font-size:14px;font-weight:400}
-.meta{color:var(--sub);font-size:12px;gap:5px;line-height:16px;margin-top:4px}
+.line{line-height:20px;display:block;font-size:13px;font-weight:400}
+.meta{color:var(--sub);font-size:12px;gap:5px;line-height:18px;margin-top:2px}
 .meta svg{width:13px;height:13px}
 .meta .claude{color:var(--orange)}
 .meta .codex{color:var(--fg)}
@@ -89,7 +92,8 @@ section{margin:2px 0 7px}
 .state svg{width:13px;height:13px}
 .spinner{animation:rotate 3s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
-.empty{padding:10px 0 10px 40px;color:var(--sub);font-size:13px;justify-content:flex-start;width:100%}
+.empty{padding:4px 8px 4px 36px;gap:8px;color:var(--sub);font-size:12px;justify-content:flex-start;width:100%}
+.empty svg{width:16px;height:16px;padding:2px;border:1px dashed;border-radius:50%}
 .none{color:var(--muted);text-align:center;margin-top:45px}
 footer{justify-content:center;gap:8px;color:#6b7380;font-size:12px;padding-top:22px}
 kbd{border:1px solid #cfd3db;background:#ffffff8c;border-radius:4px;padding:1px 5px;font:12px "Segoe UI",sans-serif}
@@ -304,7 +308,7 @@ function group(project){
  if(!matches&&!rows)return '';
  const dots=p.open?'':p.rows.filter(r=>r[3]==='运行中').map(()=>'<i class="blue"></i>').join('');
  const name=escapeText(p.name);
- return `<section data-project="${p.id}">
+ return `<section class="${p.pinned?'pinned':''}" data-project="${p.id}">
   <div class="group ${!p.open&&selected.startsWith(p.id+'-')?'current':''}">
    <button class="summary" data-action="toggle" aria-expanded="${p.open}" title="${name}">
     ${projectIcon(p)}<span class="ellipsis">${name}</span>${p.pinned?icon('pin'):''}<span class="count">${p.rows.length}</span>

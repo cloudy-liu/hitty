@@ -83,14 +83,14 @@ mod row_metrics {
     pub(super) const BORDER: f32 = 1.;
     pub(super) const LIST_PAD: f32 = 4.;
     pub(super) const ROW_PAD: f32 = super::LEADING_ICON_CENTER - LIST_PAD - MARK / 2.;
-    pub(super) const CHEVRON: f32 = 22.;
+    pub(super) const CHEVRON: f32 = 16.;
     pub(super) const GROUP_INDENT: f32 = MARK + 10.;
     pub(super) const AVATAR: f32 = 16.;
     pub(super) const GAP: f32 = 8.;
     pub(super) const BADGE: f32 = 20.;
     pub(super) const META_GAP: f32 = 5.;
     pub(super) const BRANCH_ICON: f32 = 12.;
-    pub(super) const TITLE_REM: f32 = 0.875;
+    pub(super) const TITLE_REM: f32 = 0.8125;
 
     /// What a row can spend on text, before the badge is taken out.
     pub(super) const fn text_budget(width: f32) -> f32 {
@@ -441,6 +441,14 @@ impl HittyApp {
             .filter(|&ix| sections[ix].key.is_none())
             .filter(rendered)
             .collect();
+        let unpinned_headed_count = repo_groups
+            + scratch_slots
+                .iter()
+                .filter(|&&ix| sections[ix].name.is_some())
+                .count();
+        let show_pin_divider = pinned_groups > 0 && unpinned_headed_count > 0;
+        let mut divider_inserted = false;
+
         let mut blocks: Vec<(Option<(Surface, usize)>, usize)> = pinned_slot_display
             .into_iter()
             .map(|slot| (Some((Surface::PinnedGroups, slot)), pinned_slots[slot]))
@@ -453,7 +461,7 @@ impl HittyApp {
         blocks.extend(scratch_slots.into_iter().map(|ix| (None, ix)));
 
         // `scroll_to_item` indexes direct children of this list. A group block
-        // would scroll the whole group, so headers and rows are
+        // would scroll the whole group, so headers, dividers, and rows are
         // counted as their own children except while a group is being dragged.
         let mut painted: usize = 0;
         let mut painted_rows: Vec<(hitty_core::core::machine::TabId, usize)> = Vec::new();
@@ -480,6 +488,17 @@ impl HittyApp {
                 ),
             };
             let slot_ix = group_slot.as_ref().map(|(_, slot)| *slot);
+            if show_pin_divider && !section.pinned && !divider_inserted {
+                divider_inserted = true;
+                painted += 1;
+                list = list.child(
+                    div()
+                        .mx(px(12.))
+                        .my(px(6.))
+                        .h(px(1.))
+                        .bg(cx.theme().sidebar_border),
+                );
+            }
             let group_key = section.key.clone();
             let group_key_str = group_name_key(&group_key);
             let is_ssh_group = group_key
@@ -658,7 +677,7 @@ impl HittyApp {
                     .items_center()
                     .gap(px(meta_gap))
                     .text_xs()
-                    .line_height(px(rem))
+                    .line_height(px(1.125 * rem))
                     .text_color(cx.theme().muted_foreground)
                     .child(
                         div()
@@ -923,7 +942,7 @@ impl HittyApp {
                         .id(("sidebar-label", i))
                         .flex_1()
                         .min_w_0()
-                        .gap(px(4.))
+                        .gap(px(2.))
                         .when_some(info, |col, info| {
                             col.tooltip(move |window, cx| {
                                 // `Tooltip::element` rebuilds its content on
@@ -1107,7 +1126,7 @@ impl HittyApp {
                         }
                     })
                     .w_full()
-                    .py(px(7.))
+                    .py_1()
                     .items_center()
                     .justify_between()
                     .gap(px(row_metrics::GAP))
@@ -1314,10 +1333,10 @@ impl HittyApp {
                     .group(SharedString::from(format!("sidebar-ghost-{group_ix}")))
                     .cursor_pointer()
                     .w_full()
-                    .py(px(10.))
-                    .pl(px(row_metrics::ROW_PAD + content_indent))
-                    .pr(px(row_metrics::ROW_PAD))
-                    .gap(px(row_metrics::META_GAP))
+                    .py_1()
+                    .pl_2()
+                    .pr_2()
+                    .gap_2()
                     .items_center()
                     .rounded_lg()
                     .text_xs()
@@ -1332,10 +1351,23 @@ impl HittyApp {
                         this.open_sidebar_folder(path.clone(), window, cx);
                     }))
                     .child(
-                        Icon::empty()
-                            .path("icons/plus.svg")
+                        div()
+                            .flex_shrink_0()
+                            .ml(px(content_indent))
                             .size(px(row_metrics::AVATAR))
-                            .text_color(cx.theme().muted_foreground),
+                            .rounded_full()
+                            .border_1()
+                            .border_dashed()
+                            .border_color(cx.theme().muted_foreground.opacity(0.6))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::empty()
+                                    .path("icons/plus.svg")
+                                    .size(px(11.))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     )
                     .child(div().flex_1().min_w_0().truncate().child(placeholder_label))
                     .into_any_element();
@@ -1361,13 +1393,12 @@ impl HittyApp {
                     .group(header_group.clone())
                     .relative()
                     .w_full()
-                    .h(px(40.))
-                    .when(painted > 0, |header| header.mt(px(5.)))
+                    .h(px(28.))
                     .items_center()
                     .px(px(row_metrics::ROW_PAD))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(row_metrics::TITLE_REM * rem))
+                    .text_size(px(13.))
                     .text_color(fg)
                     .hover(move |s| s.bg(hover_bg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
@@ -1446,7 +1477,7 @@ impl HittyApp {
                     .when(!folded_active, |d| {
                         d.group_hover(header_group.clone(), move |s| s.text_color(fg))
                     })
-                    .child(Icon::empty().path(chevron_path).size(px(16.)));
+                    .child(Icon::empty().path(chevron_path).size(px(12.)));
 
                 let status_dots: Option<Div> = if effective_collapsed {
                     let dot_colors: Vec<gpui::Rgba> = section
@@ -1462,7 +1493,7 @@ impl HittyApp {
                         .collect();
                     (!dot_colors.is_empty()).then(|| {
                         let extra = dot_colors.len().saturating_sub(4);
-                        let mut row = h_flex().flex_shrink_0().items_center().gap(px(4.));
+                        let mut row = h_flex().flex_shrink_0().items_center().gap(px(3.)).ml_1();
                         for color in dot_colors.into_iter().take(4) {
                             row = row.child(div().size(px(6.)).rounded_full().bg(color));
                         }
@@ -1495,10 +1526,13 @@ impl HittyApp {
                 let current_for_dropdown = shown.clone();
 
                 let can_pin = is_local && section.key.is_some() && !is_ssh_group;
-                let action_size = if width >= 280. { 26. } else { 21. };
+                // Icon-only xsmall buttons use size_5, with px_1p5 on the strip.
+                let action_size = 1.25 * rem;
+                let action_gap = 2.;
                 let action_count = 1 + usize::from(can_pin) + usize::from(!is_ssh_group);
-                let actions_width =
-                    action_size * action_count as f32 + (action_count - 1) as f32 + 8.;
+                let actions_width = action_size * action_count as f32
+                    + action_gap * (action_count - 1) as f32
+                    + 0.75 * rem;
                 let actions = h_flex()
                     .id(("sidebar-group-actions", group_ix))
                     .debug_selector(move || format!("sidebar-group-actions-{group_ix}"))
@@ -1514,10 +1548,10 @@ impl HittyApp {
                     .top_0()
                     .bottom_0()
                     .bg(hover_bg)
-                    .px(px(4.))
+                    .px_1p5()
                     .flex_shrink_0()
                     .items_center()
-                    .gap(px(1.))
+                    .gap(px(action_gap))
                     .invisible()
                     .group_hover(header_group.clone(), |s| s.visible())
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
@@ -1539,7 +1573,7 @@ impl HittyApp {
                                 .debug_selector(move || format!("sidebar-group-pin-{group_ix}"))
                                 .icon(Icon::empty().path(icon_path))
                                 .ghost()
-                                .with_size(px(action_size))
+                                .xsmall()
                                 .tooltip(tip)
                                 .on_click(cx.listener(move |this, _, _window, cx| {
                                     cx.stop_propagation();
@@ -1562,7 +1596,7 @@ impl HittyApp {
                                 Button::new(("sidebar-group-new", group_ix))
                                     .icon(Icon::empty().path("icons/plus.svg"))
                                     .ghost()
-                                    .with_size(px(action_size))
+                                    .xsmall()
                                     .tooltip(t(L10nKey::SidebarNewTabHere))
                                     .dropdown_menu(move |menu, _window, _cx| {
                                         Self::group_new_tab_menu(
@@ -1578,7 +1612,7 @@ impl HittyApp {
                                 Button::new(("sidebar-group-new", group_ix))
                                     .icon(Icon::empty().path("icons/plus.svg"))
                                     .ghost()
-                                    .with_size(px(action_size))
+                                    .xsmall()
                                     .tooltip(t(L10nKey::SidebarNewTabHere))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
@@ -1600,7 +1634,7 @@ impl HittyApp {
                         Button::new(("sidebar-group-more", group_ix))
                             .icon(Icon::empty().path("icons/ellipsis.svg"))
                             .ghost()
-                            .with_size(px(action_size))
+                            .xsmall()
                             .tooltip(t(L10nKey::TabTooltipMore))
                             .dropdown_menu(move |menu, _window, _cx| {
                                 Self::group_header_menu(
@@ -1643,7 +1677,7 @@ impl HittyApp {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .gap(px(7.))
+                            .gap_1()
                             .child(
                                 div()
                                     .debug_selector(move || {
@@ -3174,6 +3208,11 @@ mod tests {
         vcx.run_until_parked();
         let actions = vcx.debug_bounds("sidebar-group-actions-0").unwrap();
         assert!(actions.size.width > px(0.) && actions.right() <= arrow.left());
+        assert_eq!(actions.size.height, px(28.));
+        assert_eq!(
+            vcx.debug_bounds("sidebar-tab-row-0").unwrap().size.height,
+            px(50.)
+        );
         let pin = vcx.debug_bounds("sidebar-group-pin-0").unwrap();
         assert!(pin.size.width > px(0.) && pin.size.height > px(0.));
         vcx.simulate_click(pin.center(), gpui::Modifiers::none());
