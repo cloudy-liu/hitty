@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use std::path::{Path, PathBuf};
 
-use crate::core::config::{Config, SidebarGrouping};
+use crate::core::config::{Config, SidebarGrouping, SidebarProjectIcons};
 use crate::core::session::WorkspaceStore;
 use crate::daemon::protocol::RemoteKind;
 use crate::terminal::git_status::GitStatusCache;
@@ -26,6 +26,7 @@ use crate::ui::hints::tab_badge_label;
 use crate::ui::i18n::{L10nKey, t, t_fmt};
 use crate::ui::reorder::{self, Reorder, Surface};
 use crate::ui::right_panel::RESIZE_HANDLE_WIDTH;
+use crate::ui::status_indicator::StatusIndicator;
 use crate::ui::tab_strip::{
     DragTab, REORDER_SLIDE_MS, TabAvatar, abbreviate_home, elide_keep_edges, elide_label,
     elide_path_keep_tail, measure_text,
@@ -76,34 +77,24 @@ const LEADING_ICON_CENTER: f32 = 21.;
 /// that elides against a budget wider than it really has falls back to CSS
 /// truncation, which drops the tail this whole module exists to keep.
 mod row_metrics {
+    pub(super) use crate::ui::project_icons::SIZE as MARK;
+
     /// `border_r_1` on the sidebar itself.
     pub(super) const BORDER: f32 = 1.;
-    /// `px_1` on the scrolling list that holds the rows.
     pub(super) const LIST_PAD: f32 = 4.;
-    /// `pl_2` + `pr_2` on the row.
-    pub(super) const ROW_PAD: f32 = 8.;
-    /// Extra space before rows that sit under a group header.
-    pub(super) const GROUP_INDENT: f32 = 12.;
-    /// The avatar handed to `tab_avatar`.
-    pub(super) const AVATAR: f32 = 22.;
-    /// `gap_2` between the row's children.
+    pub(super) const ROW_PAD: f32 = super::LEADING_ICON_CENTER - LIST_PAD - MARK / 2.;
+    pub(super) const CHEVRON: f32 = 16.;
+    pub(super) const GROUP_INDENT: f32 = MARK + 10.;
+    pub(super) const AVATAR: f32 = 16.;
     pub(super) const GAP: f32 = 8.;
-    /// The ⌘N badge, when one is shown.
     pub(super) const BADGE: f32 = 20.;
-    /// `gap_1p5`, between the branch icon and its text and before the counts.
-    pub(super) const META_GAP: f32 = 6.;
-    /// The branch icon.
-    pub(super) const BRANCH_ICON: f32 = 11.;
-    /// Tab title size in rem (13px on a 16px rem).
+    pub(super) const META_GAP: f32 = 5.;
+    pub(super) const BRANCH_ICON: f32 = 12.;
     pub(super) const TITLE_REM: f32 = 0.8125;
-    /// Status tags use smaller type than the metadata, at semibold weight.
-    pub(super) const STATUS_REM: f32 = 0.6875;
-    /// Horizontal padding on each side of the status tag.
-    pub(super) const STATUS_PAD: f32 = 5.;
 
     /// What a row can spend on text, before the badge is taken out.
     pub(super) const fn text_budget(width: f32) -> f32 {
-        width - BORDER - 2. * LIST_PAD - 2. * ROW_PAD - AVATAR - GAP
+        width - BORDER - 2. * LIST_PAD - 2. * ROW_PAD
     }
 }
 
@@ -234,6 +225,7 @@ impl HittyApp {
         let active = self.active;
         let sf = cx.global::<crate::ui::presets::Surfaces>().sidebar;
         let show_badges = self.mod_hint_badges;
+        let icons = cx.global::<Config>().sidebar_project_icons;
         let show_agent_names = cx.global::<Config>().sidebar_agent_names;
         let show_status_text = cx.global::<Config>().sidebar_agent_status_text;
         let claude_product_icon = super::sidebar_agent_icons::selected_claude_icon(cx);
@@ -263,9 +255,9 @@ impl HittyApp {
             .min_h_0()
             .w_full()
             .overflow_y_scroll()
-            .px_1()
+            .px(px(row_metrics::LIST_PAD))
             .py_1p5()
-            .gap_0p5();
+            .gap(px(ROW_GAP));
 
         let keys: Rc<Vec<Option<PathBuf>>> = Rc::new(self.sidebar_group_keys(cx));
         // Fold updates save config. Doing that here re-enters render, so the
@@ -355,9 +347,7 @@ impl HittyApp {
             .collect();
 
         let pointer = window.mouse_position();
-        // The row text is measured against real glyphs before it is elided:
-        // tab title uses `TITLE_REM` (0.8125rem / 13px) and `text_xs` 0.75rem,
-        // resolved here so the measurement and the render use the same sizes and family.
+        // Measure with the same sizes, family and weights as the painted labels.
         let font = gpui::Font {
             family: cx.theme().font_family.clone(),
             features: Default::default(),
@@ -365,19 +355,6 @@ impl HittyApp {
             weight: Default::default(),
             style: Default::default(),
         };
-        // The active row renders its title at `FontWeight::MEDIUM`, which is
-        // wider than the regular weight in any proportional face. Measuring
-        // it as regular would let the one row the user is looking at overflow
-        // into the truncation this is here to avoid.
-        let title_font_active = gpui::Font {
-            weight: FontWeight::MEDIUM,
-            ..font.clone()
-        };
-        let status_font = gpui::Font {
-            weight: FontWeight::SEMIBOLD,
-            ..font.clone()
-        };
-        let dark_sidebar = crate::ui::presets::surface_is_dark(cx.theme().sidebar);
         let rem = window.rem_size().as_f32();
         let meta_size = 0.75 * rem;
         let compact_activity_width = measure_text(&window.text_system(), &font, meta_size, "59m")
@@ -579,7 +556,6 @@ impl HittyApp {
                 let label_avail =
                     (row_metrics::text_budget(width) - content_indent - badge_extra).max(48.);
                 let title_size = row_metrics::TITLE_REM * rem;
-                let title_font = if is_active { &title_font_active } else { &font };
                 let activity = if activities.is_empty() {
                     None
                 } else {
@@ -618,65 +594,42 @@ impl HittyApp {
                             .unwrap_or_else(|| t(L10nKey::ScmTimeNow)),
                     )
                 });
-                // Reserve the same width through empty, recent and dated
-                // states. When a date would crowd the title, use the hover card.
-                let activity_width = [
-                    (full_date_width, 104.),
-                    (month_day_width, 56.),
-                    (compact_activity_width, 28.),
-                ]
-                .into_iter()
-                .find(|(width, title_min)| {
-                    label_avail - width - row_metrics::GAP >= *title_min * (rem / 16.)
-                })
-                .map(|(width, _)| width);
-                let activity_slot = activity_width.map(|width| {
-                    let label = age_label.filter(|label| {
-                        measure_text(&window.text_system(), &font, meta_size, label) <= width
-                    });
-                    (label, width)
+                // Known status takes the trailing slot. Preserve the activity
+                // timestamp on the hover card and the avatar badge when text is off.
+                let meta_gap = row_metrics::META_GAP;
+                let status =
+                    agent_indicator.filter(|s| show_status_text && *s != StatusIndicator::Unknown);
+                let status_text = status.and_then(|s| {
+                    [Some(s.label()), s.sidebar_tag()]
+                        .into_iter()
+                        .flatten()
+                        .find_map(|label| {
+                            let w = measure_text(&window.text_system(), &font, meta_size, label);
+                            let needed = row_metrics::AVATAR + meta_gap + w;
+                            (label_avail - row_metrics::GAP - needed >= 3. * rem)
+                                .then_some((label, needed))
+                        })
                 });
-                let title_avail = activity_width
+                let status_width =
+                    status.map(|_| status_text.map_or(row_metrics::AVATAR, |(_, width)| width));
+                let activity_slot = age_label.filter(|_| status.is_none()).and_then(|label| {
+                    let measured = measure_text(&window.text_system(), &font, meta_size, &label);
+                    [
+                        (full_date_width, 104.),
+                        (month_day_width, 56.),
+                        (compact_activity_width, 28.),
+                    ]
+                    .into_iter()
+                    .find(|(width, title_min)| {
+                        measured <= *width
+                            && label_avail - width - row_metrics::GAP >= *title_min * (rem / 16.)
+                    })
+                    .map(|_| (label, measured))
+                });
+                let trailing_width =
+                    status_width.or_else(|| activity_slot.as_ref().map(|(_, width)| *width));
+                let title_avail = trailing_width
                     .map_or(label_avail, |width| label_avail - width - row_metrics::GAP);
-                // An agent row opens its second line with a status tag, in the
-                // badge's colour, when enabled by configuration. The tag never
-                // elides; whatever follows it gives up the room.
-                let status_tag = if show_status_text {
-                    agent_indicator.and_then(|s| {
-                        s.sidebar_tag()
-                            .map(|tag| (tag, s.color(cx.theme().sidebar)))
-                    })
-                } else {
-                    None
-                };
-                let status_size = row_metrics::STATUS_REM * rem;
-                let meta_gap = 0.375 * rem; // gap_1p5
-                let status_w = status_tag.map_or(0., |(tag, _)| {
-                    measure_text(&window.text_system(), &status_font, status_size, tag)
-                        + 2. * row_metrics::STATUS_PAD
-                        + meta_gap
-                });
-                let status_lead = || {
-                    status_tag.map(|(tag, colour)| {
-                        let mut ink = gpui::Hsla::from(colour);
-                        // Latte's yellow and green need deeper ink on a light fill.
-                        if !dark_sidebar {
-                            ink.l *= 0.5;
-                        }
-                        div()
-                            .id(("sidebar-status", i))
-                            .flex_shrink_0()
-                            .text_size(px(status_size))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(gpui::relative(1.2))
-                            .px(px(row_metrics::STATUS_PAD))
-                            .py(px(1.))
-                            .rounded(px(4.))
-                            .text_color(ink)
-                            .bg(colour.opacity(0.24))
-                            .child(tag)
-                    })
-                };
                 let sidebar_agent = match avatar {
                     TabAvatar::Agent(agent) if show_agent_names => Some(agent),
                     _ => None,
@@ -698,34 +651,57 @@ impl HittyApp {
                         })
                         .sum::<f32>()
                 });
-                let name_avail =
-                    ((label_avail - status_w) * 0.65).min(label_avail - status_w - counts_w);
+                let avatar_width = row_metrics::AVATAR + if ssh { 5. } else { 0. };
+                let meta_avail = (label_avail - avatar_width - meta_gap).max(0.);
+                let name_avail = (meta_avail * 0.65).min(meta_avail - counts_w - meta_gap);
                 let agent_name = sidebar_agent
                     .map(|agent| {
                         elide_label(
                             &window.text_system(),
-                            &status_font,
-                            status_size,
+                            &font,
+                            meta_size,
                             agent.display_name(),
-                            name_avail,
+                            name_avail.max(0.),
                         )
                     })
                     .filter(|name| name.as_ref() != "…");
-                let meta_lead_w = status_w
+                let meta_lead_w = avatar_width
+                    + meta_gap
                     + agent_name.as_ref().map_or(0., |name| {
-                        measure_text(&window.text_system(), &status_font, status_size, name)
-                            + meta_gap
+                        measure_text(&window.text_system(), &font, meta_size, name) + meta_gap
                     });
-                let agent_lead = || {
-                    agent_name.as_ref().map(|name| {
+                let metadata = h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_x_hidden()
+                    .items_center()
+                    .gap(px(meta_gap))
+                    .text_xs()
+                    .line_height(px(1.125 * rem))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(
                         div()
-                            .id(("sidebar-agent-name", i))
+                            .debug_selector(move || format!("sidebar-tab-avatar-{i}"))
                             .flex_shrink_0()
-                            .text_size(px(status_size))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(name.clone())
-                    })
-                };
+                            .w(px(avatar_width))
+                            .child(self.tab_avatar(
+                                ("sidebar-avatar", i),
+                                avatar,
+                                agent_indicator.filter(|_| status.is_none()),
+                                row_metrics::AVATAR,
+                                ssh,
+                                &claude_product_icon,
+                                cx,
+                            )),
+                    )
+                    .when_some(agent_name, |line, name| {
+                        line.child(
+                            div()
+                                .id(("sidebar-agent-name", i))
+                                .flex_shrink_0()
+                                .child(name),
+                        )
+                    });
                 // Title: elide the *full* label against the row budget, so a
                 // wide sidebar shows the whole thing and a narrow one keeps
                 // whichever end identifies it — the tail for a path, both
@@ -749,26 +725,17 @@ impl HittyApp {
                     let shown = if ssh {
                         elide_keep_edges(
                             &window.text_system(),
-                            title_font,
+                            &font,
                             title_size,
                             &full,
                             title_avail,
                         )
                     } else {
-                        elide_label(
-                            &window.text_system(),
-                            title_font,
-                            title_size,
-                            &full,
-                            title_avail,
-                        )
+                        elide_label(&window.text_system(), &font, title_size, &full, title_avail)
                     };
                     (shown, Some(full))
                 };
-                let context_avail =
-                    (label_avail - meta_lead_w - if agent_name.is_some() { counts_w } else { 0. })
-                        .max(0.)
-                        * 0.6;
+                let context_avail = (label_avail - meta_lead_w - counts_w - meta_gap).max(0.) * 0.6;
                 let git_context = title
                     .context
                     .as_ref()
@@ -782,28 +749,19 @@ impl HittyApp {
                         );
                         (shown, SharedString::from(context.clone()))
                     })
-                    .filter(|(shown, _)| agent_name.is_none() || shown.as_ref() != "…");
+                    .filter(|(shown, _)| shown.as_ref() != "…");
                 let git_context_w = git_context.as_ref().map_or(0., |(context, _)| {
                     measure_text(&window.text_system(), &font, meta_size, context)
                         + row_metrics::META_GAP
                 });
                 let mut branch_shown: Option<(SharedString, SharedString, u32, u32)> = None;
                 let mut cwd_shown = git_context.clone();
-                let git_line = git_status.map(|g| {
-                    let mut line = h_flex()
-                        .id(("sidebar-git", i))
-                        .w_full()
-                        .items_center()
-                        .gap_1p5()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .children(status_lead())
-                        .children(agent_lead())
-                        .children(
-                            git_context
-                                .as_ref()
-                                .map(|(context, _)| div().flex_shrink_0().child(context.clone())),
-                        );
+                let meta_line = if let Some(g) = git_status {
+                    let mut line = metadata.id(("sidebar-git", i)).children(
+                        git_context
+                            .as_ref()
+                            .map(|(context, _)| div().flex_shrink_0().child(context.clone())),
+                    );
                     // Branch: keep both ends (`window-…backdrop`) so its
                     // identifying tail survives a narrow sidebar.
                     let branch_avail = (label_avail
@@ -815,7 +773,7 @@ impl HittyApp {
                         .max(0.);
                     // At very narrow widths the hover card still shows the
                     // branch. Skip its glyph when only an ellipsis would fit.
-                    let show_branch = agent_name.is_none() || branch_avail >= meta_size;
+                    let show_branch = branch_avail >= meta_size;
                     let shown = if show_branch {
                         elide_keep_edges(
                             &window.text_system(),
@@ -842,7 +800,9 @@ impl HittyApp {
                                     .size(px(row_metrics::BRANCH_ICON))
                                     .text_color(cx.theme().muted_foreground),
                             )
-                            .child(div().flex_1().min_w_0().truncate().child(shown));
+                            // Already elided to the measured budget. A second
+                            // truncation can clip even short names like "main".
+                            .child(div().flex_shrink_0().whitespace_nowrap().child(shown));
                     }
                     if g.added > 0 || g.removed > 0 {
                         let mut counts = h_flex()
@@ -850,8 +810,7 @@ impl HittyApp {
                             .debug_selector(move || format!("sidebar-diff-{i}"))
                             .flex_shrink_0()
                             .items_center()
-                            .gap_1p5()
-                            .when(!show_branch, |counts| counts.ml(gpui::auto()))
+                            .gap(px(meta_gap))
                             .when_some(git_cwd, |counts, (host, cwd)| {
                                 // A click target inside a click target: the row
                                 // highlights as a whole, which says nothing
@@ -892,12 +851,9 @@ impl HittyApp {
                         }
                         line = line.child(counts);
                     }
-                    line
-                });
-                // Outside a repo there is no branch line; the second line then
-                // carries the compressed cwd with its root marker, so a tab
-                // whose title is just a shell name still says where it lives.
-                if git_line.is_none() {
+                    line.into_any_element()
+                } else {
+                    // Outside a repo the metadata line carries the working directory.
                     cwd_shown = if ssh {
                         title.context.as_ref().map(|context| {
                             let full = SharedString::from(context.clone());
@@ -940,29 +896,13 @@ impl HittyApp {
                                     != full.as_ref()
                             })
                     };
-                }
-                // Outside a repo a known status still gets a line, even when
-                // the cwd was dropped as a copy of the title.
-                let cwd_line = git_line
-                    .is_none()
-                    .then(|| {
-                        let cwd = cwd_shown.as_ref().map(|(cwd, _)| cwd.clone());
-                        (status_tag.is_some() || agent_name.is_some() || cwd.is_some()).then(|| {
-                            h_flex()
-                                .id(("sidebar-cwd", i))
-                                .w_full()
-                                .items_center()
-                                .gap_1p5()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground.opacity(0.8))
-                                .children(status_lead())
-                                .children(agent_lead())
-                                .children(
-                                    cwd.map(|cwd| div().flex_1().min_w_0().truncate().child(cwd)),
-                                )
+                    metadata
+                        .id(("sidebar-cwd", i))
+                        .when_some(cwd_shown.as_ref(), |line, (cwd, _)| {
+                            line.child(div().flex_1().min_w_0().truncate().child(cwd.clone()))
                         })
-                    })
-                    .flatten();
+                        .into_any_element()
+                };
                 let rename_input = self
                     .renaming
                     .as_ref()
@@ -1028,7 +968,6 @@ impl HittyApp {
                                                             .min_w_0()
                                                             .max_w(px(420.))
                                                             .text_size(px(title_size))
-                                                            .font_weight(FontWeight::MEDIUM)
                                                             .child(title),
                                                     )
                                                     .when_some(
@@ -1113,37 +1052,50 @@ impl HittyApp {
                         .child(
                             h_flex()
                                 .w_full()
-                                .items_baseline()
-                                .gap_2()
+                                .items_center()
+                                .gap(px(row_metrics::GAP))
+                                .line_height(px(1.25 * rem))
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
+                                        .debug_selector(move || format!("sidebar-tab-title-{i}"))
                                         .text_size(px(title_size))
-                                        .when(is_active, |d| d.font_weight(FontWeight::MEDIUM))
                                         .child(shown_title),
                                 )
-                                .when_some(activity_slot.clone(), |line, (label, slot_width)| {
-                                    line.child(
-                                        div()
-                                            .w(px(slot_width))
-                                            .flex_shrink_0()
-                                            .whitespace_nowrap()
-                                            .text_right()
-                                            .text_size(px(meta_size))
-                                            .text_color(muted)
-                                            .when(badge_extra == 0., |stamp| {
-                                                stamp.group_hover(row_group.clone(), |s| {
-                                                    s.invisible()
-                                                })
+                                .when_some(trailing_width, |line, width| {
+                                    let tail = h_flex()
+                                        .id(("sidebar-status", i))
+                                        .flex_shrink_0()
+                                        .w(px(width))
+                                        .whitespace_nowrap()
+                                        .justify_end()
+                                        .text_size(px(meta_size))
+                                        .text_color(muted)
+                                        .gap(px(meta_gap))
+                                        .when(badge_extra == 0., |stamp| {
+                                            stamp.group_hover(row_group.clone(), |s| s.invisible())
+                                        });
+                                    line.child(if let Some(state) = status {
+                                        let color = sidebar_status_color(state, cx);
+                                        tail.text_color(color)
+                                            .child(self.session_status_icon(
+                                                state,
+                                                row_metrics::AVATAR,
+                                                color,
+                                            ))
+                                            .children(status_text.map(|(label, _)| label))
+                                            .tooltip(move |window, cx| {
+                                                gpui_component::tooltip::Tooltip::new(state.label())
+                                                    .build(window, cx)
                                             })
-                                            .children(label),
-                                    )
+                                    } else {
+                                        tail.children(activity_slot.map(|(label, _)| label))
+                                    })
                                 }),
                         )
-                        .children(git_line)
-                        .children(cwd_line)
+                        .child(meta_line)
                         .into_any_element(),
                 };
 
@@ -1177,16 +1129,19 @@ impl HittyApp {
                     .py_1()
                     .items_center()
                     .justify_between()
-                    .gap_2()
-                    .pl_2()
-                    .pr_2()
-                    .rounded_lg()
+                    .gap(px(row_metrics::GAP))
+                    .pl(px(row_metrics::ROW_PAD + content_indent - 1.))
+                    .pr(px(row_metrics::ROW_PAD - 1.))
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(cx.theme().transparent)
                     .when(is_active, |s| {
                         s.bg(cx.theme().sidebar_accent)
-                            .text_color(cx.theme().sidebar_accent_foreground)
+                            .border_color(cx.theme().sidebar_border)
+                            .text_color(cx.theme().foreground)
                     })
                     .when(!is_active, |s| {
-                        s.text_color(cx.theme().sidebar_foreground)
+                        s.text_color(cx.theme().sidebar_accent_foreground)
                             .hover(|s| s.bg(gpui::rgb(sf.hover)))
                     })
                     .when(row_preview.as_ref().is_some_and(|p| p.from == slot), |s| {
@@ -1223,21 +1178,6 @@ impl HittyApp {
                         cx.stop_propagation();
                         this.activate(i, window, cx);
                     }))
-                    .child(
-                        div()
-                            .debug_selector(move || format!("sidebar-tab-avatar-{i}"))
-                            .flex_shrink_0()
-                            .ml(px(content_indent))
-                            .child(self.tab_avatar(
-                                ("sidebar-avatar", i),
-                                avatar,
-                                agent_indicator,
-                                22.,
-                                ssh,
-                                &claude_product_icon,
-                                cx,
-                            )),
-                    )
                     .child(label_region)
                     .when(show_badges && badge_pos < 9, |row| {
                         row.child(
@@ -1272,7 +1212,7 @@ impl HittyApp {
                                 .right(px(6.))
                                 .invisible()
                                 .group_hover(row_group, |s| s.visible())
-                                .when(activity_slot.is_none(), |overlay| {
+                                .when(trailing_width.is_none(), |overlay| {
                                     overlay.child(
                                         div()
                                             .w(px(10.))
@@ -1444,9 +1384,9 @@ impl HittyApp {
                 let has_active = section.tabs.contains(&active);
                 let folded_active = effective_collapsed && has_active;
                 let header_group = SharedString::from(format!("sidebar-group-head-{group_ix}"));
-                let fg = cx.theme().sidebar_foreground;
+                let fg = cx.theme().foreground;
                 let muted = cx.theme().muted_foreground;
-                let accent = cx.theme().primary;
+                let accent = cx.theme().info;
                 let hover_bg = gpui::rgb(sf.hover);
                 let base = h_flex()
                     .id(("sidebar-group", group_ix))
@@ -1455,14 +1395,12 @@ impl HittyApp {
                     .w_full()
                     .h(px(28.))
                     .items_center()
-                    .gap_1()
-                    .pl(px(LEADING_ICON_CENTER - row_metrics::LIST_PAD - 8.))
-                    .pr_1p5()
-                    .rounded_md()
+                    .px(px(row_metrics::ROW_PAD))
+                    .rounded(px(8.))
                     .cursor_pointer()
                     .text_size(px(13.))
-                    .text_color(if folded_active { fg } else { muted })
-                    .hover(move |s| s.bg(hover_bg).text_color(fg))
+                    .text_color(fg)
+                    .hover(move |s| s.bg(hover_bg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
                         let slots = drag_slots.clone();
                         crate::ui::reorder::cursor_grab(header).on_drag(DragGroup, {
@@ -1505,23 +1443,33 @@ impl HittyApp {
                     "icons/chevron-down-thin.svg"
                 };
                 let chevron_color = if folded_active { accent } else { muted };
-                let cfg = cx.global::<Config>();
-                let show_arrow = cfg.sidebar_group_arrows;
-                let folder_path = group_folder_icon(
-                    section.key.is_some(),
-                    cfg.sidebar_group_folders,
-                    show_arrow,
-                    effective_collapsed,
-                );
-                let show_chevron = header_shows_chevron(
-                    section.key.is_some(),
-                    show_arrow,
-                    cfg.sidebar_group_folders,
-                );
+                let show_arrow = cx.global::<Config>().sidebar_group_arrows;
+                let show_chevron = header_shows_chevron(section.key.is_some(), show_arrow, icons);
+                let mark = match section.key.as_deref() {
+                    None => Some(
+                        Icon::new(IconName::Inbox)
+                            .size(px(row_metrics::MARK))
+                            .into_any_element(),
+                    ),
+                    Some(_) if icons == SidebarProjectIcons::Hidden => None,
+                    Some(root) if icons == SidebarProjectIcons::Auto => {
+                        // Remote workspace paths and in-pane SSH keys never identify local files.
+                        let local_root = (is_local && !is_ssh_group).then_some(root);
+                        Some(crate::ui::project_icons::project_icon(
+                            local_root, &shown, window, cx,
+                        ))
+                    }
+                    Some(_) => Some(
+                        Icon::empty()
+                            .path(group_folder_icon(show_arrow, effective_collapsed))
+                            .size(px(row_metrics::MARK))
+                            .into_any_element(),
+                    ),
+                };
                 let chevron = div()
                     .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
                     .flex_shrink_0()
-                    .size(px(16.))
+                    .size(px(row_metrics::CHEVRON))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1530,20 +1478,6 @@ impl HittyApp {
                         d.group_hover(header_group.clone(), move |s| s.text_color(fg))
                     })
                     .child(Icon::empty().path(chevron_path).size(px(12.)));
-                let folder = folder_path.map(|path| {
-                    div()
-                        .debug_selector(move || format!("sidebar-group-folder-{group_ix}"))
-                        .flex_shrink_0()
-                        .size(px(if show_arrow { 13. } else { 16. }))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(chevron_color)
-                        .when(!folded_active, |d| {
-                            d.group_hover(header_group.clone(), move |s| s.text_color(fg))
-                        })
-                        .child(Icon::empty().path(path).size(px(13.)))
-                });
 
                 let status_dots: Option<Div> = if effective_collapsed {
                     let dot_colors: Vec<gpui::Rgba> = section
@@ -1554,8 +1488,8 @@ impl HittyApp {
                                 .focused_agent_badge(Some(window), cx)
                                 .indicator()
                         })
-                        .filter(|&ind| ind != crate::ui::status_indicator::StatusIndicator::Unknown)
-                        .map(|ind| ind.color(cx.theme().sidebar))
+                        .filter(|&ind| ind != StatusIndicator::Unknown)
+                        .map(|ind| sidebar_status_color(ind, cx))
                         .collect();
                     (!dot_colors.is_empty()).then(|| {
                         let extra = dot_colors.len().saturating_sub(4);
@@ -1591,23 +1525,38 @@ impl HittyApp {
                 let current_for_menu = shown.clone();
                 let current_for_dropdown = shown.clone();
 
+                let can_pin = is_local && section.key.is_some() && !is_ssh_group;
+                // Icon-only xsmall buttons use size_5, with px_1p5 on the strip.
+                let action_size = 1.25 * rem;
+                let action_gap = 2.;
+                let action_count = 1 + usize::from(can_pin) + usize::from(!is_ssh_group);
+                let actions_width = action_size * action_count as f32
+                    + action_gap * (action_count - 1) as f32
+                    + 0.75 * rem;
                 let actions = h_flex()
                     .id(("sidebar-group-actions", group_ix))
+                    .debug_selector(move || format!("sidebar-group-actions-{group_ix}"))
+                    // Hover can change paint without another layout pass. Keep
+                    // the buttons laid out, clear of the trailing arrow.
                     .absolute()
-                    .right_0()
+                    .right(px(row_metrics::ROW_PAD
+                        + if show_chevron {
+                            row_metrics::CHEVRON
+                        } else {
+                            0.
+                        }))
                     .top_0()
                     .bottom_0()
-                    .pl_1p5()
-                    .pr_1p5()
-                    .rounded_md()
                     .bg(hover_bg)
+                    .px_1p5()
+                    .flex_shrink_0()
                     .items_center()
-                    .gap(px(2.))
+                    .gap(px(action_gap))
                     .invisible()
                     .group_hover(header_group.clone(), |s| s.visible())
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .when(is_local && section.key.is_some() && !is_ssh_group, |act| {
+                    .when(can_pin, |act| {
                         let pin_key = group_key_str.clone();
                         let icon_path = if is_pinned {
                             "icons/pin-off.svg"
@@ -1621,6 +1570,7 @@ impl HittyApp {
                         };
                         act.child(
                             Button::new(("sidebar-group-pin", group_ix))
+                                .debug_selector(move || format!("sidebar-group-pin-{group_ix}"))
                                 .icon(Icon::empty().path(icon_path))
                                 .ghost()
                                 .xsmall()
@@ -1709,74 +1659,75 @@ impl HittyApp {
                             this.toggle_group_collapsed(&click_key_str, cx);
                         }
                     }))
-                    .when(show_chevron, |header| header.child(chevron))
-                    .children(folder)
-                    .when(section.key.is_none(), |header| {
+                    .when_some(mark, |header, mark| {
                         header.child(
                             div()
+                                .debug_selector(move || format!("sidebar-group-mark-{group_ix}"))
+                                .size(px(row_metrics::MARK))
+                                .mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
                                 .flex_shrink_0()
-                                .size(px(if show_chevron { 13. } else { 16. }))
-                                .flex()
-                                .items_center()
-                                .justify_center()
                                 .text_color(chevron_color)
-                                .when(!folded_active, |d| {
-                                    d.group_hover(header_group.clone(), move |s| s.text_color(fg))
-                                })
-                                .child(Icon::new(IconName::Inbox).size(px(13.))),
-                        )
-                    })
-                    .when(is_ssh_group, |b| {
-                        // A quiet marker: a muted outline pill with no fill
-                        // and no colour of its own. The row badge already says
-                        // SSH in blue; the header only needs to read as one.
-                        b.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(px(10.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .line_height(gpui::relative(1.2))
-                                .px(px(5.))
-                                .py(px(1.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(muted.opacity(0.45))
-                                .text_color(muted)
-                                .child("SSH"),
+                                .child(mark),
                         )
                     })
                     .child(
-                        div()
-                            .flex_shrink(1.)
+                        h_flex()
+                            .id(("sidebar-summary", group_ix))
+                            .group_hover(header_group, |s| s.pr(px(actions_width)))
+                            .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .when(
-                                folded_active && !show_chevron && folder_path.is_none(),
-                                |label| label.text_color(accent),
+                            .overflow_hidden()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .debug_selector(move || {
+                                        format!("sidebar-group-title-{group_ix}")
+                                    })
+                                    .min_w_0()
+                                    .truncate()
+                                    .when(
+                                        folded_active
+                                            && !show_chevron
+                                            && icons != SidebarProjectIcons::Folder,
+                                        |label| label.text_color(accent),
+                                    )
+                                    .child(label),
                             )
-                            .child(label),
+                            .when(is_ssh_group, |b| {
+                                b.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(10.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .line_height(gpui::relative(1.2))
+                                        .px(px(5.))
+                                        .py(px(1.))
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(muted.opacity(0.45))
+                                        .text_color(muted)
+                                        .child("SSH"),
+                                )
+                            })
+                            .when(is_pinned, |b| {
+                                b.child(
+                                    Icon::empty()
+                                        .path("icons/pin-filled.svg")
+                                        .size(px(12.))
+                                        .text_color(muted),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(tab_count.to_string()),
+                            )
+                            .children(status_dots),
                     )
-                    .when(is_pinned, |b| {
-                        b.child(
-                            div()
-                                .flex_shrink_0()
-                                .size(px(12.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_color(muted)
-                                .child(Icon::empty().path("icons/pin-filled.svg").size(px(11.))),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(muted.opacity(0.7))
-                            .child(tab_count.to_string()),
-                    )
-                    .children(status_dots)
                     .child(actions)
+                    .when(show_chevron, |header| header.child(chevron))
                     .context_menu(move |menu, _window, _cx| {
                         Self::group_header_menu(
                             menu,
@@ -2771,30 +2722,28 @@ impl HittyApp {
     }
 }
 
-/// Scratch has no directory icon. When the arrow is hidden, the folder itself
-/// indicates the expanded or collapsed state.
-fn group_folder_icon(
-    is_project: bool,
-    show_folder: bool,
-    show_arrow: bool,
-    collapsed: bool,
-) -> Option<&'static str> {
-    if !is_project || !show_folder {
-        None
-    } else if show_arrow {
-        Some("icons/folder.svg")
-    } else if collapsed {
-        Some("icons/folder-closed.svg")
-    } else {
-        Some("icons/folder-open.svg")
+fn sidebar_status_color(state: StatusIndicator, cx: &gpui::App) -> gpui::Rgba {
+    match state {
+        StatusIndicator::Working => cx.theme().info.into(),
+        StatusIndicator::Done => cx.theme().success.into(),
+        StatusIndicator::Blocked => cx.theme().danger.into(),
+        StatusIndicator::Idle | StatusIndicator::Unknown => cx.theme().muted_foreground.into(),
     }
 }
 
-/// Scratch has no folder, so with folder icons enabled and arrows hidden the
-/// arrow stays: it is the only state cue the Scratch header can show. When
-/// both icon styles are hidden no header shows an arrow.
-fn header_shows_chevron(is_project: bool, show_arrow: bool, show_folder: bool) -> bool {
-    show_arrow || (!is_project && show_folder)
+/// Without an arrow the folder carries the fold state.
+fn group_folder_icon(show_arrow: bool, collapsed: bool) -> &'static str {
+    if show_arrow {
+        "icons/folder.svg"
+    } else if collapsed {
+        "icons/folder-closed.svg"
+    } else {
+        "icons/folder-open.svg"
+    }
+}
+
+fn header_shows_chevron(is_project: bool, show_arrow: bool, icons: SidebarProjectIcons) -> bool {
+    show_arrow || (!is_project && icons != SidebarProjectIcons::Hidden)
 }
 
 /// A hop this pane made with `ssh` (or hitty's own SSH engine) from a local
@@ -3167,42 +3116,10 @@ mod tests {
 
     #[test]
     fn group_folder_icon_follows_the_display_choices_and_group_state() {
-        for arrow in [false, true] {
-            for collapsed in [false, true] {
-                assert_eq!(group_folder_icon(true, false, arrow, collapsed), None);
-                assert_eq!(group_folder_icon(false, true, arrow, collapsed), None);
-            }
-        }
-        assert_eq!(
-            group_folder_icon(true, true, true, false),
-            Some("icons/folder.svg")
-        );
-        assert_eq!(
-            group_folder_icon(true, true, true, true),
-            Some("icons/folder.svg")
-        );
-        assert_eq!(
-            group_folder_icon(true, true, false, false),
-            Some("icons/folder-open.svg")
-        );
-        assert_eq!(
-            group_folder_icon(true, true, false, true),
-            Some("icons/folder-closed.svg")
-        );
-    }
-
-    #[test]
-    fn scratch_keeps_its_arrow_when_only_folder_icons_are_shown() {
-        // Projects swap the arrow for the folder when arrows are hidden.
-        assert!(header_shows_chevron(true, true, false));
-        assert!(header_shows_chevron(true, true, true));
-        assert!(!header_shows_chevron(true, false, true));
-        assert!(!header_shows_chevron(true, false, false));
-        // Scratch has no folder, so it keeps the arrow while folders are on.
-        assert!(header_shows_chevron(false, true, false));
-        assert!(header_shows_chevron(false, true, true));
-        assert!(header_shows_chevron(false, false, true));
-        assert!(!header_shows_chevron(false, false, false));
+        assert_eq!(group_folder_icon(true, false), "icons/folder.svg");
+        assert_eq!(group_folder_icon(true, true), "icons/folder.svg");
+        assert_eq!(group_folder_icon(false, false), "icons/folder-open.svg");
+        assert_eq!(group_folder_icon(false, true), "icons/folder-closed.svg");
     }
 
     #[gpui::test]
@@ -3228,11 +3145,18 @@ mod tests {
         });
 
         for collapsed in [false, true] {
-            for (arrows, folders) in [(false, true), (true, false), (true, true), (false, false)] {
+            for (arrows, icons) in [false, true].into_iter().flat_map(|arrows| {
+                [
+                    SidebarProjectIcons::Auto,
+                    SidebarProjectIcons::Folder,
+                    SidebarProjectIcons::Hidden,
+                ]
+                .map(|icons| (arrows, icons))
+            }) {
                 app.update(&mut vcx, |_, cx| {
                     let cfg = cx.global_mut::<Config>();
                     cfg.sidebar_group_arrows = arrows;
-                    cfg.sidebar_group_folders = folders;
+                    cfg.sidebar_project_icons = icons;
                     cfg.sidebar_collapsed_groups = if collapsed {
                         ["/w/project".into(), ssh_key.to_string_lossy().into_owned()]
                             .into_iter()
@@ -3243,19 +3167,19 @@ mod tests {
                     cx.notify();
                 });
                 vcx.run_until_parked();
-                for (group, chevron, folder) in [
-                    (0, "sidebar-group-chevron-0", "sidebar-group-folder-0"),
-                    (1, "sidebar-group-chevron-1", "sidebar-group-folder-1"),
+                for (group, chevron, mark) in [
+                    (0, "sidebar-group-chevron-0", "sidebar-group-mark-0"),
+                    (1, "sidebar-group-chevron-1", "sidebar-group-mark-1"),
                 ] {
                     assert_eq!(
                         vcx.debug_bounds(chevron).is_some(),
                         arrows,
-                        "group={group}, collapsed={collapsed}, arrows={arrows}, folders={folders}"
+                        "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
                     );
                     assert_eq!(
-                        vcx.debug_bounds(folder).is_some(),
-                        folders,
-                        "group={group}, collapsed={collapsed}, arrows={arrows}, folders={folders}"
+                        vcx.debug_bounds(mark).is_some(),
+                        icons != SidebarProjectIcons::Hidden,
+                        "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
                     );
                 }
             }
@@ -3263,7 +3187,65 @@ mod tests {
     }
 
     #[gpui::test]
-    fn leading_icons_share_the_workspace_axis(cx: &mut gpui::TestAppContext) {
+    fn hover_actions_leave_the_right_chevron_available_for_folding(cx: &mut gpui::TestAppContext) {
+        use crate::ui::app::{Tab, test_window::harness};
+        use crate::ui::pane::Pane;
+
+        let (app, mut vcx) = harness(cx);
+        vcx.simulate_resize(size(px(800.), px(600.)));
+        app.update(&mut vcx, |app, cx| {
+            cx.global_mut::<Config>().sidebar_grouping = SidebarGrouping::Repo;
+            let tab = Tab::new(Pane::Empty);
+            *tab.sidebar_group.borrow_mut() = Some(p("/w/project"));
+            app.tabs = vec![tab, Tab::new(Pane::Empty)];
+            app.active = 0;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        let arrow = vcx.debug_bounds("sidebar-group-chevron-0").unwrap();
+        vcx.simulate_mouse_move(arrow.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        let actions = vcx.debug_bounds("sidebar-group-actions-0").unwrap();
+        assert!(actions.size.width > px(0.) && actions.right() <= arrow.left());
+        assert_eq!(actions.size.height, px(28.));
+        // Pane::Empty has just a 16px avatar on the metadata line.
+        // A branch or working directory uses an 18px text line instead.
+        let height = vcx.debug_bounds("sidebar-tab-row-0").unwrap().size.height;
+        assert!(
+            (px(48.)..=px(50.)).contains(&height),
+            "row height {height:?}"
+        );
+        let pin = vcx.debug_bounds("sidebar-group-pin-0").unwrap();
+        assert_eq!(pin.size, size(px(20.), px(20.)));
+        vcx.simulate_click(pin.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(app.read_with(&vcx, |_, cx| {
+            !cx.global::<Config>().sidebar_pinned_groups.is_empty()
+        }));
+        assert!(vcx.debug_bounds("sidebar-tab-row-0").is_some());
+        assert_eq!(vcx.debug_bounds("sidebar-group-chevron-0"), Some(arrow));
+        vcx.simulate_click(arrow.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-tab-row-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-tab-row-1").is_some());
+
+        vcx.simulate_click(
+            arrow.center(),
+            gpui::Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+        );
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-tab-row-0").is_some());
+        assert!(vcx.debug_bounds("sidebar-tab-row-1").is_none());
+    }
+
+    #[gpui::test]
+    fn project_marks_align_with_search_and_arrows_share_the_trailing_edge(
+        cx: &mut gpui::TestAppContext,
+    ) {
         use crate::ui::app::{Tab, test_window::harness};
         use crate::ui::pane::Pane;
 
@@ -3278,42 +3260,51 @@ mod tests {
             cx.notify();
         });
 
-        for (arrows, folders) in [(true, false), (false, true), (true, true)] {
-            app.update(&mut vcx, |_, cx| {
-                let cfg = cx.global_mut::<Config>();
-                cfg.sidebar_group_arrows = arrows;
-                cfg.sidebar_group_folders = folders;
-                cx.notify();
-            });
-            vcx.run_until_parked();
-            let axis = vcx
-                .debug_bounds("workspace-head-avatar")
-                .unwrap()
-                .center()
-                .x;
-            let search = vcx.debug_bounds("sidebar-search-icon").unwrap().center().x;
-            assert_eq!(
-                search, axis,
-                "workspace/search: arrows={arrows}, folders={folders}"
-            );
-            let first = if arrows {
-                "sidebar-group-chevron-0"
-            } else {
-                "sidebar-group-folder-0"
-            };
-            assert_eq!(
-                vcx.debug_bounds(first).unwrap().center().x,
-                axis,
-                "group: arrows={arrows}, folders={folders}"
-            );
-            assert_eq!(
-                vcx.debug_bounds("sidebar-group-chevron-1")
+        use SidebarProjectIcons::{Auto, Folder, Hidden};
+        for icons in [Auto, Folder, Hidden] {
+            for arrows in [true, false] {
+                app.update(&mut vcx, |_, cx| {
+                    let cfg = cx.global_mut::<Config>();
+                    cfg.sidebar_group_arrows = arrows;
+                    cfg.sidebar_project_icons = icons;
+                    cx.notify();
+                });
+                vcx.run_until_parked();
+                let axis = vcx
+                    .debug_bounds("workspace-head-avatar")
                     .unwrap()
                     .center()
-                    .x,
-                axis,
-                "Scratch: arrows={arrows}, folders={folders}"
-            );
+                    .x;
+                assert_eq!(
+                    vcx.debug_bounds("sidebar-search-icon").unwrap().center().x,
+                    axis
+                );
+                let mark = vcx.debug_bounds("sidebar-group-mark-0");
+                assert_eq!(
+                    mark.map(|m| m.center().x),
+                    (icons != Hidden).then_some(axis)
+                );
+                let project = vcx.debug_bounds("sidebar-group-chevron-0");
+                let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
+                assert_eq!(project.is_some(), arrows);
+                assert_eq!(scratch.is_some(), arrows || icons != Hidden);
+                if let Some(arrow) = project {
+                    let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
+                    assert!(arrow.center().x > row.center().x);
+                    assert_eq!(arrow.center().x, scratch.unwrap().center().x);
+                }
+                let header = vcx.debug_bounds("sidebar-group-title-0").unwrap();
+                let session = vcx.debug_bounds("sidebar-tab-title-0").unwrap();
+                let scratch_header = vcx.debug_bounds("sidebar-group-title-1").unwrap();
+                let scratch_session = vcx.debug_bounds("sidebar-tab-title-1").unwrap();
+                assert_eq!(session.left(), scratch_session.left());
+                assert_eq!(scratch_header.left(), scratch_session.left());
+                if icons == Hidden {
+                    assert!(header.left() < session.left());
+                } else {
+                    assert_eq!(header.left(), session.left());
+                }
+            }
         }
     }
 

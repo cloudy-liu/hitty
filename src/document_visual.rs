@@ -12,7 +12,7 @@ use std::{
 use crate::{
     core::{
         cli_agent::{AgentSessionState, AgentStatus, CLIAgent},
-        config::{Config, DocumentLayout, RightPanelTab, SidebarGrouping},
+        config::{Config, DocumentLayout, RightPanelTab, SidebarGrouping, SidebarProjectIcons},
         session::{Session, WorkspaceStore},
     },
     daemon::{protocol::DaemonMsg, transport::Stream},
@@ -43,8 +43,8 @@ struct Options {
     dark: bool,
     #[serde(default)]
     sidebar_group_arrows: Option<bool>,
-    #[serde(default)]
-    sidebar_group_folders: Option<bool>,
+    #[serde(flatten, with = "crate::core::config::sidebar_project_icons")]
+    sidebar_project_icons: SidebarProjectIcons,
     #[serde(default)]
     sidebar_width: Option<f32>,
     #[serde(default)]
@@ -190,9 +190,7 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             if let Some(arrows) = options.sidebar_group_arrows {
                 config.sidebar_group_arrows = arrows;
             }
-            if let Some(folders) = options.sidebar_group_folders {
-                config.sidebar_group_folders = folders;
-            }
+            config.sidebar_project_icons = options.sidebar_project_icons;
             if let Some(width) = options.sidebar_width {
                 config.sidebar_width = width;
             }

@@ -9,7 +9,7 @@ use std::{path::PathBuf, time::Duration};
 use crate::{
     core::{
         cli_agent::{AgentSessionState, AgentStatus, CLIAgent},
-        config::{Config, SidebarGrouping, TabBarPosition},
+        config::{Config, SidebarGrouping, SidebarProjectIcons, TabBarPosition},
     },
     daemon::{
         protocol::{DaemonMsg, RemoteContext, RemoteKind},
@@ -36,7 +36,8 @@ struct Options {
     #[serde(default)]
     attention_badge: bool,
     sidebar_group_arrows: Option<bool>,
-    sidebar_group_folders: Option<bool>,
+    #[serde(flatten, with = "crate::core::config::sidebar_project_icons")]
+    sidebar_project_icons: SidebarProjectIcons,
 }
 
 struct Fixture {
@@ -81,9 +82,7 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             if let Some(arrows) = options.sidebar_group_arrows {
                 config.sidebar_group_arrows = arrows;
             }
-            if let Some(folders) = options.sidebar_group_folders {
-                config.sidebar_group_folders = folders;
-            }
+            config.sidebar_project_icons = options.sidebar_project_icons;
             // The sidebar captures exist to show grouping behaviour: local
             // sessions land in Scratch, in-pane SSH hops split out per host.
             config.sidebar_grouping = if options.sidebar {
