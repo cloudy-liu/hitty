@@ -23,6 +23,30 @@ tab in Scratch; *By repo or folder* groups those tabs under their working
 directory instead — for agents running in plain folders — leaving Scratch to
 tabs whose shell has not reported a directory yet.
 
+## Project icons and folding
+
+Choose **Settings → Window & Tabs → Project icons** to change what appears
+beside each project name.
+
+- **Auto** (default) uses a local project logo when available. Otherwise,
+  Hitty shows initials from the project name, such as **NK** for
+  `notion-kit`. Remote projects use the name without reading remote files.
+  A name with no letters or numbers gets a folder icon.
+- **Folders** shows a folder for every project. With arrows off, the folder
+  opens and closes with the group.
+- **Hidden** removes project icons and leaves session avatars in place.
+
+To give a local project a logo, put a `logo.svg` or `logo.png` file up to
+512 KiB in the project root. Hitty checks the root first, followed by
+`public`, `app`, `src/app`, and `assets`. In each directory it looks for
+`logo`, `app-icon`, `icon`, then `favicon`, trying SVG before PNG. It also
+accepts `favicon.ico`. Hitty skips symbolic links.
+
+Click a project heading to expand or collapse it. Hold <kbd>Alt</kbd> and
+click to open just that project. **Show group arrows** controls the arrows
+on the right independently of the icons. Headings still work with arrows off.
+Scratch keeps its arrow whenever project icons are visible.
+
 ## What a row tells you
 
 <CardGroup cols={2}>

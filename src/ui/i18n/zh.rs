@@ -586,12 +586,15 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarGroupArrows => "显示分组箭头",
         L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "控制项目和草稿分组的展开、折叠箭头。关闭后仍可点击分组标题；仅显示文件夹图标时，草稿分组保留箭头。"
+            "在分组标题右侧显示箭头。关闭后仍可点击标题展开或折叠分组。显示项目图标时，草稿分组保留箭头。"
         }
-        L10nKey::SettingsSidebarGroupFolders => "显示项目文件夹图标",
-        L10nKey::SettingsSidebarGroupFoldersDesc => {
-            "在项目分组标题显示文件夹图标。关闭箭头时，文件夹图标表示展开或折叠状态。"
+        L10nKey::SettingsSidebarProjectIcons => "项目图标",
+        L10nKey::SettingsSidebarProjectIconsDesc => {
+            "自动使用本地项目图标，找不到时显示项目名称的首字或缩写。也可统一显示文件夹或隐藏图标。"
         }
+        L10nKey::SettingsSidebarProjectIconsAuto => "自动图标",
+        L10nKey::SettingsSidebarProjectIconsFolder => "文件夹",
+        L10nKey::SettingsSidebarProjectIconsHidden => "隐藏图标",
         L10nKey::SettingsDiffPreviewFromCounts => "从侧栏计数打开 diff 预览",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
             "点击行上的 +N −N 在浮层中打开 worktree diff。关闭后计数仍显示，只是不可点击。"

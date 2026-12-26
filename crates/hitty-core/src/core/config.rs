@@ -246,15 +246,11 @@ pub struct Config {
     pub scm_remote_avatars: bool,
     #[serde(default, deserialize_with = "de_lenient")]
     pub sidebar_grouping: SidebarGrouping,
-    /// Show expand and collapse arrows on sidebar group headers. With the
-    /// arrows hidden, folder icons and the clickable titles take over; the
-    /// Scratch group keeps its arrow while folder icons are shown.
+    /// Scratch keeps an arrow when project icons are visible.
     #[serde(default = "default_true")]
     pub sidebar_group_arrows: bool,
-    /// Show a folder on project group headers. With the arrows hidden the
-    /// folder doubles as the open and closed state indicator.
-    #[serde(default)]
-    pub sidebar_group_folders: bool,
+    #[serde(flatten, with = "sidebar_project_icons")]
+    pub sidebar_project_icons: SidebarProjectIcons,
     #[serde(default = "default_true")]
     pub sidebar_diff_preview: bool,
     #[serde(default = "default_true")]
@@ -568,6 +564,49 @@ pub enum SidebarGrouping {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum SidebarProjectIcons {
+    #[default]
+    Auto,
+    Folder,
+    Hidden,
+}
+
+/// Read the two keys separately so that a file containing both is still valid.
+/// The native screenshot fixtures accept the same options as config.json.
+pub mod sidebar_project_icons {
+    use super::{Deserialize, SidebarProjectIcons, de_lenient};
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<SidebarProjectIcons, D::Error> {
+        #[derive(Deserialize)]
+        struct Settings {
+            #[serde(default, deserialize_with = "de_lenient")]
+            sidebar_project_icons: Option<SidebarProjectIcons>,
+            #[serde(default, deserialize_with = "de_lenient")]
+            sidebar_group_folders: Option<bool>,
+        }
+
+        let settings = Settings::deserialize(deserializer)?;
+        Ok(settings
+            .sidebar_project_icons
+            .unwrap_or(match settings.sidebar_group_folders {
+                Some(true) => SidebarProjectIcons::Folder,
+                Some(false) => SidebarProjectIcons::Hidden,
+                None => SidebarProjectIcons::Auto,
+            }))
+    }
+
+    pub fn serialize<S: serde::Serializer>(
+        icons: &SidebarProjectIcons,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_map([("sidebar_project_icons", icons)])
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum NotifyMode {
     Never,
     #[default]
@@ -821,7 +860,7 @@ impl Default for Config {
             scm_remote_avatars: true,
             sidebar_grouping: SidebarGrouping::Repo,
             sidebar_group_arrows: true,
-            sidebar_group_folders: false,
+            sidebar_project_icons: SidebarProjectIcons::Auto,
             sidebar_diff_preview: true,
             sidebar_agent_status_text: true,
             sidebar_agent_names: false,
@@ -1717,24 +1756,60 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_group_icons_preserve_old_defaults_and_round_trip_all_choices() {
+    fn sidebar_project_icons_default_to_auto_and_round_trip_independently_of_arrows() {
         let old: Config = serde_json::from_str(r#"{"font_size": 15.0}"#).unwrap();
         assert!(old.sidebar_group_arrows);
-        assert!(!old.sidebar_group_folders);
+        assert_eq!(
+            serde_json::to_value(&old).unwrap()["sidebar_project_icons"],
+            "auto"
+        );
 
         for arrows in [false, true] {
-            for folders in [false, true] {
-                let config = Config {
-                    sidebar_group_arrows: arrows,
-                    sidebar_group_folders: folders,
-                    ..Config::default()
-                };
-                let saved = serde_json::to_string(&config).unwrap();
-                let restored: Config = serde_json::from_str(&saved).unwrap();
-                assert_eq!(restored.sidebar_group_arrows, arrows);
-                assert_eq!(restored.sidebar_group_folders, folders);
+            for mode in ["auto", "folder", "hidden"] {
+                let config: Config = serde_json::from_value(serde_json::json!({
+                    "sidebar_group_arrows": arrows,
+                    "sidebar_project_icons": mode,
+                }))
+                .unwrap();
+                let saved = serde_json::to_value(&config).unwrap();
+                assert_eq!(saved["sidebar_group_arrows"], arrows);
+                assert_eq!(saved["sidebar_project_icons"], mode);
+                assert!(saved.get("sidebar_group_folders").is_none());
             }
         }
+    }
+
+    #[test]
+    fn sidebar_project_icons_migrate_old_preferences_without_resetting_other_settings() {
+        for (legacy, mode) in [(true, "folder"), (false, "hidden")] {
+            let config: Config = serde_json::from_value(serde_json::json!({
+                "sidebar_group_folders": legacy,
+                "sidebar_group_arrows": false,
+                "font_size": 19.0,
+            }))
+            .unwrap();
+            let saved = serde_json::to_value(&config).unwrap();
+            assert_eq!(saved["sidebar_project_icons"], mode);
+            assert!(saved.get("sidebar_group_folders").is_none());
+            assert!(!config.sidebar_group_arrows);
+            assert_eq!(config.font_size, 19.0);
+        }
+    }
+
+    #[test]
+    fn sidebar_project_icons_accept_mixed_versions_and_ignore_unknown_modes() {
+        let mixed: Config = serde_json::from_str(
+            r#"{"sidebar_group_folders":false,"sidebar_project_icons":"folder"}"#,
+        )
+        .unwrap();
+        assert_eq!(mixed.sidebar_project_icons, SidebarProjectIcons::Folder);
+
+        let unknown: Config = serde_json::from_str(
+            r#"{"sidebar_project_icons":"future-mode","sidebar_group_arrows":false,"font_size":19.0}"#,
+        ).unwrap();
+        assert_eq!(unknown.sidebar_project_icons, SidebarProjectIcons::Auto);
+        assert!(!unknown.sidebar_group_arrows);
+        assert_eq!(unknown.font_size, 19.0);
     }
 
     #[test]
