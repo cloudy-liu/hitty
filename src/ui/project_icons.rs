@@ -14,7 +14,7 @@ use gpui_component::{ActiveTheme as _, Icon};
 
 use super::{app::HittyApp, presets::surface_is_dark};
 
-const SIZE: f32 = 18.;
+pub(super) const SIZE: f32 = 18.;
 // Light ink and background, then dark ink and background.
 const COLORS: [[u32; 4]; 6] = [
     [0x087763, 0xd4f1e8, 0x74d9c9, 0x173f3c],
@@ -157,6 +157,7 @@ pub(crate) fn initials(name: &str) -> Option<String> {
     use std::sync::LazyLock;
     static CJK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]").unwrap());
+    let name = icu_normalizer::ComposingNormalizer::new_nfkc().normalize(name);
     let mut words = name
         .split(|c: char| !c.is_alphanumeric())
         .filter(|s| !s.is_empty());
@@ -190,6 +191,7 @@ mod tests {
             ("web-studio", "WS"),
             ("playground", "P"),
             ("t3-app", "T3"),
+            ("ｔ３-app", "T3"),
             ("微信读书", "微"),
             ("東京-app", "東"),
             ("one_two-three", "OT"),

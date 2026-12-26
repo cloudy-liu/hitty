@@ -59,6 +59,8 @@ merman-render = "0.7"
 # emoji, and half a flag renders as a bare letter. Already in the tree via
 # gpui, so this pins no new code.
 unicode-segmentation = "1"
+# Normalize project initials using the same ICU features already used by url.
+icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 # Column widths for the input bar (`terminal::view`). The bar has to lay text
 # out the way the terminal grid will, and the grid gets its widths from this
 # same crate by way of `alacritty_terminal` — a hand-rolled code-point table

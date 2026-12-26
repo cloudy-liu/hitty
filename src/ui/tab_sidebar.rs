@@ -77,11 +77,12 @@ const LEADING_ICON_CENTER: f32 = 21.;
 /// that elides against a budget wider than it really has falls back to CSS
 /// truncation, which drops the tail this whole module exists to keep.
 mod row_metrics {
+    pub(super) use crate::ui::project_icons::SIZE as MARK;
+
     /// `border_r_1` on the sidebar itself.
     pub(super) const BORDER: f32 = 1.;
     pub(super) const LIST_PAD: f32 = 4.;
     pub(super) const ROW_PAD: f32 = super::LEADING_ICON_CENTER - LIST_PAD - MARK / 2.;
-    pub(super) const MARK: f32 = 18.;
     pub(super) const CHEVRON: f32 = 22.;
     pub(super) const GROUP_INDENT: f32 = MARK + 10.;
     pub(super) const AVATAR: f32 = 16.;
@@ -463,8 +464,7 @@ impl HittyApp {
 
         for (group_slot, group_ix) in blocks {
             let section = &sections[group_ix];
-            let has_mark = section.key.is_none() || icons != SidebarProjectIcons::Hidden;
-            let content_indent = if section.name.is_some() && has_mark {
+            let content_indent = if section.name.is_some() {
                 row_metrics::GROUP_INDENT
             } else {
                 0.
@@ -792,7 +792,9 @@ impl HittyApp {
                                     .size(px(row_metrics::BRANCH_ICON))
                                     .text_color(cx.theme().muted_foreground),
                             )
-                            .child(div().min_w_0().truncate().child(shown));
+                            // Already elided to the measured budget. A second
+                            // truncation can clip even short names like "main".
+                            .child(div().flex_shrink_0().whitespace_nowrap().child(shown));
                     }
                     if g.added > 0 || g.removed > 0 {
                         let mut counts = h_flex()
@@ -1426,7 +1428,11 @@ impl HittyApp {
                 let show_arrow = cx.global::<Config>().sidebar_group_arrows;
                 let show_chevron = header_shows_chevron(section.key.is_some(), show_arrow, icons);
                 let mark = match section.key.as_deref() {
-                    None => Some(Icon::new(IconName::Inbox).size(px(18.)).into_any_element()),
+                    None => Some(
+                        Icon::new(IconName::Inbox)
+                            .size(px(row_metrics::MARK))
+                            .into_any_element(),
+                    ),
                     Some(_) if icons == SidebarProjectIcons::Hidden => None,
                     Some(root) if icons == SidebarProjectIcons::Auto => {
                         // Remote workspace paths and in-pane SSH keys never identify local files.
@@ -3259,13 +3265,16 @@ mod tests {
                     assert!(arrow.center().x > row.center().x);
                     assert_eq!(arrow.center().x, scratch.unwrap().center().x);
                 }
-                for (header, row) in [
-                    ("sidebar-group-title-0", "sidebar-tab-title-0"),
-                    ("sidebar-group-title-1", "sidebar-tab-title-1"),
-                ] {
-                    let title = vcx.debug_bounds(header).unwrap();
-                    let session = vcx.debug_bounds(row).unwrap();
-                    assert_eq!(title.left(), session.left());
+                let header = vcx.debug_bounds("sidebar-group-title-0").unwrap();
+                let session = vcx.debug_bounds("sidebar-tab-title-0").unwrap();
+                let scratch_header = vcx.debug_bounds("sidebar-group-title-1").unwrap();
+                let scratch_session = vcx.debug_bounds("sidebar-tab-title-1").unwrap();
+                assert_eq!(session.left(), scratch_session.left());
+                assert_eq!(scratch_header.left(), scratch_session.left());
+                if icons == Hidden {
+                    assert!(header.left() < session.left());
+                } else {
+                    assert_eq!(header.left(), session.left());
                 }
             }
         }
