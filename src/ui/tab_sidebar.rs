@@ -3209,12 +3209,15 @@ mod tests {
         let actions = vcx.debug_bounds("sidebar-group-actions-0").unwrap();
         assert!(actions.size.width > px(0.) && actions.right() <= arrow.left());
         assert_eq!(actions.size.height, px(28.));
-        assert_eq!(
-            vcx.debug_bounds("sidebar-tab-row-0").unwrap().size.height,
-            px(50.)
+        // Pane::Empty has just a 16px avatar on the metadata line.
+        // A branch or working directory uses an 18px text line instead.
+        let height = vcx.debug_bounds("sidebar-tab-row-0").unwrap().size.height;
+        assert!(
+            (px(48.)..=px(50.)).contains(&height),
+            "row height {height:?}"
         );
         let pin = vcx.debug_bounds("sidebar-group-pin-0").unwrap();
-        assert!(pin.size.width > px(0.) && pin.size.height > px(0.));
+        assert_eq!(pin.size, size(px(20.), px(20.)));
         vcx.simulate_click(pin.center(), gpui::Modifiers::none());
         vcx.run_until_parked();
         assert!(app.read_with(&vcx, |_, cx| {
