@@ -1238,15 +1238,26 @@ impl HittyApp {
         surface: gpui::Hsla,
     ) -> gpui::AnyElement {
         let d = (size * 0.5).max(9.);
-        let working = indicator == crate::ui::status_indicator::StatusIndicator::Working;
-        let phase = self.run_badge_animation.borrow().phase;
-        div()
+        self.session_status_icon(indicator, d, indicator.color(surface))
             .absolute()
             .right(px(-(d * 0.25)))
             .bottom(px(-(d * 0.25)))
-            .size(px(d))
             .rounded_full()
             .bg(surface)
+            .into_any_element()
+    }
+
+    /// Both the avatar badge and the sidebar status use the same visible-paint clock.
+    pub(super) fn session_status_icon(
+        &self,
+        indicator: crate::ui::status_indicator::StatusIndicator,
+        d: f32,
+        color: gpui::Rgba,
+    ) -> gpui::Div {
+        let working = indicator == crate::ui::status_indicator::StatusIndicator::Working;
+        let phase = self.run_badge_animation.borrow().phase;
+        div()
+            .size(px(d))
             .flex()
             .items_center()
             .justify_center()
@@ -1254,7 +1265,7 @@ impl HittyApp {
                 gpui::svg()
                     .path(indicator.icon_path())
                     .size(px(d * 0.9))
-                    .text_color(indicator.color(surface))
+                    .text_color(color)
                     .when(working, |icon| {
                         icon.with_transformation(gpui::Transformation::rotate(gpui::percentage(
                             phase,
@@ -1310,7 +1321,6 @@ impl HittyApp {
                     .inset_0(),
                 )
             })
-            .into_any_element()
     }
 
     pub(crate) fn tab_avatar(
