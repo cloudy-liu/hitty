@@ -355,10 +355,6 @@ impl HittyApp {
             weight: Default::default(),
             style: Default::default(),
         };
-        let title_font_active = gpui::Font {
-            weight: FontWeight::SEMIBOLD,
-            ..font.clone()
-        };
         let rem = window.rem_size().as_f32();
         let meta_size = 0.75 * rem;
         let compact_activity_width = measure_text(&window.text_system(), &font, meta_size, "59m")
@@ -541,7 +537,6 @@ impl HittyApp {
                 let label_avail =
                     (row_metrics::text_budget(width) - content_indent - badge_extra).max(48.);
                 let title_size = row_metrics::TITLE_REM * rem;
-                let title_font = if is_active { &title_font_active } else { &font };
                 let activity = if activities.is_empty() {
                     None
                 } else {
@@ -711,19 +706,13 @@ impl HittyApp {
                     let shown = if ssh {
                         elide_keep_edges(
                             &window.text_system(),
-                            title_font,
+                            &font,
                             title_size,
                             &full,
                             title_avail,
                         )
                     } else {
-                        elide_label(
-                            &window.text_system(),
-                            title_font,
-                            title_size,
-                            &full,
-                            title_avail,
-                        )
+                        elide_label(&window.text_system(), &font, title_size, &full, title_avail)
                     };
                     (shown, Some(full))
                 };
@@ -960,7 +949,6 @@ impl HittyApp {
                                                             .min_w_0()
                                                             .max_w(px(420.))
                                                             .text_size(px(title_size))
-                                                            .font_weight(FontWeight::MEDIUM)
                                                             .child(title),
                                                     )
                                                     .when_some(
@@ -1055,7 +1043,6 @@ impl HittyApp {
                                         .truncate()
                                         .debug_selector(move || format!("sidebar-tab-title-{i}"))
                                         .text_size(px(title_size))
-                                        .when(is_active, |d| d.font_weight(FontWeight::SEMIBOLD))
                                         .child(shown_title),
                                 )
                                 .when_some(trailing_width, |line, width| {
