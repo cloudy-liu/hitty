@@ -1664,7 +1664,6 @@ impl HittyApp {
                                     })
                                     .min_w_0()
                                     .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
                                     .when(
                                         folded_active
                                             && !show_chevron
