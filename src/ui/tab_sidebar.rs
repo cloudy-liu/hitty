@@ -1367,7 +1367,7 @@ impl HittyApp {
                     .px(px(row_metrics::ROW_PAD))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(0.9375 * rem))
+                    .text_size(px(row_metrics::TITLE_REM * rem))
                     .text_color(fg)
                     .hover(move |s| s.bg(hover_bg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
