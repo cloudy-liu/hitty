@@ -228,6 +228,7 @@ impl HittyApp {
         let icons = cx.global::<Config>().sidebar_project_icons;
         let show_agent_names = cx.global::<Config>().sidebar_agent_names;
         let show_status_text = cx.global::<Config>().sidebar_agent_status_text;
+        let dark_sidebar = crate::ui::presets::surface_is_dark(cx.theme().sidebar);
         let claude_product_icon = super::sidebar_agent_icons::selected_claude_icon(cx);
         let width = self.sidebar_px(window, cx);
         let host = WorkspaceStore::host_of(cx, self.workspace);
@@ -598,19 +599,12 @@ impl HittyApp {
                 let meta_gap = row_metrics::META_GAP;
                 let status = agent_indicator
                     .filter(|_| show_status_text)
-                    .and_then(|state| {
-                        sidebar_status(state, cx).map(|(path, color)| (state, path, color))
-                    });
-                let status_text = status.and_then(|(s, _, _)| {
-                    [Some(s.label()), s.sidebar_tag()]
-                        .into_iter()
-                        .flatten()
-                        .find_map(|label| {
-                            let w = measure_text(&window.text_system(), &font, meta_size, label);
-                            let needed = row_metrics::AVATAR + meta_gap + w;
-                            (label_avail - row_metrics::GAP - needed >= 3. * rem)
-                                .then_some((label, needed))
-                        })
+                    .and_then(|state| SidebarStatus::resolve(state, dark_sidebar));
+                let status_text = status.and_then(|status| {
+                    let label = status.state.label();
+                    let text_width = measure_text(&window.text_system(), &font, meta_size, label);
+                    sidebar_status_label_width(label_avail, text_width, rem)
+                        .map(|width| (label, width))
                 });
                 let status_width =
                     status.map(|_| status_text.map_or(row_metrics::AVATAR, |(_, width)| width));
@@ -1079,22 +1073,29 @@ impl HittyApp {
                                         .when(badge_extra == 0., |stamp| {
                                             stamp.group_hover(row_group.clone(), |s| s.invisible())
                                         });
-                                    line.child(if let Some((state, path, color)) = status {
-                                        tail.text_color(color)
-                                            .child(self.session_status_icon(
-                                                path,
-                                                (state == StatusIndicator::Working).then_some(3.),
-                                                row_metrics::AVATAR,
-                                                color,
-                                            ))
-                                            .children(status_text.map(|(label, _)| label))
-                                            .tooltip(move |window, cx| {
-                                                gpui_component::tooltip::Tooltip::new(state.label())
+                                    line.child(
+                                        if let Some(SidebarStatus { state, path, color }) = status {
+                                            tail.text_color(color)
+                                                .child(
+                                                    self.session_status_icon(
+                                                        path,
+                                                        (state == StatusIndicator::Working)
+                                                            .then_some(3.),
+                                                        row_metrics::AVATAR,
+                                                        color,
+                                                    ),
+                                                )
+                                                .children(status_text.map(|(label, _)| label))
+                                                .tooltip(move |window, cx| {
+                                                    gpui_component::tooltip::Tooltip::new(
+                                                        state.label(),
+                                                    )
                                                     .build(window, cx)
-                                            })
-                                    } else {
-                                        tail.children(activity_slot.map(|(label, _)| label))
-                                    })
+                                                })
+                                        } else {
+                                            tail.children(activity_slot.map(|(label, _)| label))
+                                        },
+                                    )
                                 }),
                         )
                         .child(meta_line)
@@ -1483,7 +1484,9 @@ impl HittyApp {
                                 .focused_agent_badge(Some(window), cx)
                                 .indicator()
                         })
-                        .filter_map(|ind| sidebar_status(ind, cx).map(|(_, color)| color))
+                        .filter_map(|ind| {
+                            SidebarStatus::resolve(ind, dark_sidebar).map(|status| status.color)
+                        })
                         .collect();
                     (!dot_colors.is_empty()).then(|| {
                         let extra = dot_colors.len().saturating_sub(4);
@@ -2714,15 +2717,34 @@ impl HittyApp {
     }
 }
 
-fn sidebar_status(state: StatusIndicator, cx: &gpui::App) -> Option<(&'static str, gpui::Rgba)> {
-    let dark = crate::ui::presets::surface_is_dark(cx.theme().sidebar);
-    let (path, light_ink, dark_ink) = match state {
-        StatusIndicator::Working => ("icons/status/sidebar-working.svg", 0x1d4ed8, 0x60a5fa),
-        StatusIndicator::Done => ("icons/status/sidebar-done.svg", 0x047857, 0x34d399),
-        StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", 0x4f46e5, 0xa5b4fc),
-        StatusIndicator::Idle | StatusIndicator::Unknown => return None,
-    };
-    Some((path, gpui::rgb(if dark { dark_ink } else { light_ink })))
+/// Only states that need attention or show progress replace the activity time.
+#[derive(Clone, Copy)]
+struct SidebarStatus {
+    state: StatusIndicator,
+    path: &'static str,
+    color: gpui::Rgba,
+}
+
+impl SidebarStatus {
+    fn resolve(state: StatusIndicator, dark: bool) -> Option<Self> {
+        let (path, light_ink, dark_ink) = match state {
+            StatusIndicator::Working => ("icons/status/sidebar-working.svg", 0x1d4ed8, 0x60a5fa),
+            StatusIndicator::Done => ("icons/status/sidebar-done.svg", 0x047857, 0x34d399),
+            StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", 0x4f46e5, 0xa5b4fc),
+            StatusIndicator::Idle | StatusIndicator::Unknown => return None,
+        };
+        Some(Self {
+            state,
+            path,
+            color: gpui::rgb(if dark { dark_ink } else { light_ink }),
+        })
+    }
+}
+
+// Preserve a readable title before adding the full localized label beside the icon.
+fn sidebar_status_label_width(available: f32, text: f32, rem: f32) -> Option<f32> {
+    let width = row_metrics::AVATAR + row_metrics::META_GAP + text;
+    (available >= 5. * rem + row_metrics::GAP + width).then_some(width)
 }
 
 /// Without an arrow the folder carries the fold state.
@@ -3075,6 +3097,37 @@ pub(crate) fn diff_click_cwd<T>(cfg: &Config, target: Option<T>) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_only_marks_work_input_and_unread_results() {
+        use crate::core::cli_agent::AgentStatus;
+        for (agent, unread, icon) in [
+            (Some(AgentStatus::Working), false, Some("working")),
+            (Some(AgentStatus::Waiting), false, Some("input")),
+            (Some(AgentStatus::Done), true, Some("done")),
+            (Some(AgentStatus::Done), false, None),
+            (Some(AgentStatus::Idle), false, None),
+            (None, false, None),
+        ] {
+            let state = StatusIndicator::of_agent(agent, unread);
+            for dark in [false, true] {
+                assert_eq!(
+                    SidebarStatus::resolve(state, dark).map(|s| s.path),
+                    icon.map(|name| format!("icons/status/sidebar-{name}.svg"))
+                        .as_deref()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_rows_keep_the_icon_without_shortening_the_localized_label() {
+        let width = row_metrics::AVATAR + row_metrics::META_GAP + 80.;
+        let limit = width + row_metrics::GAP + 5. * 16.;
+        assert_eq!(sidebar_status_label_width(limit, 80., 16.), Some(width));
+        assert_eq!(sidebar_status_label_width(limit - 1., 80., 16.), None);
+        assert_eq!(sidebar_status_label_width(limit, 80., 20.), None);
+    }
 
     #[test]
     fn sidebar_activity_steps_through_compact_labels_and_calendar_dates() {

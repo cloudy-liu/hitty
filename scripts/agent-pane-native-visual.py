@@ -69,6 +69,9 @@ SCENES = [  # (name, titles, dark, hover pane, zoom, settings page, layout)
     ("sidebar-product-icons-light", False, False, None, False, False, "sidebar-activity"),
     ("sidebar-product-icons-dark", False, True, None, False, False, "sidebar-activity"),
     ("sidebar-product-icons-settings", False, False, None, False, True, "grid"),
+    ("sidebar-status-light", False, False, None, False, False, "sidebar-activity"),
+    ("sidebar-status-dark", False, True, None, False, False, "sidebar-activity"),
+    ("sidebar-status-narrow", False, False, None, False, False, "sidebar-activity"),
     ("sidebar-icon-choices-light", False, False, None, False, False, "sidebar-activity"),
     ("sidebar-icon-choices-dark", False, True, None, False, False, "sidebar-activity"),
     ("sidebar-icon-choices-settings", False, False, None, False, True, "grid"),
@@ -102,6 +105,9 @@ TASKS = {
     "session-activity-wrap-hover-large": (True, False),
     "sidebar-product-icons-light": (True, False),
     "sidebar-product-icons-dark": (True, False),
+    "sidebar-status-light": (True, False),
+    "sidebar-status-dark": (True, False),
+    "sidebar-status-narrow": (True, False),
     "sidebar-icon-choices-light": (True, False),
     "sidebar-icon-choices-dark": (True, False),
 }
@@ -139,7 +145,9 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
         activity_ages = [60, 28 * 60, 6 * 60]
         # Seed against the fixture's clock even when the before capture is old.
         activity_reference_secs = None
-    sidebar_width = 180 if name.endswith("-large") else 206
+    sidebar_width = 180 if name.endswith("-large") or name == "sidebar-status-narrow" else 206
+    if name in ("sidebar-status-light", "sidebar-status-dark"):
+        sidebar_width = 320
     ui_font_size = 24 if name.endswith("-large") else 16
     png = output / f"{phase}-{name}.png"
     log = output / f"{phase}-{name}.log"
@@ -181,6 +189,7 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
         options.write_text(json.dumps({"output": str(png), "titles": titles, "dark": dark,
                                        "tasks": tasks, "task_titles": task_titles,
                                        "sidebar_product_icons": name.startswith(("sidebar-product-icons", "sidebar-icon-choices")),
+                                       "sidebar_status_fixture": name.startswith("sidebar-status-"),
                                        "sidebar_icon_fixture": name.startswith("sidebar-icon-choices"),
                                        "activity_ages": activity_ages,
                                        "activity_reference_secs": activity_reference_secs,
@@ -250,6 +259,9 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                 elif name == "agent-hooks-settings":
                     command += ["-MoveTo", f"{int(66 * scale)},{int(277 * scale)}", "-Click"]
                 result = subprocess.run(command, check=True, capture_output=True, text=True)
+                if name == "sidebar-status-light" and phase == "after":
+                    command[command.index("-Out") + 1] = str(png.with_suffix(".second.png"))
+                    subprocess.run(command, check=True, capture_output=True)
                 print(f"  {name}: {result.stdout.strip()}", flush=True)
                 if layout == "sidebar-activity" and "hover" in name:
                     subprocess.run([
@@ -286,7 +298,7 @@ def capture_sidebar_activity(binary, output, phase, scene, scale, activity_refer
                 notes.write_text("Keep\n" + "Add\n" * 18, encoding="utf-8")
         png = capture_scene(binary, fixture, phase, scene, scale, activity_reference_secs)
         for evidence in (png, png.with_suffix(".log"), png.with_suffix(".layout.json"),
-                         png.with_suffix(".dismissed.png")):
+                         png.with_suffix(".dismissed.png"), png.with_suffix(".second.png")):
             if not evidence.exists():
                 continue
             shutil.copyfile(evidence, output / evidence.name)

@@ -41,6 +41,8 @@ struct Options {
     #[serde(default)]
     sidebar_icon_fixture: bool,
     #[serde(default)]
+    sidebar_status_fixture: bool,
+    #[serde(default)]
     dark: bool,
     #[serde(default)]
     zoom: bool,
@@ -122,6 +124,19 @@ const ICON_CASES: [(&str, Option<CLIAgent>, &str, &str); 4] = [
     ),
 ];
 
+// CodeBuddy uses hooks alone, so a screen spinner cannot override Waiting.
+const STATUS_CASES: [(&str, Option<CLIAgent>, &str, &str); 4] = [
+    (
+        "CodeBuddy",
+        Some(CLIAgent::CodeBuddy),
+        "Choose a database",
+        "> Choose a database\r\n\r\n  SQLite or PostgreSQL?\r\n",
+    ),
+    ICON_CASES[1],
+    ICON_CASES[2],
+    ICON_CASES[3],
+];
+
 /// What a pane's title settles on: its task when the scene asks for tasks and
 /// it is an agent's, else its name.
 fn pane_title(
@@ -146,7 +161,9 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             let sidebar_activity = options.layout == "sidebar-activity";
             let pinned_empty = options.layout == "pinned-empty";
             let pinned_grouped = options.layout == "pinned-grouped";
-            let cases = if options.sidebar_icon_fixture {
+            let cases = if options.sidebar_status_fixture {
+                &STATUS_CASES
+            } else if options.sidebar_icon_fixture {
                 &ICON_CASES
             } else {
                 &CASES
@@ -277,7 +294,7 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                                 DaemonMsg::Agent(*agent).encode(&mut stream).unwrap();
                                 if agent.is_some() {
                                     DaemonMsg::AgentStatus(Some(AgentSessionState {
-                                        status: if options.sidebar_icon_fixture {
+                                        status: if options.sidebar_icon_fixture || options.sidebar_status_fixture {
                                             [
                                                 AgentStatus::Waiting,
                                                 AgentStatus::Working,

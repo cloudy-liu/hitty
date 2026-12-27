@@ -91,6 +91,8 @@ section.pinned+section:not(.pinned)::before{content:"";height:1px;background:var
 .state{font-size:12px;gap:5px;align-self:flex-start;line-height:20px;white-space:nowrap;color:var(--muted)}
 .state.running{color:var(--blue)}
 .state.done{color:var(--green)}
+.state.input,.dots .input{color:#4f46e5}
+.dark .state.input,.dark .dots .input{color:#a5b4fc}
 .state svg{width:14px;height:14px}
 .spinner{animation:rotate 3s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
@@ -152,7 +154,8 @@ kbd{border:1px solid #cfd3db;background:#ffffff8c;border-radius:4px;padding:1px 
 <symbol id="arrow" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
 <symbol id="folder" viewBox="0 0 24 24"><path d="M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z"/></symbol>
 <symbol id="tick" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></symbol>
-<symbol id="spinner" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="3.8 4.054"/></symbol>
+<symbol id="input" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4 2.83Q12 12.3 12 14m0 3h.01"/></symbol>
+<symbol id="spinner" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="2.3 3.983"/></symbol>
 <symbol id="pin" viewBox="0 0 24 24"><path d="M6 3h12l-2 3v5l4 4H4l4-4V6Z" fill="currentColor"/><path d="M12 15v7"/></symbol>
 <symbol id="branch" viewBox="0 0 24 24"><path d="M6 3v12m0 1q0-4 5-4t7-4"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="5" r="3"/></symbol>
 <symbol id="more" viewBox="0 0 24 24"><path d="M4 12h.1M12 12h.1M20 12h.1" stroke-width="3.5"/></symbol>
@@ -219,14 +222,14 @@ function translateControls(){
 const projects = [
  {name:'hitty', logo:true, pinned:true, rows:[
    [['Windows 灵动岛与通知交互','Windows Dynamic Island alerts'],'Codex','feat/island','运行中',128,34],
-   ['Review PR Progress','Claude','main','完成'],
-   [['侧边栏图标与折叠优化','Refine sidebar icons and folding'],'Codex','feat/sidebar','完成',42,8]
+   ['Review PR Progress','Claude','main','已完成'],
+   [['侧边栏图标与折叠优化','Refine sidebar icons and folding'],'Codex','feat/sidebar','需要输入',42,8]
  ]},
  {name:'notion-kit',rows:[
    ['Review Current Code Changes','Claude','main','1 天'],
    [['同步 Notion 数据库','Sync Notion databases'],'Codex','feat/sync','2 天']
  ]},
- {name:'web-studio',rows:[[['更新组件文档','Update component docs'],'Claude','docs','完成'],[['首页布局调整','Adjust homepage layout'],'Codex','main','3 天']]},
+ {name:'web-studio',rows:[[['更新组件文档','Update component docs'],'Claude','docs','已完成'],[['首页布局调整','Adjust homepage layout'],'Codex','main','3 天']]},
  {name:['微信读书','wechat-reader'],rows:[[['导出读书笔记','Export reading notes'],'Claude','main','运行中']]},
  {name:'playground',rows:[]}
 ];
@@ -280,12 +283,13 @@ function projectIcon(p){
  const [ink,tint,night,bright]=colors[hash%colors.length];
  return '<span aria-hidden="true" class="mark '+(text.length===1?'single':'')+'" style="--ink:'+ink+';--tint:'+tint+';--night:'+night+';--bright:'+bright+'">'+text+'</span>';
 }
-const englishStates={'运行中':'Running','完成':'Done','1 天':'1d','2 天':'2d','3 天':'3d','刚刚':'Just now'};
+const englishStates={'运行中':'Working','已完成':'Done','需要输入':'Needs input','1 天':'1d','2 天':'2d','3 天':'3d','刚刚':'Just now'};
+const marks={'运行中':['running','spinner','blue'],'需要输入':['input','input','input'],'已完成':['done','tick','green']};
 function session(p,i){
  const [label,agent,branch,state,plus,minus]=p.rows[i];
  const title=localize(label);
  const key=p.id+'-'+i;
- const status=state==='运行中'?'running':state==='完成'?'done':'';
+ const [status='',symbol]=marks[state]||[];
  return `<button class="row" data-row="${key}" aria-current="${key===selected}" title="${escapeText(title)}">
    <span class="ellipsis">
     <span class="line ellipsis">${escapeText(title)}</span>
@@ -293,7 +297,7 @@ function session(p,i){
      ${plus?'<span class="delta green">+'+plus+'</span><span class="red">−'+minus+'</span>':''}
     </span>
    </span>
-   <span class="state ${status}">${status?icon(status==='running'?'spinner':'tick'):''}${t(state,englishStates[state])}</span>
+   <span class="state ${status}">${symbol?icon(symbol):''}${t(state,englishStates[state])}</span>
   </button>`;
 }
 function group(project){
@@ -301,13 +305,13 @@ function group(project){
  const matches=p.name.toLowerCase().includes(query);
  const rows=p.rows.map((r,i)=>matches||[localize(r[0]),r[1],r[2],t(r[3],englishStates[r[3]])].join(' ').toLowerCase().includes(query)?session(p,i):'').join('');
  if(!matches&&!rows)return '';
- const dots=p.open?'':p.rows.filter(r=>r[3]==='运行中').map(()=>'<i class="blue"></i>').join('');
+ const dots=p.open?'':p.rows.map(r=>marks[r[3]]).filter(Boolean).slice(0,4).map(m=>'<i class="'+m[2]+'"></i>').join('');
  const name=escapeText(p.name);
  return `<section class="${p.pinned?'pinned':''}" data-project="${p.id}">
   <div class="group ${!p.open&&selected.startsWith(p.id+'-')?'current':''}">
    <button class="summary" data-action="toggle" aria-expanded="${p.open}" title="${name}">
     ${projectIcon(p)}<span class="ellipsis">${name}</span>${p.pinned?icon('pin'):''}<span class="count">${p.rows.length}</span>
-    ${dots?'<span class="dots" title="'+t('运行中','Running')+'">'+dots+'</span>':''}${icon('arrow')}
+    ${dots?'<span class="dots" aria-hidden="true">'+dots+'</span>':''}${icon('arrow')}
    </button>
    <div class="actions">
     ${button('pin',p.pinned?t('取消置顶','Unpin project'):t('置顶','Pin project'),'pin')}
