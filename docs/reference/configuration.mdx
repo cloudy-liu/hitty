@@ -89,7 +89,7 @@ their id from the file name. [More about themes →](/customization/themes)
 | `sidebar_group_arrows` | bool | `true` | Show arrows on the right of group headings. Headings remain clickable with arrows off. Scratch always keeps its arrow. |
 | `sidebar_project_icons` | enum | `"auto"` | Show [project logos or initials](/window/sidebar#project-icons-and-folding) (`auto`) or folders (`folder`). The former `hidden` value loads as `auto`. If this key is absent, legacy `sidebar_group_folders` maps `true` to `folder` and `false` to `auto`. |
 | `sidebar_diff_preview` | bool | `true` | Clicking a row's `+N −M` opens the diff overlay. |
-| `sidebar_agent_status_text` | bool | `true` | Show compact `idle`, `run`, `input`, and `done` tags beside branch or directory metadata. Unknown status has no tag. |
+| `sidebar_agent_status_text` | bool | `true` | Show working, input and unread completion indicators next to session titles. Idle and unknown states leave room for activity time. Turn off for avatar badges. |
 | `show_agent_pane_titles` | bool | `true` | Show a recognized Agent's icon and name above its terminal pane. |
 | `show_agent_pane_task_titles` | bool | `false` | Add the task title written by the Agent after its name. Requires `show_agent_pane_titles`. |
 | `sidebar_width` | number | `220` | Pixels (100–2000). |

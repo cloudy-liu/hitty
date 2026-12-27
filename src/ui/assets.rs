@@ -98,6 +98,15 @@ fn agent_icon(path: &str) -> Option<&'static [u8]> {
         "icons/remote.svg" => include_bytes!("../../assets/icons/remote.svg"),
         "icons/refresh.svg" => include_bytes!("../../assets/icons/refresh.svg"),
         "icons/herdr.svg" => include_bytes!("../../assets/icons/herdr.svg"),
+        "icons/status/sidebar-working.svg" => {
+            include_bytes!("../../assets/icons/status/sidebar-working.svg")
+        }
+        "icons/status/sidebar-done.svg" => {
+            include_bytes!("../../assets/icons/status/sidebar-done.svg")
+        }
+        "icons/status/sidebar-input.svg" => {
+            include_bytes!("../../assets/icons/status/sidebar-input.svg")
+        }
         "icons/status/blocked.svg" => include_bytes!("../../assets/icons/status/blocked.svg"),
         "icons/status/working.svg" => include_bytes!("../../assets/icons/status/working.svg"),
         "icons/status/done.svg" => include_bytes!("../../assets/icons/status/done.svg"),

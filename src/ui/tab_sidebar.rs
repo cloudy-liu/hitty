@@ -594,12 +594,14 @@ impl HittyApp {
                             .unwrap_or_else(|| t(L10nKey::ScmTimeNow)),
                     )
                 });
-                // Known status takes the trailing slot. Preserve the activity
-                // timestamp on the hover card and the avatar badge when text is off.
+                // A read completion is idle and gives the trailing slot back to time.
                 let meta_gap = row_metrics::META_GAP;
-                let status =
-                    agent_indicator.filter(|s| show_status_text && *s != StatusIndicator::Unknown);
-                let status_text = status.and_then(|s| {
+                let status = agent_indicator
+                    .filter(|_| show_status_text)
+                    .and_then(|state| {
+                        sidebar_status(state, cx).map(|(path, color)| (state, path, color))
+                    });
+                let status_text = status.and_then(|(s, _, _)| {
                     [Some(s.label()), s.sidebar_tag()]
                         .into_iter()
                         .flatten()
@@ -687,7 +689,7 @@ impl HittyApp {
                             .child(self.tab_avatar(
                                 ("sidebar-avatar", i),
                                 avatar,
-                                agent_indicator.filter(|_| status.is_none()),
+                                agent_indicator.filter(|_| !show_status_text),
                                 row_metrics::AVATAR,
                                 ssh,
                                 &claude_product_icon,
@@ -1077,11 +1079,11 @@ impl HittyApp {
                                         .when(badge_extra == 0., |stamp| {
                                             stamp.group_hover(row_group.clone(), |s| s.invisible())
                                         });
-                                    line.child(if let Some(state) = status {
-                                        let color = sidebar_status_color(state, cx);
+                                    line.child(if let Some((state, path, color)) = status {
                                         tail.text_color(color)
                                             .child(self.session_status_icon(
-                                                state,
+                                                path,
+                                                (state == StatusIndicator::Working).then_some(3.),
                                                 row_metrics::AVATAR,
                                                 color,
                                             ))
@@ -1481,8 +1483,7 @@ impl HittyApp {
                                 .focused_agent_badge(Some(window), cx)
                                 .indicator()
                         })
-                        .filter(|&ind| ind != StatusIndicator::Unknown)
-                        .map(|ind| sidebar_status_color(ind, cx))
+                        .filter_map(|ind| sidebar_status(ind, cx).map(|(_, color)| color))
                         .collect();
                     (!dot_colors.is_empty()).then(|| {
                         let extra = dot_colors.len().saturating_sub(4);
@@ -2713,13 +2714,15 @@ impl HittyApp {
     }
 }
 
-fn sidebar_status_color(state: StatusIndicator, cx: &gpui::App) -> gpui::Rgba {
-    match state {
-        StatusIndicator::Working => cx.theme().info.into(),
-        StatusIndicator::Done => cx.theme().success.into(),
-        StatusIndicator::Blocked => cx.theme().danger.into(),
-        StatusIndicator::Idle | StatusIndicator::Unknown => cx.theme().muted_foreground.into(),
-    }
+fn sidebar_status(state: StatusIndicator, cx: &gpui::App) -> Option<(&'static str, gpui::Rgba)> {
+    let dark = crate::ui::presets::surface_is_dark(cx.theme().sidebar);
+    let (path, light_ink, dark_ink) = match state {
+        StatusIndicator::Working => ("icons/status/sidebar-working.svg", 0x1d4ed8, 0x60a5fa),
+        StatusIndicator::Done => ("icons/status/sidebar-done.svg", 0x047857, 0x34d399),
+        StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", 0x4f46e5, 0xa5b4fc),
+        StatusIndicator::Idle | StatusIndicator::Unknown => return None,
+    };
+    Some((path, gpui::rgb(if dark { dark_ink } else { light_ink })))
 }
 
 /// Without an arrow the folder carries the fold state.

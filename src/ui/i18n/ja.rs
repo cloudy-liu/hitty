@@ -677,7 +677,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "サイドバーにエージェント状態テキストを表示",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "タブの2行目に IDLE、RUN、INPUT、DONE の状態タグを表示します。オフにするとアバターのバッジのみで表示されます。"
+            "セッション名の横に実行中、入力待ち、未読の完了状態を表示します。オフにするとアバターのバッジで示します。"
         }
         L10nKey::SettingsSidebarAgentNames => "サイドバーにエージェント名を表示",
         L10nKey::SettingsSidebarAgentNamesDesc => {
