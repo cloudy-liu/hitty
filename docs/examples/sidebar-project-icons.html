@@ -15,15 +15,17 @@ button:hover{background:var(--hover,#171d2710)}
 svg{width:16px;height:16px;flex:none;display:block}
 .defs{position:absolute;width:0;height:0;overflow:hidden}
 main{width:min(816px,100% - 40px);margin:auto;padding:clamp(20px,4.7vh,56px) 0 24px}
-header,.brand,.modes,.tools,.caption,.search,.bar,.group,.summary,.meta,.state,.row,.line,footer,.dots{display:flex;align-items:center}
+header,.brand,.project-toggle,.tools,.caption,.search,.bar,.group,.summary,.meta,.state,.row,.line,footer,.dots{display:flex;align-items:center}
 header{justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:26px}
 .brand{gap:9px;letter-spacing:-.7px;font-size:23px;font-weight:680}
 .brand svg{width:34px;height:34px}
 h1{font-size:16px;font-weight:550;letter-spacing:0;margin:0 0 0 6px;color:#525760;border-left:1px solid #c8ccd4;padding-left:15px}
 .tools{gap:12px}
-.modes{padding:3px;border-radius:10px;background:#dfe3eae0;box-shadow:inset 0 0 0 1px #18243908}
-.modes button{height:30px;padding:0 16px;color:#626976;font-size:13px;border-radius:7px}
-.modes [aria-pressed=true]{background:#fff;color:#181b21;box-shadow:0 1px 4px #1921361a,0 0 1px #1f2a4426;font-weight:550}
+.project-toggle{gap:9px;cursor:pointer;font-size:14px}
+.project-toggle input{appearance:none;width:34px;height:20px;margin:0;border-radius:10px;background:#858c98;cursor:pointer}
+.project-toggle input:checked{background:#2268db}
+.project-toggle input:before{content:"";display:block;width:16px;height:16px;margin:2px;background:white;border-radius:50%}
+.project-toggle input:checked:before{transform:translateX(14px)}
 .square{width:28px;height:28px;flex:none;color:var(--sub,#5c626d)}
 #reset{height:34px;width:34px}
 #language{font-size:13px;height:32px;padding:0 8px;color:#434b58;border:1px solid #c9cfd9}
@@ -102,7 +104,6 @@ kbd{border:1px solid #cfd3db;background:#ffffff8c;border-radius:4px;padding:1px 
  .previews{grid-template-columns:1fr;gap:24px}
  header{margin-bottom:18px;gap:14px}
  .tools{width:100%;justify-content:space-between;gap:5px}
- .modes{flex:1}.modes button{flex:1;padding:0}
  .panel{height:auto;min-height:220px}
  .list{overflow:visible}
  footer{display:none}
@@ -160,11 +161,7 @@ kbd{border:1px solid #cfd3db;background:#ffffff8c;border-radius:4px;padding:1px 
 <header>
  <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>Hitty<h1>侧边栏预览</h1></div>
  <div class="tools">
-  <div class="modes" role="group" aria-label="项目图标样式">
-   <button data-mode="auto" aria-pressed="true">自动图标</button>
-   <button data-mode="folder" aria-pressed="false">文件夹</button>
-   <button data-mode="off" aria-pressed="false">隐藏图标</button>
-  </div>
+  <label class="project-toggle"><span></span><input id="icons" type="checkbox" role="switch" checked></label>
   <button id="language" lang="en">English</button>
   <button class="square" id="reset" title="重置预览" aria-label="重置预览"><svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#resetIcon"/></svg></button>
  </div>
@@ -200,9 +197,7 @@ function translateControls(){
  language.textContent=t('English','中文');
  language.lang=t('en','zh-CN');
  document.querySelector('h1').textContent=t('侧边栏预览','Sidebar preview');
- document.querySelector('.modes').ariaLabel=t('项目图标样式','Project icons');
- const labels=t(['自动图标','文件夹','隐藏图标'],['Auto','Folders','Hidden']);
- document.querySelectorAll('[data-mode]').forEach((el,i)=>el.textContent=labels[i]);
+ document.querySelector('.project-toggle span').textContent=t('使用项目图标','Use project icons');
  const resetButton=document.querySelector('#reset');
  resetButton.title=resetButton.ariaLabel=t('重置预览','Reset preview');
  document.querySelector('footer').innerHTML=t(
@@ -258,11 +253,12 @@ views.innerHTML=['light','dark'].map((theme,i)=>`
    <div class="list"></div>
   </div>
  </article>`).join('');
-let items, selected, mode, query;
+const icons=document.querySelector('#icons');
+let items, selected, query;
 const searches=[...views.querySelectorAll('input')];
 function reset(){
  items=structuredClone(projects).map((p,id)=>({...p,id,open:id<2}));
- selected='0-0';mode='auto';query='';
+ selected='0-0';icons.checked=true;query='';
  searches.forEach(el=>el.value='');
  views.querySelectorAll('.list').forEach(el=>el.scrollTop=0);
  render();
@@ -276,8 +272,7 @@ function initials(name){
  return (first+second).toUpperCase();
 }
 function projectIcon(p){
- if(mode==='off')return '';
- if(mode==='folder')return icon('folder');
+ if(!icons.checked)return icon('folder');
  if(p.logo)return icon('logo');
  const text=initials(p.name);
  if(!text)return icon('folder');
@@ -326,15 +321,11 @@ function group(project){
 function render(){
  const allClosed=items.every(p=>!p.open);
  const html=items.map(group).join('')||'<p class="none">'+t('没有匹配的项目或会话','No matching projects or sessions')+'</p>';
- document.querySelectorAll('[data-mode]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.mode===mode));
  views.querySelectorAll('.all').forEach(el=>el.innerHTML=button('all',allClosed?t('全部展开','Expand all'):t('全部折叠','Collapse all'),allClosed?'expand':'fold'));
  views.querySelectorAll('.list').forEach(el=>el.innerHTML=html);
 }
 document.querySelector('#reset').onclick=reset;
-document.querySelector('.modes').onclick=e=>{
- const el=e.target.closest('button');
- if(el){mode=el.dataset.mode;render()}
-};
+icons.onchange=render;
 function filter(value){
  query=value.trim().toLowerCase();
  searches.forEach(el=>{if(el.value!==value)el.value=value});

@@ -1444,27 +1444,20 @@ impl HittyApp {
                 };
                 let chevron_color = if folded_active { accent } else { muted };
                 let show_arrow = cx.global::<Config>().sidebar_group_arrows;
-                let show_chevron = header_shows_chevron(section.key.is_some(), show_arrow, icons);
+                let show_chevron = show_arrow || section.key.is_none();
                 let mark = match section.key.as_deref() {
-                    None => Some(
-                        Icon::new(IconName::Inbox)
-                            .size(px(row_metrics::MARK))
-                            .into_any_element(),
-                    ),
-                    Some(_) if icons == SidebarProjectIcons::Hidden => None,
+                    None => Icon::new(IconName::Inbox)
+                        .size(px(row_metrics::MARK))
+                        .into_any_element(),
                     Some(root) if icons == SidebarProjectIcons::Auto => {
                         // Remote workspace paths and in-pane SSH keys never identify local files.
                         let local_root = (is_local && !is_ssh_group).then_some(root);
-                        Some(crate::ui::project_icons::project_icon(
-                            local_root, &shown, window, cx,
-                        ))
+                        crate::ui::project_icons::project_icon(local_root, &shown, window, cx)
                     }
-                    Some(_) => Some(
-                        Icon::empty()
-                            .path(group_folder_icon(show_arrow, effective_collapsed))
-                            .size(px(row_metrics::MARK))
-                            .into_any_element(),
-                    ),
+                    Some(_) => Icon::empty()
+                        .path(group_folder_icon(show_arrow, effective_collapsed))
+                        .size(px(row_metrics::MARK))
+                        .into_any_element(),
                 };
                 let chevron = div()
                     .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
@@ -1659,17 +1652,15 @@ impl HittyApp {
                             this.toggle_group_collapsed(&click_key_str, cx);
                         }
                     }))
-                    .when_some(mark, |header, mark| {
-                        header.child(
-                            div()
-                                .debug_selector(move || format!("sidebar-group-mark-{group_ix}"))
-                                .size(px(row_metrics::MARK))
-                                .mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
-                                .flex_shrink_0()
-                                .text_color(chevron_color)
-                                .child(mark),
-                        )
-                    })
+                    .child(
+                        div()
+                            .debug_selector(move || format!("sidebar-group-mark-{group_ix}"))
+                            .size(px(row_metrics::MARK))
+                            .mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
+                            .flex_shrink_0()
+                            .text_color(chevron_color)
+                            .child(mark),
+                    )
                     .child(
                         h_flex()
                             .id(("sidebar-summary", group_ix))
@@ -2742,10 +2733,6 @@ fn group_folder_icon(show_arrow: bool, collapsed: bool) -> &'static str {
     }
 }
 
-fn header_shows_chevron(is_project: bool, show_arrow: bool, icons: SidebarProjectIcons) -> bool {
-    show_arrow || (!is_project && icons != SidebarProjectIcons::Hidden)
-}
-
 /// A hop this pane made with `ssh` (or hitty's own SSH engine) from a local
 /// window. The far side is not a Host we can git-probe, so the tab must not
 /// keep the local repo group it started in.
@@ -3146,12 +3133,8 @@ mod tests {
 
         for collapsed in [false, true] {
             for (arrows, icons) in [false, true].into_iter().flat_map(|arrows| {
-                [
-                    SidebarProjectIcons::Auto,
-                    SidebarProjectIcons::Folder,
-                    SidebarProjectIcons::Hidden,
-                ]
-                .map(|icons| (arrows, icons))
+                [SidebarProjectIcons::Auto, SidebarProjectIcons::Folder]
+                    .map(|icons| (arrows, icons))
             }) {
                 app.update(&mut vcx, |_, cx| {
                     let cfg = cx.global_mut::<Config>();
@@ -3176,9 +3159,8 @@ mod tests {
                         arrows,
                         "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
                     );
-                    assert_eq!(
+                    assert!(
                         vcx.debug_bounds(mark).is_some(),
-                        icons != SidebarProjectIcons::Hidden,
                         "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
                     );
                 }
@@ -3260,8 +3242,8 @@ mod tests {
             cx.notify();
         });
 
-        use SidebarProjectIcons::{Auto, Folder, Hidden};
-        for icons in [Auto, Folder, Hidden] {
+        use SidebarProjectIcons::{Auto, Folder};
+        for icons in [Auto, Folder] {
             for arrows in [true, false] {
                 app.update(&mut vcx, |_, cx| {
                     let cfg = cx.global_mut::<Config>();
@@ -3280,14 +3262,11 @@ mod tests {
                     axis
                 );
                 let mark = vcx.debug_bounds("sidebar-group-mark-0");
-                assert_eq!(
-                    mark.map(|m| m.center().x),
-                    (icons != Hidden).then_some(axis)
-                );
+                assert_eq!(mark.map(|m| m.center().x), Some(axis));
                 let project = vcx.debug_bounds("sidebar-group-chevron-0");
                 let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
                 assert_eq!(project.is_some(), arrows);
-                assert_eq!(scratch.is_some(), arrows || icons != Hidden);
+                assert!(scratch.is_some());
                 if let Some(arrow) = project {
                     let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
                     assert!(arrow.center().x > row.center().x);
@@ -3299,11 +3278,7 @@ mod tests {
                 let scratch_session = vcx.debug_bounds("sidebar-tab-title-1").unwrap();
                 assert_eq!(session.left(), scratch_session.left());
                 assert_eq!(scratch_header.left(), scratch_session.left());
-                if icons == Hidden {
-                    assert!(header.left() < session.left());
-                } else {
-                    assert_eq!(header.left(), session.left());
-                }
+                assert_eq!(header.left(), session.left());
             }
         }
     }

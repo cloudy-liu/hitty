@@ -246,7 +246,7 @@ pub struct Config {
     pub scm_remote_avatars: bool,
     #[serde(default, deserialize_with = "de_lenient")]
     pub sidebar_grouping: SidebarGrouping,
-    /// Scratch keeps an arrow when project icons are visible.
+    /// Scratch always keeps its arrow.
     #[serde(default = "default_true")]
     pub sidebar_group_arrows: bool,
     #[serde(flatten, with = "sidebar_project_icons")]
@@ -566,9 +566,9 @@ pub enum SidebarGrouping {
 #[serde(rename_all = "kebab-case")]
 pub enum SidebarProjectIcons {
     #[default]
+    #[serde(alias = "hidden")]
     Auto,
     Folder,
-    Hidden,
 }
 
 /// Read the two keys separately so that a file containing both is still valid.
@@ -592,8 +592,7 @@ pub mod sidebar_project_icons {
             .sidebar_project_icons
             .unwrap_or(match settings.sidebar_group_folders {
                 Some(true) => SidebarProjectIcons::Folder,
-                Some(false) => SidebarProjectIcons::Hidden,
-                None => SidebarProjectIcons::Auto,
+                Some(false) | None => SidebarProjectIcons::Auto,
             }))
     }
 
@@ -1765,7 +1764,7 @@ mod tests {
         );
 
         for arrows in [false, true] {
-            for mode in ["auto", "folder", "hidden"] {
+            for mode in ["auto", "folder"] {
                 let config: Config = serde_json::from_value(serde_json::json!({
                     "sidebar_group_arrows": arrows,
                     "sidebar_project_icons": mode,
@@ -1781,7 +1780,7 @@ mod tests {
 
     #[test]
     fn sidebar_project_icons_migrate_old_preferences_without_resetting_other_settings() {
-        for (legacy, mode) in [(true, "folder"), (false, "hidden")] {
+        for (legacy, mode) in [(true, "folder"), (false, "auto")] {
             let config: Config = serde_json::from_value(serde_json::json!({
                 "sidebar_group_folders": legacy,
                 "sidebar_group_arrows": false,
@@ -1798,6 +1797,14 @@ mod tests {
 
     #[test]
     fn sidebar_project_icons_accept_mixed_versions_and_ignore_unknown_modes() {
+        let hidden: Config = serde_json::from_str(
+            r#"{"sidebar_project_icons":"hidden","sidebar_group_folders":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(hidden).unwrap()["sidebar_project_icons"],
+            "auto"
+        );
         let mixed: Config = serde_json::from_str(
             r#"{"sidebar_group_folders":false,"sidebar_project_icons":"folder"}"#,
         )

@@ -653,15 +653,12 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarGroupArrows => "Show group arrows",
         L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "Show arrows on the right of group headings. Headings stay clickable with arrows off. Scratch keeps its arrow while project icons are visible."
+            "Show arrows on the right of group headings. Headings stay clickable with arrows off. Scratch always keeps its arrow."
         }
-        L10nKey::SettingsSidebarProjectIcons => "Project icons",
+        L10nKey::SettingsSidebarProjectIcons => "Use project icons",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "Auto shows a local project logo or initials. You can also show folders or hide project icons."
+            "Show local project logos or colored initials. Turn off to show folders."
         }
-        L10nKey::SettingsSidebarProjectIconsAuto => "Auto",
-        L10nKey::SettingsSidebarProjectIconsFolder => "Folders",
-        L10nKey::SettingsSidebarProjectIconsHidden => "Hidden",
         L10nKey::SettingsDiffPreviewFromCounts => "Open diff preview from sidebar counts",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
             "Click a row's +N −N to open the working-tree diff in an overlay. Off leaves the counts visible, just not clickable."

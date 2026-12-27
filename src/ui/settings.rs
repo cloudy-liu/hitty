@@ -6952,37 +6952,16 @@ impl HittyApp {
             .checked(sidebar_group_arrows)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_arrows(*on, cx)))
             .into_any_element();
-        let icon_label = |mode| match mode {
-            SidebarProjectIcons::Auto => t(L10nKey::SettingsSidebarProjectIconsAuto),
-            SidebarProjectIcons::Folder => t(L10nKey::SettingsSidebarProjectIconsFolder),
-            SidebarProjectIcons::Hidden => t(L10nKey::SettingsSidebarProjectIconsHidden),
-        };
-        let app = cx.entity().downgrade();
-        let project_icon_picker = Button::new("wt-sidebar-project-icons")
-            .label(icon_label(sidebar_project_icons))
-            .icon(IconName::ChevronDown)
-            .small()
-            .dropdown_menu_with_anchor(gpui::Anchor::TopRight, move |mut menu, _, _| {
-                for mode in [
-                    SidebarProjectIcons::Auto,
-                    SidebarProjectIcons::Folder,
-                    SidebarProjectIcons::Hidden,
-                ] {
-                    let app = app.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(icon_label(mode))
-                            .checked(mode == sidebar_project_icons)
-                            .on_click(move |_, _, cx| {
-                                if let Some(app) = app.upgrade() {
-                                    app.update(cx, |this, cx| {
-                                        this.set_sidebar_project_icons(mode, cx)
-                                    });
-                                }
-                            }),
-                    );
-                }
-                menu
-            })
+        let project_icons_switch = crate::ui::theme::switch("wt-sidebar-project-icons", cx)
+            .checked(sidebar_project_icons == SidebarProjectIcons::Auto)
+            .on_click(cx.listener(|this, on: &bool, _w, cx| {
+                let icons = if *on {
+                    SidebarProjectIcons::Auto
+                } else {
+                    SidebarProjectIcons::Folder
+                };
+                this.set_sidebar_project_icons(icons, cx)
+            }))
             .into_any_element();
         let sidebar_agent_status_switch =
             crate::ui::theme::switch("wt-sidebar-agent-status-text", cx)
@@ -7084,7 +7063,7 @@ impl HittyApp {
             .child(self.settings_row(
                 t(L10nKey::SettingsSidebarProjectIcons),
                 t(L10nKey::SettingsSidebarProjectIconsDesc),
-                project_icon_picker,
+                project_icons_switch,
                 cx,
             ))
             .child(self.settings_row(

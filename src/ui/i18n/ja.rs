@@ -665,15 +665,12 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarGroupArrows => "グループの矢印を表示",
         L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "見出しの右側に矢印を表示します。オフでも見出しはクリックできます。プロジェクトアイコンの表示中はスクラッチに矢印が残ります。"
+            "見出しの右側に矢印を表示します。オフでも見出しはクリックできます。スクラッチには常に矢印が表示されます。"
         }
-        L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコン",
+        L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "自動ではローカルのプロジェクトロゴを使い、見つからない場合は名前の頭文字を表示します。フォルダ表示や非表示も選べます。"
+            "ローカルのロゴがない場合は色付きの頭文字を表示します。オフにするとフォルダを表示します。"
         }
-        L10nKey::SettingsSidebarProjectIconsAuto => "自動",
-        L10nKey::SettingsSidebarProjectIconsFolder => "フォルダ",
-        L10nKey::SettingsSidebarProjectIconsHidden => "非表示",
         L10nKey::SettingsDiffPreviewFromCounts => "サイドバーのカウントから Diff プレビューを開く",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
             "行の +N −N をクリックすると、オーバーレイでワーキングツリーの Diff を開きます。オフならカウントは表示されたまま、クリックだけできません"
