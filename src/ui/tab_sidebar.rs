@@ -3109,6 +3109,13 @@ mod tests {
         assert_eq!(group_folder_icon(false, true), "icons/folder-closed.svg");
     }
 
+    const GROUP_ICON_CASES: [(bool, SidebarProjectIcons); 4] = [
+        (true, SidebarProjectIcons::Auto),
+        (false, SidebarProjectIcons::Auto),
+        (true, SidebarProjectIcons::Folder),
+        (false, SidebarProjectIcons::Folder),
+    ];
+
     #[gpui::test]
     fn ssh_group_icons_follow_the_same_settings_as_project_groups(cx: &mut gpui::TestAppContext) {
         use crate::ui::app::{Tab, test_window::harness};
@@ -3132,10 +3139,7 @@ mod tests {
         });
 
         for collapsed in [false, true] {
-            for (arrows, icons) in [false, true].into_iter().flat_map(|arrows| {
-                [SidebarProjectIcons::Auto, SidebarProjectIcons::Folder]
-                    .map(|icons| (arrows, icons))
-            }) {
+            for (arrows, icons) in GROUP_ICON_CASES {
                 app.update(&mut vcx, |_, cx| {
                     let cfg = cx.global_mut::<Config>();
                     cfg.sidebar_group_arrows = arrows;
@@ -3242,44 +3246,41 @@ mod tests {
             cx.notify();
         });
 
-        use SidebarProjectIcons::{Auto, Folder};
-        for icons in [Auto, Folder] {
-            for arrows in [true, false] {
-                app.update(&mut vcx, |_, cx| {
-                    let cfg = cx.global_mut::<Config>();
-                    cfg.sidebar_group_arrows = arrows;
-                    cfg.sidebar_project_icons = icons;
-                    cx.notify();
-                });
-                vcx.run_until_parked();
-                let axis = vcx
-                    .debug_bounds("workspace-head-avatar")
-                    .unwrap()
-                    .center()
-                    .x;
-                assert_eq!(
-                    vcx.debug_bounds("sidebar-search-icon").unwrap().center().x,
-                    axis
-                );
-                let mark = vcx.debug_bounds("sidebar-group-mark-0");
-                assert_eq!(mark.map(|m| m.center().x), Some(axis));
-                let project = vcx.debug_bounds("sidebar-group-chevron-0");
-                let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
-                assert_eq!(project.is_some(), arrows);
-                assert!(scratch.is_some());
-                if let Some(arrow) = project {
-                    let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
-                    assert!(arrow.center().x > row.center().x);
-                    assert_eq!(arrow.center().x, scratch.unwrap().center().x);
-                }
-                let header = vcx.debug_bounds("sidebar-group-title-0").unwrap();
-                let session = vcx.debug_bounds("sidebar-tab-title-0").unwrap();
-                let scratch_header = vcx.debug_bounds("sidebar-group-title-1").unwrap();
-                let scratch_session = vcx.debug_bounds("sidebar-tab-title-1").unwrap();
-                assert_eq!(session.left(), scratch_session.left());
-                assert_eq!(scratch_header.left(), scratch_session.left());
-                assert_eq!(header.left(), session.left());
+        for (arrows, icons) in GROUP_ICON_CASES {
+            app.update(&mut vcx, |_, cx| {
+                let cfg = cx.global_mut::<Config>();
+                cfg.sidebar_group_arrows = arrows;
+                cfg.sidebar_project_icons = icons;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let axis = vcx
+                .debug_bounds("workspace-head-avatar")
+                .unwrap()
+                .center()
+                .x;
+            assert_eq!(
+                vcx.debug_bounds("sidebar-search-icon").unwrap().center().x,
+                axis
+            );
+            let mark = vcx.debug_bounds("sidebar-group-mark-0");
+            assert_eq!(mark.map(|m| m.center().x), Some(axis));
+            let project = vcx.debug_bounds("sidebar-group-chevron-0");
+            let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
+            assert_eq!(project.is_some(), arrows);
+            assert!(scratch.is_some());
+            if let Some(arrow) = project {
+                let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
+                assert!(arrow.center().x > row.center().x);
+                assert_eq!(arrow.center().x, scratch.unwrap().center().x);
             }
+            let header = vcx.debug_bounds("sidebar-group-title-0").unwrap();
+            let session = vcx.debug_bounds("sidebar-tab-title-0").unwrap();
+            let scratch_header = vcx.debug_bounds("sidebar-group-title-1").unwrap();
+            let scratch_session = vcx.debug_bounds("sidebar-tab-title-1").unwrap();
+            assert_eq!(session.left(), scratch_session.left());
+            assert_eq!(scratch_header.left(), scratch_session.left());
+            assert_eq!(header.left(), session.left());
         }
     }
 
