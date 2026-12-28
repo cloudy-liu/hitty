@@ -132,9 +132,41 @@ const STATUS_CASES: [(&str, Option<CLIAgent>, &str, &str); 4] = [
         "Choose a database",
         "> Choose a database\r\n\r\n  SQLite or PostgreSQL?\r\n",
     ),
-    ICON_CASES[1],
+    (
+        "Codex",
+        Some(CLIAgent::Codex),
+        "⠇ Review sidebar changes",
+        "• Working (2s • esc to interrupt)\r\n› \r\n",
+    ),
     ICON_CASES[2],
     ICON_CASES[3],
+];
+
+const STATUS_CASES_ZH: [(&str, Option<CLIAgent>, &str, &str); 4] = [
+    (
+        "CodeBuddy",
+        Some(CLIAgent::CodeBuddy),
+        "选择会话存储方式",
+        "> 选择会话存储方式\r\n\r\n  使用 SQLite 还是 PostgreSQL？\r\n",
+    ),
+    (
+        "Codex",
+        Some(CLIAgent::Codex),
+        "⠇ 检查侧边栏布局",
+        STATUS_CASES[1].3,
+    ),
+    (
+        "Qoder",
+        Some(CLIAgent::QoderCLI),
+        "更新终端文档",
+        "Qoder CLI\r\n",
+    ),
+    (
+        "Antigravity",
+        Some(CLIAgent::Antigravity),
+        "验证启动流程",
+        "Antigravity CLI\r\n",
+    ),
 ];
 
 /// What a pane's title settles on: its task when the scene asks for tasks and
@@ -162,7 +194,13 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             let pinned_empty = options.layout == "pinned-empty";
             let pinned_grouped = options.layout == "pinned-grouped";
             let cases = if options.sidebar_status_fixture {
-                &STATUS_CASES
+                config.gui_language = Config::load().gui_language.clone();
+                crate::ui::i18n::set_locale(&config.gui_language);
+                if config.gui_language == "zh-CN" {
+                    &STATUS_CASES_ZH
+                } else {
+                    &STATUS_CASES
+                }
             } else if options.sidebar_icon_fixture {
                 &ICON_CASES
             } else {
@@ -179,7 +217,12 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             if let Some(size) = options.ui_font_size {
                 config.ui_font_size = size;
             }
-            if sidebar_activity {
+            if options.sidebar_status_fixture {
+                config.sidebar_grouping = crate::core::config::SidebarGrouping::RepoOrDirectory;
+                config.sidebar_pinned_groups = vec![
+                    options.output.with_file_name("hitty").to_string_lossy().into_owned(),
+                ];
+            } else if sidebar_activity {
                 config.sidebar_grouping = crate::core::config::SidebarGrouping::None;
             } else if pinned_empty || pinned_grouped {
                 config.sidebar_grouping = crate::core::config::SidebarGrouping::RepoOrDirectory;
@@ -224,7 +267,10 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                             None,
-                            size(px(1200.), px(options.height.unwrap_or(700.))),
+                            size(
+                                px(if options.sidebar_status_fixture { 760. } else { 1200. }),
+                                px(options.height.unwrap_or(700.)),
+                            ),
                             cx,
                         ))),
                         titlebar: Some(TitlebarOptions {
@@ -288,7 +334,12 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                                 };
                                 let (view, mut stream) =
                                     quiet_test_pane(index as u64 + 1, window, cx);
-                                if sidebar_activity {
+                                if options.sidebar_status_fixture {
+                                    let repo = if index < 2 { "hitty" } else { "docs-site" };
+                                    DaemonMsg::Cwd(options.output.with_file_name(repo))
+                                        .encode(&mut stream)
+                                        .unwrap();
+                                } else if sidebar_activity {
                                     seed_sidebar_repo(index, &options.output, &mut stream, cx);
                                 }
                                 DaemonMsg::Agent(*agent).encode(&mut stream).unwrap();

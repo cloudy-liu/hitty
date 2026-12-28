@@ -2727,16 +2727,22 @@ struct SidebarStatus {
 
 impl SidebarStatus {
     fn resolve(state: StatusIndicator, dark: bool) -> Option<Self> {
-        let (path, light_ink, dark_ink) = match state {
-            StatusIndicator::Working => ("icons/status/sidebar-working.svg", 0x1d4ed8, 0x60a5fa),
-            StatusIndicator::Done => ("icons/status/sidebar-done.svg", 0x047857, 0x34d399),
-            StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", 0x4f46e5, 0xa5b4fc),
+        let (path, ink) = match state {
+            StatusIndicator::Working => (
+                "icons/status/sidebar-working.svg",
+                if dark { 0x60a5fa } else { 0x1d4ed8 },
+            ),
+            StatusIndicator::Done => (
+                "icons/status/sidebar-done.svg",
+                if dark { 0x34d399 } else { 0x047857 },
+            ),
+            StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", state.rgb(dark)),
             StatusIndicator::Idle | StatusIndicator::Unknown => return None,
         };
         Some(Self {
             state,
             path,
-            color: gpui::rgb(if dark { dark_ink } else { light_ink }),
+            color: gpui::rgb(ink),
         })
     }
 }
@@ -3117,6 +3123,15 @@ mod tests {
                         .as_deref()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn sidebar_input_matches_the_waiting_avatar_in_both_themes() {
+        let waiting = StatusIndicator::of_status(crate::core::cli_agent::AgentStatus::Waiting);
+        for dark in [false, true] {
+            let status = SidebarStatus::resolve(waiting, dark).unwrap();
+            assert_eq!(status.color, gpui::rgb(waiting.rgb(dark)));
         }
     }
 
