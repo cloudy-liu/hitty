@@ -94,6 +94,7 @@ section.pinned+section:not(.pinned)::before{content:"";height:1px;background:var
 .state.input,.dots .input{color:#d20f39}
 .dark .state.input,.dark .dots .input{color:#f38ba8}
 .state svg{width:14px;height:14px}
+.state.unknown::before{content:"";background:currentColor;width:5px;height:5px;margin:8px 5px;border-radius:50%}
 .spinner{animation:rotate 3s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
 .empty{padding:4px 8px 4px 36px;gap:8px;color:var(--sub);font-size:12px;justify-content:flex-start;width:100%}
@@ -227,7 +228,7 @@ const projects = [
  ]},
  {name:'notion-kit',rows:[
    ['Review Current Code Changes','Claude','main','1 天'],
-   [['同步 Notion 数据库','Sync Notion databases'],'Codex','feat/sync','2 天']
+   [['同步 Notion 数据库','Sync Notion databases'],'Codex','feat/sync','未知']
  ]},
  {name:'web-studio',rows:[[['更新组件文档','Update component docs'],'Claude','docs','已完成'],[['首页布局调整','Adjust homepage layout'],'Codex','main','3 天']]},
  {name:['微信读书','wechat-reader'],rows:[[['导出读书笔记','Export reading notes'],'Claude','main','运行中']]},
@@ -283,13 +284,14 @@ function projectIcon(p){
  const [ink,tint,night,bright]=colors[hash%colors.length];
  return '<span aria-hidden="true" class="mark '+(text.length===1?'single':'')+'" style="--ink:'+ink+';--tint:'+tint+';--night:'+night+';--bright:'+bright+'">'+text+'</span>';
 }
-const englishStates={'运行中':'Working','已完成':'Done','需要输入':'Needs input','1 天':'1d','2 天':'2d','3 天':'3d','刚刚':'Just now'};
-const marks={'运行中':['running','spinner','blue'],'需要输入':['input','input','input'],'已完成':['done','tick','green']};
+const englishStates={'运行中':'Working','已完成':'Done','需要输入':'Needs input','未知':'Unknown','1 天':'1d','2 天':'2d','3 天':'3d','刚刚':'Just now'};
+const marks={'需要输入':['input','input','input',0],'运行中':['running','spinner','blue',1],'已完成':['done','tick','green',2]};
 function session(p,i){
  const [label,agent,branch,state,plus,minus]=p.rows[i];
  const title=localize(label);
  const key=p.id+'-'+i;
  const [status='',symbol]=marks[state]||[];
+ const unknown=t('无法判断当前状态，打开终端查看','Status unavailable. Open the terminal to check.');
  return `<button class="row" data-row="${key}" aria-current="${key===selected}" title="${escapeText(title)}">
    <span class="ellipsis">
     <span class="line ellipsis">${escapeText(title)}</span>
@@ -297,7 +299,8 @@ function session(p,i){
      ${plus?'<span class="delta green">+'+plus+'</span><span class="red">−'+minus+'</span>':''}
     </span>
    </span>
-   <span class="state ${status}">${symbol?icon(symbol):''}${t(state,englishStates[state])}</span>
+   ${state==='未知'? `<span class="state unknown" title="${unknown}" aria-label="${unknown}"></span>` :
+     `<span class="state ${status}">${symbol?icon(symbol):''}${t(state,englishStates[state])}</span>`}
   </button>`;
 }
 function group(project){
@@ -305,7 +308,8 @@ function group(project){
  const matches=p.name.toLowerCase().includes(query);
  const rows=p.rows.map((r,i)=>matches||[localize(r[0]),r[1],r[2],t(r[3],englishStates[r[3]])].join(' ').toLowerCase().includes(query)?session(p,i):'').join('');
  if(!matches&&!rows)return '';
- const dots=p.open?'':p.rows.map(r=>marks[r[3]]).filter(Boolean).slice(0,4).map(m=>'<i class="'+m[2]+'"></i>').join('');
+ const signals=p.open?[]:p.rows.map(r=>marks[r[3]]).filter(Boolean).sort((a,b)=>a[3]-b[3]);
+ const dots=signals.slice(0,4).map(m=>'<i class="'+m[2]+'"></i>').join('')+(signals.length>4?'+'+(signals.length-4):'');
  const name=escapeText(p.name);
  return `<section class="${p.pinned?'pinned':''}" data-project="${p.id}">
   <div class="group ${!p.open&&selected.startsWith(p.id+'-')?'current':''}">

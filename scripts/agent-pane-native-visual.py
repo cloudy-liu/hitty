@@ -203,7 +203,7 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                                        "pinned_dirs": pinned_dirs,
                                        "settings_section": "agents" if is_agents_quick_launch else None,
                                        "agent_launch_commands": {"codex": "codex --yolo"} if is_agents_quick_launch else {},
-                                       "height": 480 if status_scene else scene_height}), encoding="utf-8")
+                                       "height": 550 if status_scene else scene_height}), encoding="utf-8")
         with log.open("w", encoding="utf-8") as log_stream:
             process = subprocess.Popen([str(binary), "--config-dir", temporary,
                                         "--agent-pane-visual", str(options)],
@@ -267,6 +267,12 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                 if name == "sidebar-status-light" and phase == "after":
                     command[command.index("-Out") + 1] = str(png.with_suffix(".second.png"))
                     subprocess.run(command, check=True, capture_output=True)
+                if status_scene:
+                    # Hover the waiting session without touching the real pointer.
+                    command[command.index("-Out") + 1] = str(png.with_suffix(".hover.png"))
+                    command[command.index("-MoveTo") + 1] = f"{int(80 * scale)},{int(162 * scale)}"
+                    command[command.index("-SettleMs") + 1] = "250"
+                    subprocess.run(command, check=True, capture_output=True)
                 print(f"  {name}: {result.stdout.strip()}", flush=True)
                 if layout == "sidebar-activity" and "hover" in name:
                     subprocess.run([
@@ -290,7 +296,7 @@ def capture_sidebar_activity(binary, output, phase, scene, scale, activity_refer
         fixture = pathlib.Path(temporary)
         status_scene = scene[0].startswith("sidebar-status-")
         if status_scene:
-            for project, branch in (("hitty", "feat/sidebar"), ("docs-site", "main")):
+            for project, branch in (("hitty", "feat/sidebar"), ("docs-site", "main"), ("web", "main")):
                 subprocess.run(["git", "init", "-q", "-b", branch, str(fixture / project)], check=True)
             assets = fixture / "hitty" / "assets"
             assets.mkdir()
@@ -311,6 +317,7 @@ def capture_sidebar_activity(binary, output, phase, scene, scale, activity_refer
                     notes.write_text("Keep\n" + "Add\n" * 18, encoding="utf-8")
         png = capture_scene(binary, fixture, phase, scene, scale, activity_reference_secs)
         for evidence in (png, png.with_suffix(".sidebar.png"), png.with_suffix(".log"), png.with_suffix(".layout.json"),
+                         png.with_suffix(".hover.png"), png.with_suffix(".hover.sidebar.png"),
                          png.with_suffix(".dismissed.png"), png.with_suffix(".second.png")):
             if not evidence.exists():
                 continue
@@ -319,7 +326,9 @@ def capture_sidebar_activity(binary, output, phase, scene, scale, activity_refer
             layout = json.loads(png.with_suffix(".layout.json").read_text(encoding="utf-8"))
             assert abs(layout["display_scale"] - scale) < 0.01, "display scale differs from capture settings"
             before, after = layout["without_activity"], layout["with_activity"]
-            assert len(before) == len(after) == 4, "missing sidebar row measurements"
+            assert len(before) == len(after) == (10 if status_scene else 4), "missing sidebar row measurements"
+            if status_scene:
+                assert all(after[:5]) and not any(after[5:]), "expected five visible and five folded sessions"
             wrapped = [index for index, (a, b) in enumerate(zip(before, after)) if b > a + 1]
             print(f"  single-line activity: {'FAIL' if wrapped else 'PASS'}; "
                   f"row heights {before} -> {after}", flush=True)
@@ -344,7 +353,7 @@ def capture(binary, output, phase, repository, scale, only=None):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
     (output / f"{phase}-metadata.json").write_text(json.dumps({
         "revision": revision, "platform": "Windows / GPUI / PrintWindow",
-        "viewport": [760, 480] if only and all(n.startswith("sidebar-status-") for n in only) else [W, H],
+        "viewport": [760, 550] if only and all(n.startswith("sidebar-status-") for n in only) else [W, H],
         "display_scale": scale,
         "activity_reference_secs": None if only == [TWO_DIGIT_MINUTES] else activity_reference_secs,
         "source": "Production HittyApp render; deterministic daemon messages, no live agent.",

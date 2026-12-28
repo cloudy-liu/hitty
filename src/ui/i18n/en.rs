@@ -665,7 +665,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarAgentStatusText => "Show agent status text in sidebar",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "Show working, input and unread completion states beside session titles. Turn off to use avatar badges."
+            "Show working, input and unread completion states beside session titles. A grey dot means the status is unknown. Turn off to use avatar badges."
         }
         L10nKey::SettingsSidebarAgentNames => "Show agent names in the sidebar",
         L10nKey::SettingsSidebarAgentNamesDesc => {

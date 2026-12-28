@@ -241,6 +241,13 @@ impl HittyApp {
         let now = Local::now().fixed_offset();
         let mut next_activity_refresh: Option<i64> = None;
         let query = self.sidebar_search.read(cx).value().trim().to_lowercase();
+        // Use the last painted bounds when measuring the hovered title. Letting
+        // the close button clip an already elided title would add a second ellipsis.
+        let hovered_row = self
+            .sidebar_slots
+            .borrow()
+            .iter()
+            .position(|bounds| bounds.contains(&window.mouse_position()));
         // Blanked here, written again from paint: a row filtered out by the
         // search — or hidden with its collapsed group — must leave no rectangle
         // behind for a pane to be dropped between.
@@ -600,10 +607,20 @@ impl HittyApp {
                 let status = agent_indicator
                     .filter(|_| show_status_text)
                     .and_then(|state| SidebarStatus::resolve(state, dark_sidebar));
+                let close_width = crate::ui::tab_strip::MIN_TARGET + meta_gap;
+                let title_line_width =
+                    if status.is_some() && badge_extra == 0. && hovered_row == Some(i) {
+                        (label_avail - close_width).max(0.)
+                    } else {
+                        label_avail
+                    };
                 let status_text = status.and_then(|status| {
+                    if status.state == StatusIndicator::Unknown {
+                        return None;
+                    }
                     let label = status.state.label();
                     let text_width = measure_text(&window.text_system(), &font, meta_size, label);
-                    sidebar_status_label_width(label_avail, text_width, rem)
+                    sidebar_status_label_width(title_line_width, text_width, rem)
                         .map(|width| (label, width))
                 });
                 let status_width =
@@ -625,7 +642,10 @@ impl HittyApp {
                 let trailing_width =
                     status_width.or_else(|| activity_slot.as_ref().map(|(_, width)| *width));
                 let title_avail = trailing_width
-                    .map_or(label_avail, |width| label_avail - width - row_metrics::GAP);
+                    .map_or(title_line_width, |width| {
+                        title_line_width - width - row_metrics::GAP
+                    })
+                    .max(0.);
                 let sidebar_agent = match avatar {
                     TabAvatar::Agent(agent) if show_agent_names => Some(agent),
                     _ => None,
@@ -913,7 +933,8 @@ impl HittyApp {
                     branch: branch_shown.clone(),
                     cwd: cwd_shown.clone(),
                 };
-                let info = self.sidebar_info(tab, window, cx, &shown, activity_tooltip);
+                let unknown = status.is_some_and(|s| s.state == StatusIndicator::Unknown);
+                let info = self.sidebar_info(tab, window, cx, &shown, activity_tooltip, unknown);
                 // Colors are captured by value so the tooltip builder (which
                 // borrows no app state) can style the card on its own.
                 let muted = cx.theme().muted_foreground;
@@ -979,6 +1000,14 @@ impl HittyApp {
                                                             )
                                                         },
                                                     ),
+                                            )
+                                        })
+                                        .when(unknown, |card| {
+                                            card.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(StatusIndicator::Unknown.label()),
                                             )
                                         })
                                         .when_some(
@@ -1063,6 +1092,7 @@ impl HittyApp {
                                 .when_some(trailing_width, |line, width| {
                                     let tail = h_flex()
                                         .id(("sidebar-status", i))
+                                        .debug_selector(move || format!("sidebar-status-{i}"))
                                         .flex_shrink_0()
                                         .w(px(width))
                                         .whitespace_nowrap()
@@ -1070,8 +1100,16 @@ impl HittyApp {
                                         .text_size(px(meta_size))
                                         .text_color(muted)
                                         .gap(px(meta_gap))
-                                        .when(badge_extra == 0., |stamp| {
-                                            stamp.group_hover(row_group.clone(), |s| s.invisible())
+                                        .when(badge_extra == 0., |tail| {
+                                            // The close button can replace a timestamp, but
+                                            // a live status must remain visible beside it.
+                                            tail.group_hover(row_group.clone(), |s| {
+                                                if status.is_some() {
+                                                    s.mr(px(close_width))
+                                                } else {
+                                                    s.invisible()
+                                                }
+                                            })
                                         });
                                     line.child(
                                         if let Some(SidebarStatus { state, path, color }) = status {
@@ -1106,6 +1144,9 @@ impl HittyApp {
                     .id(("tab-row", i))
                     .debug_selector(move || format!("sidebar-tab-row-{i}"))
                     .group(row_group.clone())
+                    .when(status.is_some() && badge_extra == 0., |row| {
+                        row.on_hover(cx.listener(|_, _, _, cx| cx.notify()))
+                    })
                     .cursor_pointer()
                     .on_drag(DragTab, {
                         let state = self.reorder.clone();
@@ -1476,23 +1517,17 @@ impl HittyApp {
                     .child(Icon::empty().path(chevron_path).size(px(12.)));
 
                 let status_dots: Option<Div> = if effective_collapsed {
-                    let dot_colors: Vec<gpui::Rgba> = section
-                        .tabs
-                        .iter()
-                        .filter_map(|&ti| {
-                            self.tabs[ti]
-                                .focused_agent_badge(Some(window), cx)
-                                .indicator()
-                        })
-                        .filter_map(|ind| {
-                            SidebarStatus::resolve(ind, dark_sidebar).map(|status| status.color)
-                        })
-                        .collect();
-                    (!dot_colors.is_empty()).then(|| {
-                        let extra = dot_colors.len().saturating_sub(4);
+                    let indicators = section.tabs.iter().filter_map(|&ti| {
+                        self.tabs[ti]
+                            .focused_agent_badge(Some(window), cx)
+                            .indicator()
+                    });
+                    let dots = folded_statuses(indicators, dark_sidebar);
+                    (!dots.is_empty()).then(|| {
+                        let extra = dots.len().saturating_sub(4);
                         let mut row = h_flex().flex_shrink_0().items_center().gap(px(3.)).ml_1();
-                        for color in dot_colors.into_iter().take(4) {
-                            row = row.child(div().size(px(6.)).rounded_full().bg(color));
+                        for dot in dots.into_iter().take(4) {
+                            row = row.child(div().size(px(6.)).rounded_full().bg(dot.color));
                         }
                         if extra > 0 {
                             row = row.child(
@@ -2159,9 +2194,10 @@ impl HittyApp {
         cx: &gpui::App,
         shown: &SidebarRowShown,
         activity: Option<SharedString>,
+        unknown: bool,
     ) -> Option<SidebarInfo> {
         let mut info = SidebarInfo {
-            title: (activity.is_some() || shown.title.0 != shown.title.1)
+            title: (unknown || activity.is_some() || shown.title.0 != shown.title.1)
                 .then(|| shown.title.1.clone()),
             activity,
             branch: shown
@@ -2717,7 +2753,7 @@ impl HittyApp {
     }
 }
 
-/// Only states that need attention or show progress replace the activity time.
+/// The mark drawn next to the session title, with an optional localized label.
 #[derive(Clone, Copy)]
 struct SidebarStatus {
     state: StatusIndicator,
@@ -2737,7 +2773,8 @@ impl SidebarStatus {
                 if dark { 0x34d399 } else { 0x047857 },
             ),
             StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", state.rgb(dark)),
-            StatusIndicator::Idle | StatusIndicator::Unknown => return None,
+            StatusIndicator::Unknown => (state.icon_path(), state.rgb(dark)),
+            StatusIndicator::Idle => return None,
         };
         Some(Self {
             state,
@@ -2745,6 +2782,26 @@ impl SidebarStatus {
             color: gpui::rgb(ink),
         })
     }
+}
+
+// Rank only the dots, never the sessions. An input request must not be
+// hidden behind the overflow count by work or unread results.
+fn folded_statuses(
+    indicators: impl Iterator<Item = StatusIndicator>,
+    dark: bool,
+) -> Vec<SidebarStatus> {
+    use StatusIndicator::*;
+    let mut dots: Vec<_> = indicators
+        .filter(|state| *state != Unknown)
+        .filter_map(|state| SidebarStatus::resolve(state, dark))
+        .collect();
+    dots.sort_unstable_by_key(|dot| match dot.state {
+        Blocked => 0,
+        Working => 1,
+        Done => 2,
+        Idle | Unknown => 3,
+    });
+    dots
 }
 
 // Preserve a readable title before adding the full localized label beside the icon.
@@ -3105,7 +3162,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sidebar_only_marks_work_input_and_unread_results() {
+    fn sidebar_distinguishes_unknown_from_idle_and_read_results() {
         use crate::core::cli_agent::AgentStatus;
         for (agent, unread, icon) in [
             (Some(AgentStatus::Working), false, Some("working")),
@@ -3113,17 +3170,32 @@ mod tests {
             (Some(AgentStatus::Done), true, Some("done")),
             (Some(AgentStatus::Done), false, None),
             (Some(AgentStatus::Idle), false, None),
-            (None, false, None),
+            (None, false, Some("unknown")),
         ] {
             let state = StatusIndicator::of_agent(agent, unread);
             for dark in [false, true] {
                 assert_eq!(
                     SidebarStatus::resolve(state, dark).map(|s| s.path),
-                    icon.map(|name| format!("icons/status/sidebar-{name}.svg"))
-                        .as_deref()
+                    icon.map(|name| match name {
+                        "unknown" => "icons/status/unknown.svg".to_owned(),
+                        _ => format!("icons/status/sidebar-{name}.svg"),
+                    })
+                    .as_deref()
                 );
             }
         }
+    }
+
+    #[test]
+    fn folded_dots_put_waiting_sessions_ahead_of_the_overflow() {
+        use StatusIndicator::*;
+        let states = [Done, Working, Done, Working, Blocked, Unknown, Idle];
+        let dots = folded_statuses(states.into_iter(), false);
+        assert_eq!(
+            dots.iter().map(|dot| dot.state).collect::<Vec<_>>(),
+            [Blocked, Working, Working, Done, Done]
+        );
+        assert_eq!(dots[0].color, gpui::rgb(Blocked.rgb(false)));
     }
 
     #[test]

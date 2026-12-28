@@ -677,7 +677,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "サイドバーにエージェント状態テキストを表示",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "セッション名の横に実行中、入力待ち、未読の完了状態を表示します。オフにするとアバターのバッジで示します。"
+            "セッション名の横に実行中、入力待ち、未読の完了状態を表示します。灰色の点は状態が不明であることを示します。オフにするとアバターのバッジで示します。"
         }
         L10nKey::SettingsSidebarAgentNames => "サイドバーにエージェント名を表示",
         L10nKey::SettingsSidebarAgentNamesDesc => {
