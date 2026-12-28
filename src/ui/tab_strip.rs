@@ -61,8 +61,9 @@ impl RunBadgeAnimation {
     pub(crate) fn begin_frame(&mut self, cx: &App) {
         self.visible = false;
         let elapsed = cx.background_executor().now().duration_since(self.epoch);
-        self.phase = ((elapsed.as_nanos() * RUN_BADGE_STEPS / 1_000_000_000) % RUN_BADGE_STEPS)
-            as f32
+        // The avatar turns once per second, the dashed sidebar ring once in three.
+        self.phase = ((elapsed.as_nanos() * RUN_BADGE_STEPS / 1_000_000_000)
+            % (3 * RUN_BADGE_STEPS)) as f32
             / RUN_BADGE_STEPS as f32;
     }
 }
@@ -1238,30 +1239,47 @@ impl HittyApp {
         surface: gpui::Hsla,
     ) -> gpui::AnyElement {
         let d = (size * 0.5).max(9.);
-        let working = indicator == crate::ui::status_indicator::StatusIndicator::Working;
-        let phase = self.run_badge_animation.borrow().phase;
+        self.session_status_icon(
+            indicator.icon_path(),
+            (indicator == crate::ui::status_indicator::StatusIndicator::Working).then_some(1.),
+            d,
+            indicator.color(surface),
+        )
+        .absolute()
+        .right(px(-(d * 0.25)))
+        .bottom(px(-(d * 0.25)))
+        .rounded_full()
+        .bg(surface)
+        .into_any_element()
+    }
+
+    /// Both the avatar badge and the sidebar status use the same visible-paint clock.
+    pub(super) fn session_status_icon(
+        &self,
+        path: &'static str,
+        turn_seconds: Option<f32>,
+        d: f32,
+        color: gpui::Rgba,
+    ) -> gpui::Div {
+        let phase =
+            turn_seconds.map(|period| (self.run_badge_animation.borrow().phase / period).fract());
         div()
-            .absolute()
-            .right(px(-(d * 0.25)))
-            .bottom(px(-(d * 0.25)))
             .size(px(d))
-            .rounded_full()
-            .bg(surface)
             .flex()
             .items_center()
             .justify_center()
             .child(
                 gpui::svg()
-                    .path(indicator.icon_path())
+                    .path(path)
                     .size(px(d * 0.9))
-                    .text_color(indicator.color(surface))
-                    .when(working, |icon| {
+                    .text_color(color)
+                    .when_some(phase, |icon, phase| {
                         icon.with_transformation(gpui::Transformation::rotate(gpui::percentage(
                             phase,
                         )))
                     }),
             )
-            .when(working, |badge| {
+            .when(phase.is_some(), |badge| {
                 let animation = self.run_badge_animation.clone();
                 badge.child(
                     canvas(
@@ -1310,7 +1328,6 @@ impl HittyApp {
                     .inset_0(),
                 )
             })
-            .into_any_element()
     }
 
     pub(crate) fn tab_avatar(

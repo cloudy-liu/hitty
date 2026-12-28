@@ -41,6 +41,8 @@ struct Options {
     #[serde(default)]
     sidebar_icon_fixture: bool,
     #[serde(default)]
+    sidebar_status_fixture: bool,
+    #[serde(default)]
     dark: bool,
     #[serde(default)]
     zoom: bool,
@@ -122,6 +124,53 @@ const ICON_CASES: [(&str, Option<CLIAgent>, &str, &str); 4] = [
     ),
 ];
 
+const FOLDED_SESSIONS: [usize; 5] = [3, 1, 3, 1, 0];
+
+// CodeBuddy uses hooks alone, so a screen spinner cannot override Waiting.
+const STATUS_CASES: [(&str, Option<CLIAgent>, &str, &str); 4] = [
+    (
+        "CodeBuddy",
+        Some(CLIAgent::CodeBuddy),
+        "Choose a database",
+        "> Choose a database\r\n\r\n  SQLite or PostgreSQL?\r\n",
+    ),
+    (
+        "Codex",
+        Some(CLIAgent::Codex),
+        "⠇ Review sidebar changes",
+        "• Working (2s • esc to interrupt)\r\n› \r\n",
+    ),
+    ICON_CASES[2],
+    ICON_CASES[3],
+];
+
+const STATUS_CASES_ZH: [(&str, Option<CLIAgent>, &str, &str); 4] = [
+    (
+        "CodeBuddy",
+        Some(CLIAgent::CodeBuddy),
+        "选择会话存储方式",
+        "> 选择会话存储方式\r\n\r\n  使用 SQLite 还是 PostgreSQL？\r\n",
+    ),
+    (
+        "Codex",
+        Some(CLIAgent::Codex),
+        "⠇ 检查侧边栏布局",
+        STATUS_CASES[1].3,
+    ),
+    (
+        "Qoder",
+        Some(CLIAgent::QoderCLI),
+        "更新终端文档",
+        "Qoder CLI\r\n",
+    ),
+    (
+        "Antigravity",
+        Some(CLIAgent::Antigravity),
+        "验证启动流程",
+        "Antigravity CLI\r\n",
+    ),
+];
+
 /// What a pane's title settles on: its task when the scene asks for tasks and
 /// it is an agent's, else its name.
 fn pane_title(
@@ -146,11 +195,30 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             let sidebar_activity = options.layout == "sidebar-activity";
             let pinned_empty = options.layout == "pinned-empty";
             let pinned_grouped = options.layout == "pinned-grouped";
-            let cases = if options.sidebar_icon_fixture {
+            let mut cases = if options.sidebar_status_fixture {
+                config.gui_language = Config::load().gui_language.clone();
+                crate::ui::i18n::set_locale(&config.gui_language);
+                if config.gui_language == "zh-CN" {
+                    &STATUS_CASES_ZH
+                } else {
+                    &STATUS_CASES
+                }
+            } else if options.sidebar_icon_fixture {
                 &ICON_CASES
             } else {
                 &CASES
-            };
+            }.to_vec();
+            if options.sidebar_status_fixture {
+                let title = if config.gui_language == "zh-CN" {
+                    "整理变更记录"
+                } else {
+                    "Prepare release notes"
+                };
+                // A known agent without a report, then a folded project whose
+                // only waiting session comes after the four visible dots.
+                cases.push(("CodeBuddy", Some(CLIAgent::CodeBuddy), title, ""));
+                cases.extend(FOLDED_SESSIONS.map(|i| STATUS_CASES[i]));
+            }
             config.theme_follow_system = false;
             config.theme_preset = if options.dark { "dark" } else { "light" }.into();
             config.install_cli_on_path = false;
@@ -162,7 +230,9 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             if let Some(size) = options.ui_font_size {
                 config.ui_font_size = size;
             }
-            if sidebar_activity {
+            if options.sidebar_status_fixture {
+                config.sidebar_grouping = crate::core::config::SidebarGrouping::RepoOrDirectory;
+            } else if sidebar_activity {
                 config.sidebar_grouping = crate::core::config::SidebarGrouping::None;
             } else if pinned_empty || pinned_grouped {
                 config.sidebar_grouping = crate::core::config::SidebarGrouping::RepoOrDirectory;
@@ -207,7 +277,10 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                             None,
-                            size(px(1200.), px(options.height.unwrap_or(700.))),
+                            size(
+                                px(if options.sidebar_status_fixture { 760. } else { 1200. }),
+                                px(options.height.unwrap_or(700.)),
+                            ),
                             cx,
                         ))),
                         titlebar: Some(TitlebarOptions {
@@ -271,19 +344,29 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                                 };
                                 let (view, mut stream) =
                                     quiet_test_pane(index as u64 + 1, window, cx);
-                                if sidebar_activity {
+                                if options.sidebar_status_fixture {
+                                    let repo = match index {
+                                        0..=1 => "hitty",
+                                        2..=4 => "docs-site",
+                                        _ => "web",
+                                    };
+                                    DaemonMsg::Cwd(options.output.with_file_name(repo))
+                                        .encode(&mut stream)
+                                        .unwrap();
+                                } else if sidebar_activity {
                                     seed_sidebar_repo(index, &options.output, &mut stream, cx);
                                 }
                                 DaemonMsg::Agent(*agent).encode(&mut stream).unwrap();
-                                if agent.is_some() {
+                                if agent.is_some() && !(options.sidebar_status_fixture && index == 4) {
                                     DaemonMsg::AgentStatus(Some(AgentSessionState {
-                                        status: if options.sidebar_icon_fixture {
+                                        status: if options.sidebar_icon_fixture || options.sidebar_status_fixture {
+                                            let role = if index >= 5 { FOLDED_SESSIONS[index - 5] } else { index };
                                             [
                                                 AgentStatus::Waiting,
                                                 AgentStatus::Working,
                                                 AgentStatus::Idle,
                                                 AgentStatus::Done,
-                                            ][index]
+                                            ][role]
                                         } else if options.sidebar_product_icons {
                                             [
                                                 AgentStatus::Waiting,
@@ -442,6 +525,19 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 .unwrap();
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 cx.update_window(handle.into(), |_, window, cx| {
+                    if options.sidebar_status_fixture {
+                        // Resolve the actual group keys after the initial cwd probes.
+                        // Project discovery order varies across machines.
+                        let [hitty, docs, web] = [0usize, 2, 5].map(|i| {
+                            owner.read(cx).tabs[i].sidebar_group.borrow().as_ref()
+                                .expect("missing fixture project").to_string_lossy().into_owned()
+                        });
+                        let config = cx.global_mut::<Config>();
+                        config.sidebar_pinned_groups = vec![hitty, docs];
+                        config.sidebar_collapsed_groups = [web].into();
+                        window.refresh();
+                        let _ = window.draw(cx);
+                    }
                     let row_heights = |cx: &App| {
                         owner
                             .read(cx)

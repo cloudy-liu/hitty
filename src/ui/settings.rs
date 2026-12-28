@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::core::agent_hooks::HookAgent;
 use crate::core::config::{
     BellMode, Config, CursorStyle, LinkFileOpen, MouseZoomModifier, NewTabPosition, NotifyMode,
-    TabBarPosition, UI_FONT_SIZE_DEFAULT, WindowBackdrop,
+    SidebarProjectIcons, TabBarPosition, UI_FONT_SIZE_DEFAULT, WindowBackdrop,
 };
 use crate::core::keychain::CredentialRef;
 use crate::core::ssh_profile::{
@@ -689,8 +689,8 @@ fn settings_search_entries() -> &'static [SearchEntry] {
         },
         SearchEntry {
             section: WindowTabs,
-            title: SettingsSidebarGroupFolders,
-            keywords: SettingsSidebarGroupFoldersDesc,
+            title: SettingsSidebarProjectIcons,
+            keywords: SettingsSidebarProjectIconsDesc,
         },
         SearchEntry {
             section: WindowTabs,
@@ -6745,7 +6745,7 @@ impl HittyApp {
         let show_agent_pane_titles = cfg.show_agent_pane_titles;
         let show_agent_pane_task_titles = cfg.show_agent_pane_task_titles;
         let sidebar_group_arrows = cfg.sidebar_group_arrows;
-        let sidebar_group_folders = cfg.sidebar_group_folders;
+        let sidebar_project_icons = cfg.sidebar_project_icons;
         let sidebar_grouping_idx = match cfg.sidebar_grouping {
             crate::core::config::SidebarGrouping::Repo => 0,
             crate::core::config::SidebarGrouping::RepoOrDirectory => 1,
@@ -6952,11 +6952,16 @@ impl HittyApp {
             .checked(sidebar_group_arrows)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_arrows(*on, cx)))
             .into_any_element();
-        let sidebar_group_folders_switch = crate::ui::theme::switch("wt-sidebar-group-folders", cx)
-            .checked(sidebar_group_folders)
-            .on_click(
-                cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_folders(*on, cx)),
-            )
+        let project_icons_switch = crate::ui::theme::switch("wt-sidebar-project-icons", cx)
+            .checked(sidebar_project_icons == SidebarProjectIcons::Auto)
+            .on_click(cx.listener(|this, on: &bool, _w, cx| {
+                let icons = if *on {
+                    SidebarProjectIcons::Auto
+                } else {
+                    SidebarProjectIcons::Folder
+                };
+                this.set_sidebar_project_icons(icons, cx)
+            }))
             .into_any_element();
         let sidebar_agent_status_switch =
             crate::ui::theme::switch("wt-sidebar-agent-status-text", cx)
@@ -7056,9 +7061,9 @@ impl HittyApp {
                 cx,
             ))
             .child(self.settings_row(
-                t(L10nKey::SettingsSidebarGroupFolders),
-                t(L10nKey::SettingsSidebarGroupFoldersDesc),
-                sidebar_group_folders_switch,
+                t(L10nKey::SettingsSidebarProjectIcons),
+                t(L10nKey::SettingsSidebarProjectIconsDesc),
+                project_icons_switch,
                 cx,
             ))
             .child(self.settings_row(

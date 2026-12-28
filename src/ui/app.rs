@@ -3267,8 +3267,12 @@ impl HittyApp {
         self.update_config(cx, |cfg| cfg.sidebar_group_arrows = on);
     }
 
-    pub(crate) fn set_sidebar_group_folders(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.update_config(cx, |cfg| cfg.sidebar_group_folders = on);
+    pub(crate) fn set_sidebar_project_icons(
+        &mut self,
+        icons: crate::core::config::SidebarProjectIcons,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_config(cx, |cfg| cfg.sidebar_project_icons = icons);
     }
 
     pub(crate) fn set_sidebar_diff_preview(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -11388,6 +11392,31 @@ mod run_badge_gpui_tests {
                 .read(cx)
                 .agent_result_unread()
         }));
+    }
+
+    #[gpui::test]
+    fn hovering_a_session_leaves_its_status_clear_of_the_close_button(cx: &mut TestAppContext) {
+        let (app, mut vcx, _streams) = working_window(cx, 1);
+        vcx.simulate_resize(gpui::size(gpui::px(800.), gpui::px(600.)));
+        for width in [350., 180.] {
+            vcx.simulate_mouse_move(
+                gpui::point(gpui::px(500.), gpui::px(50.)),
+                None,
+                Default::default(),
+            );
+            app.update(&mut vcx, |app, cx| {
+                app.sidebar_width.set(width);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
+            let before = vcx.debug_bounds("sidebar-status-0").unwrap();
+            vcx.simulate_mouse_move(row.center(), None, Default::default());
+            vcx.run_until_parked();
+            let hovered = vcx.debug_bounds("sidebar-status-0").unwrap();
+            assert!(hovered.size.width > gpui::px(0.));
+            assert!(hovered.right() <= before.right() - gpui::px(crate::ui::tab_strip::MIN_TARGET));
+        }
     }
 
     #[gpui::test]

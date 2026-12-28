@@ -23,14 +23,38 @@ tab in Scratch; *By repo or folder* groups those tabs under their working
 directory instead — for agents running in plain folders — leaving Scratch to
 tabs whose shell has not reported a directory yet.
 
+## Project icons and folding
+
+**Settings → Window & Tabs → Use project icons** is on by default.
+Hitty shows a local logo when available and colored initials otherwise,
+such as **NK** for `notion-kit`. Remote groups use initials without reading
+remote files. A name with no letters or numbers gets a folder icon.
+
+Turn the switch off to show a folder for every project. With arrows off,
+the folder opens and closes with the group. Both styles keep project
+and session titles aligned.
+
+To give a local project a logo, put a `logo.svg` or `logo.png` file up to
+512 KiB in the project root. Hitty checks the root first, followed by
+`public`, `app`, `src/app`, and `assets`. In each directory it looks for
+`logo`, `app-icon`, `icon`, then `favicon`, trying SVG before PNG. It also
+accepts `favicon.ico`. Hitty skips symbolic links.
+
+Click a project heading to expand or collapse it. Hold <kbd>Alt</kbd> and
+click to open just that project. **Show group arrows** controls the arrows
+on the right independently of the icons. Headings still work with arrows off.
+Scratch always keeps its arrow.
+
 ## What a row tells you
 
 <CardGroup cols={2}>
   <Card title="Who is running there" icon="robot">
-    A brand avatar when a coding agent is in the tab, plus herdr's status
-    symbol: × blocked, ◐ working, ✓ done, ○ idle, · unknown. The row's second
-    line starts with a compact `idle`, `run`, `input`, or `done` tag, followed
-    by the branch or directory. Unknown status has no tag. See
+    Agent sessions show a rotating blue dashed ring while working, a red
+    question mark when input is needed, and a green circled check for an unread
+    result. A grey dot means the status is unknown. Idle sessions leave room
+    for the activity time. Folded projects show up to four dots and put input
+    requests first. Turn off **Show
+    agent status text in sidebar** to use the avatar badge instead. See
     [status](/agents/status#the-status-symbol).
   </Card>
   <Card title="Where it is" icon="code-branch">
@@ -52,7 +76,8 @@ tabs whose shell has not reported a directory yet.
     as `1m` and ages through minutes, hours, days, and then a date after a week.
     Hover the title or branch to see the compact activity label in the hover card.
     A narrow sidebar leaves longer dates in the hover card.
-    The close button takes the time's place while the row is hovered.
+    Hovering replaces the activity time with a close button. If the row shows
+    an agent status, its icon stays visible beside the button.
   </Card>
 </CardGroup>
 

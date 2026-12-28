@@ -11,7 +11,8 @@
 # -Hover moves the synthetic pointer to the centre of the client area, -Click
 # also posts a left click there, and -MoveTo targets explicit client
 # coordinates in physical pixels.
-param([int]$ProcId, [string]$Out, [switch]$Click, [switch]$DoubleClick, [switch]$Hover, [string]$MoveTo = "", [int]$SettleMs = 1500)
+# -SidebarWidthPx also saves the left edge of the same frame for PR previews.
+param([int]$ProcId, [string]$Out, [switch]$Click, [switch]$DoubleClick, [switch]$Hover, [string]$MoveTo = "", [int]$SettleMs = 1500, [int]$SidebarWidthPx = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -90,5 +91,11 @@ $ok = [WinCap]::PrintWindow($hwnd, $hdc, 2)
 $g.ReleaseHdc($hdc); $g.Dispose(); if (-not $ok) { $bmp.Dispose(); throw "PrintWindow failed for hwnd $hwnd" }
 $crop = New-Object System.Drawing.Rectangle ($e.L - $r.L), ($e.T - $r.T), ($e.R - $e.L), ($e.B - $e.T)
 $final = $bmp.Clone($crop, $bmp.PixelFormat)
+if ($SidebarWidthPx -gt 0) {
+  $bounds = New-Object System.Drawing.Rectangle 0, 0, $SidebarWidthPx, $final.Height
+  $sidebar = $final.Clone($bounds, $final.PixelFormat)
+  $sidebar.Save([IO.Path]::ChangeExtension($Out, 'sidebar.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+  $sidebar.Dispose()
+}
 $final.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png); $final.Dispose(); $bmp.Dispose()
 "hwnd=$hwnd client=$($c.R - $c.L)x$($c.B - $c.T) frame=$($crop.Width)x$($crop.Height) printwindow=$ok pointer=$pointer size=$((Get-Item $Out).Length)"

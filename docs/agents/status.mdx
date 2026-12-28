@@ -68,45 +68,35 @@ The screen is read by the window showing the pane. `hitty agents` and
 
 ## The status symbol
 
-Every tab chip and sidebar row carries herdr's status symbol, in herdr's
-colours:
+The sidebar shows one status on the right of the session title. The label
+uses your interface language. Narrow rows keep the icon when the full label
+would crowd the title.
 
-| Symbol | Meaning |
+| Sidebar | Meaning |
 |---|---|
-| **×** red | Blocked — a permission prompt, a question |
-| **◐** yellow | Working |
-| **✓** teal | Done with this turn, and you have not looked yet |
-| **○** green | Idle — waiting for your next prompt |
-| **·** grey | Status unknown — no hooks installed, and nothing on screen names a state |
+| **Working** · blue dashed ring | The agent is working. The ring rotates once every three seconds. |
+| **Needs input** · red question mark | The agent needs an answer or permission. |
+| **Done** · green circled check | A turn finished and you have not viewed its result. |
+| Grey dot | Hitty recognizes the agent but has no status report yet. Hover the session for details. |
+| Activity time, when available | The agent is idle or you have read the result. |
 
-A finished turn keeps its check until you look at the pane, then reads as idle.
+When you hover a session, its status icon stays beside the close button.
+If space is tight, the text label gives way to the title. A folded project
+shows up to four dots, with input requests first, then working sessions,
+then unread results. A `+N` count covers any remaining sessions in those
+three states. Expanding the project preserves the session order.
 
-The yellow working half-circle rotates clockwise once per second, in twelve
-steps, in both the sidebar and the top tab bar. Its background, the agent logo
-and the `run` text stay still. Other states keep their static symbols.
+Turn off **Settings → Window & Tabs → Show agent status text in sidebar**
+(`sidebar_agent_status_text: false`) to use the small avatar badges also
+shown on the top tab bar. These badges use a red cross for blocked, a yellow
+spinner for working, a teal check for done, a green ring for idle and a grey
+dot for unknown. The avatar spinner turns once per second.
 
 Working badges share one refresh clock per window. Filtering them out,
 collapsing the sidebar or scrolling them out of view stops animation refreshes;
 showing them again resumes rotation. An unfocused visible window still animates.
 The current UI framework does not expose the system's reduced-motion preference,
 so this animation does not yet follow that preference.
-
-A sidebar row also shows a compact rounded tag at the start of its second line,
-using the same state colour with a stronger fill. Semibold text
-uses deeper ink in light themes. The labels stay lowercase and in
-English whatever the interface language:
-
-| Tag | Meaning |
-|---|---|
-| **idle** | Waiting for your next prompt, or a finished result you have read |
-| **run** | Working on a turn |
-| **input** | Needs your reply or permission |
-| **done** | Finished this turn, with an unread result |
-
-A gap separates the tag from the branch or working directory. Unknown status
-adds no tag; the tab avatar keeps its grey status symbol and hover explanation.
-Turn tags off with **Settings → Window & Tabs → Show agent status text in sidebar**
-(`sidebar_agent_status_text: false`) to keep only the avatar's status symbol.
 
 The hooks' three turn states are what `hitty agents` reports as `working` /
 `waiting` / `done`, and what [`hitty wait`](/agents/orchestration) blocks on.

@@ -11159,6 +11159,7 @@ dependencies = [
  "gpui_platform",
  "hound",
  "http_client_tls",
+ "icu_normalizer",
  "image",
  "jieba-rs",
  "keyring",

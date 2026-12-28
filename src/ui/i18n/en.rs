@@ -653,11 +653,11 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarGroupArrows => "Show group arrows",
         L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "Show expand and collapse arrows for project and Scratch groups. Group titles stay clickable when arrows are hidden; Scratch keeps its arrow in folder-only mode."
+            "Show arrows on the right of group headings. Headings stay clickable with arrows off. Scratch always keeps its arrow."
         }
-        L10nKey::SettingsSidebarGroupFolders => "Show project folder icons",
-        L10nKey::SettingsSidebarGroupFoldersDesc => {
-            "Show folders on project group titles. When arrows are hidden, the folder indicates whether the group is open."
+        L10nKey::SettingsSidebarProjectIcons => "Use project icons",
+        L10nKey::SettingsSidebarProjectIconsDesc => {
+            "Show local project logos or colored initials. Turn off to show folders."
         }
         L10nKey::SettingsDiffPreviewFromCounts => "Open diff preview from sidebar counts",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -665,7 +665,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarAgentStatusText => "Show agent status text in sidebar",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "Display IDLE, RUN, INPUT, and DONE tags in tab rows. Off shows status only through the avatar badge."
+            "Show working, input and unread completion states beside session titles. A grey dot means the status is unknown. Turn off to use avatar badges."
         }
         L10nKey::SettingsSidebarAgentNames => "Show agent names in the sidebar",
         L10nKey::SettingsSidebarAgentNamesDesc => {

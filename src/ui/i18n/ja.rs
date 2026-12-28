@@ -665,11 +665,11 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarGroupArrows => "グループの矢印を表示",
         L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "プロジェクトとスクラッチの展開・折りたたみ矢印を表示します。非表示でも見出しはクリックでき、フォルダのみ表示のときスクラッチは矢印を残します。"
+            "見出しの右側に矢印を表示します。オフでも見出しはクリックできます。スクラッチには常に矢印が表示されます。"
         }
-        L10nKey::SettingsSidebarGroupFolders => "プロジェクトのフォルダアイコンを表示",
-        L10nKey::SettingsSidebarGroupFoldersDesc => {
-            "プロジェクトの見出しにフォルダを表示します。矢印を非表示にすると、フォルダが展開状態を示します。"
+        L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
+        L10nKey::SettingsSidebarProjectIconsDesc => {
+            "ローカルのロゴがない場合は色付きの頭文字を表示します。オフにするとフォルダを表示します。"
         }
         L10nKey::SettingsDiffPreviewFromCounts => "サイドバーのカウントから Diff プレビューを開く",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -677,7 +677,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "サイドバーにエージェント状態テキストを表示",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "タブの2行目に IDLE、RUN、INPUT、DONE の状態タグを表示します。オフにするとアバターのバッジのみで表示されます。"
+            "セッション名の横に実行中、入力待ち、未読の完了状態を表示します。灰色の点は状態が不明であることを示します。オフにするとアバターのバッジで示します。"
         }
         L10nKey::SettingsSidebarAgentNames => "サイドバーにエージェント名を表示",
         L10nKey::SettingsSidebarAgentNamesDesc => {

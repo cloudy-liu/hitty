@@ -38,6 +38,7 @@ pub mod pending_pane;
 pub mod perf;
 pub mod prefill;
 pub mod presets;
+pub mod project_icons;
 pub mod remote_connect;
 pub mod remote_workspace;
 pub mod reorder;

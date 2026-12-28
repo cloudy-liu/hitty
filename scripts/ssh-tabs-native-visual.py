@@ -23,8 +23,10 @@ def prepare_before(destination):
     assert destination != ROOT, "before must be a separate checkout"
     # Overlay only the fixture entry and quiet transport helpers. Production
     # tab selectors/renderers stay exactly as they were at the base revision.
-    (destination / "src/ssh_tab_visual.rs").write_bytes(
-        (ROOT / "src/ssh_tab_visual.rs").read_bytes())
+    # Keep a base fixture that already knows its revision's config schema.
+    fixture = destination / "src/ssh_tab_visual.rs"
+    if not fixture.exists():
+        fixture.write_bytes((ROOT / "src/ssh_tab_visual.rs").read_bytes())
     main = destination / "src/main.rs"
     text = main.read_text(encoding="utf-8")
     if "mod ssh_tab_visual;" not in text:
