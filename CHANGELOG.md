@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.8 - 2026-12-28
+
+- Recognize projects by their icons and spot sessions that need input, even when a project is folded (cloudy-liu/hitty#98).
+- Restore local Codex and Qoder conversations more reliably after an unexpected restart (cloudy-liu/hitty#96).
+- Keep Codex activity and conversation history in the correct pane when clients share a server (cloudy-liu/hitty#97).
+
+See the [release notes](docs/releases/hitty-v0.5.8.md) for scope and limitations.
+
 ## v0.5.7 - 2026-12-19
 
 - Drag local files from **Files** into desktop apps and hover over a file or folder to read its full name (cloudy-liu/hitty#93, cloudy-liu/hitty#92).
