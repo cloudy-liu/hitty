@@ -6756,8 +6756,7 @@ impl HittyApp {
         let show_agent_pane_task_titles = cfg.show_agent_pane_task_titles;
         let sidebar_group_arrows = cfg.sidebar_group_arrows;
         let sidebar_project_icons = cfg.sidebar_project_icons;
-        let group_offset = cfg.sidebar_group_font_offset;
-        let session_offset = cfg.sidebar_session_font_offset;
+        let (group_size, session_size) = super::tab_sidebar::sidebar_title_sizes(cfg);
         let sidebar_grouping_idx = match cfg.sidebar_grouping {
             crate::core::config::SidebarGrouping::Repo => 0,
             crate::core::config::SidebarGrouping::RepoOrDirectory => 1,
@@ -6960,7 +6959,7 @@ impl HittyApp {
             .checked(sidebar_diff_preview)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_diff_preview(*on, cx)))
             .into_any_element();
-        let font_control = |id: &'static str, field: fn(&mut Config) -> &mut i32, offset: i32| {
+        let font_control = |id: &'static str, field: fn(&mut Config) -> &mut i32, size: f32| {
             let button = |suffix: &'static str, label: &'static str, delta: i32| {
                 Button::new(format!("{id}-{suffix}"))
                     .label(label)
@@ -6987,11 +6986,7 @@ impl HittyApp {
                         .min_w(px(36.))
                         .text_center()
                         .text_sm()
-                        .child(if offset == 0 {
-                            "0".to_owned()
-                        } else {
-                            format!("{offset:+}")
-                        }),
+                        .child(format!("{size:.0}")),
                 )
                 .child(button("inc", "+", 1))
                 .into_any_element()
@@ -6999,12 +6994,12 @@ impl HittyApp {
         let group_font = font_control(
             "sidebar-group-font",
             |c| &mut c.sidebar_group_font_offset,
-            group_offset,
+            group_size,
         );
         let session_font = font_control(
             "sidebar-session-font",
             |c| &mut c.sidebar_session_font_offset,
-            session_offset,
+            session_size,
         );
         let sidebar_group_arrows_switch = crate::ui::theme::switch("wt-sidebar-group-arrows", cx)
             .checked(sidebar_group_arrows)

@@ -669,11 +669,11 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarGroupFont => "サイドバーのプロジェクト文字サイズ",
         L10nKey::SettingsSidebarGroupFontDesc => {
-            "プロジェクト名と件数の文字サイズをピクセル単位で調整します。0 が標準です。"
+            "プロジェクト名の文字サイズ（ピクセル）。セッション数の文字サイズも連動します。"
         }
         L10nKey::SettingsSidebarSessionFont => "サイドバーのセッション文字サイズ",
         L10nKey::SettingsSidebarSessionFontDesc => {
-            "タブ名、ブランチ、状態の文字サイズをピクセル単位で調整します。0 が標準です。"
+            "セッション名の文字サイズ（ピクセル）。ブランチ、時刻、状態の文字サイズも連動します。"
         }
         L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
         L10nKey::SettingsSidebarProjectIconsDesc => {

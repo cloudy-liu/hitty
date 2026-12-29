@@ -657,11 +657,11 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarGroupFont => "Sidebar project font size",
         L10nKey::SettingsSidebarGroupFontDesc => {
-            "Adjust project names and counts in pixels. Zero uses the default size."
+            "Project name size in pixels. Session counts scale with it."
         }
         L10nKey::SettingsSidebarSessionFont => "Sidebar session font size",
         L10nKey::SettingsSidebarSessionFontDesc => {
-            "Adjust tab titles, branches and status text in pixels. Zero uses the default size."
+            "Session title size in pixels. Branches, times and status labels scale with it."
         }
         L10nKey::SettingsSidebarProjectIcons => "Use project icons",
         L10nKey::SettingsSidebarProjectIconsDesc => {

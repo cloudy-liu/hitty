@@ -98,6 +98,14 @@ mod row_metrics {
     }
 }
 
+/// Use the same logical pixel sizes for drawing and the Window & Tabs controls.
+pub(super) fn sidebar_title_sizes(config: &Config) -> (f32, f32) {
+    (
+        13. + config.sidebar_group_font_offset as f32,
+        row_metrics::TITLE_REM * config.ui_font_size + config.sidebar_session_font_offset as f32,
+    )
+}
+
 /// What a sidebar row rendered, next to what it had to leave out, so the
 /// hover card can be built by comparison instead of deriving the same strings
 /// a second time — the two derivations have to agree, and the shortest way to
@@ -367,7 +375,7 @@ impl HittyApp {
         let config = cx.global::<Config>();
         let group_offset = config.sidebar_group_font_offset as f32;
         let session_offset = config.sidebar_session_font_offset as f32;
-        let title_size = row_metrics::TITLE_REM * rem + session_offset;
+        let (group_size, title_size) = sidebar_title_sizes(config);
         let meta_size = 0.75 * rem + session_offset;
         let compact_activity_width = measure_text(&window.text_system(), &font, meta_size, "59m")
             .max(crate::ui::tab_strip::MIN_TARGET);
@@ -1444,7 +1452,7 @@ impl HittyApp {
                     .px(px(row_metrics::ROW_PAD))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(13. + group_offset))
+                    .text_size(px(group_size))
                     .text_color(fg)
                     .hover(move |s| s.bg(hover_bg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
@@ -3164,6 +3172,17 @@ pub(crate) fn diff_click_cwd<T>(cfg: &Config, target: Option<T>) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_controls_show_the_rendered_title_sizes() {
+        let mut config = Config::default();
+        assert_eq!(sidebar_title_sizes(&config), (13., 13.));
+        config.sidebar_group_font_offset = 1;
+        config.sidebar_session_font_offset = -1;
+        assert_eq!(sidebar_title_sizes(&config), (14., 12.));
+        config.ui_font_size = 20.;
+        assert_eq!(sidebar_title_sizes(&config), (14., 15.25));
+    }
 
     #[test]
     fn sidebar_distinguishes_unknown_from_idle_and_read_results() {

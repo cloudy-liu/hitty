@@ -589,10 +589,12 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
             "在分组标题右侧显示箭头。关闭后仍可点击标题展开或折叠分组。草稿分组始终保留箭头。"
         }
         L10nKey::SettingsSidebarGroupFont => "侧栏项目字号",
-        L10nKey::SettingsSidebarGroupFontDesc => "按像素调整项目名称和数量的字号，0 为默认大小。",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "显示项目名称的字号（像素）。会话数量的字号随之调整。"
+        }
         L10nKey::SettingsSidebarSessionFont => "侧栏会话字号",
         L10nKey::SettingsSidebarSessionFontDesc => {
-            "按像素调整标签页标题、分支和状态文字的字号，0 为默认大小。"
+            "显示会话标题的字号（像素）。分支、时间和状态文字随之调整。"
         }
         L10nKey::SettingsSidebarProjectIcons => "使用项目图标",
         L10nKey::SettingsSidebarProjectIconsDesc => {

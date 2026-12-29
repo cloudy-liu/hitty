@@ -15,6 +15,17 @@ use the same fixture, theme, viewport, language and default font settings.
 | <a href="images/sidebar-completion-fonts/before-sidebar-status-narrow.sidebar.png"><img width="360" src="images/sidebar-completion-fonts/before-sidebar-status-narrow.sidebar.png" alt="before-sidebar-status-narrow.sidebar"></a> | <a href="images/sidebar-completion-fonts/after-sidebar-status-narrow.sidebar.png"><img width="360" src="images/sidebar-completion-fonts/after-sidebar-status-narrow.sidebar.png" alt="after-sidebar-status-narrow.sidebar"></a> |
 | <a href="images/sidebar-completion-fonts/before-settings-light.png"><img width="360" src="images/sidebar-completion-fonts/before-settings-light.png" alt="before-settings-light"></a> | <a href="images/sidebar-completion-fonts/after-settings-light.png"><img width="360" src="images/sidebar-completion-fonts/after-settings-light.png" alt="after-settings-light"></a> |
 
+## Displayed font sizes
+
+The first revision (11c13f0) showed the stored adjustment. The updated
+controls show the title size in logical pixels with the same default settings.
+
+| Before | After |
+| --- | --- |
+| <a href="images/sidebar-completion-fonts/offset-settings-light.png"><img width="360" src="images/sidebar-completion-fonts/offset-settings-light.png" alt="offset-settings-light"></a> | <a href="images/sidebar-completion-fonts/after-settings-light.png"><img width="360" src="images/sidebar-completion-fonts/after-settings-light.png" alt="after-settings-light"></a> |
+
+[After increasing the project size and decreasing the session size](images/sidebar-completion-fonts/adjusted-settings-light.png)
+
 ## Enlarged text
 
 The additional [dark](images/sidebar-completion-fonts/large-dark.sidebar.png)
@@ -22,8 +33,10 @@ and [narrow](images/sidebar-completion-fonts/large-narrow.sidebar.png)
 captures use +4 px for group headings and +6 px for sessions. Visible rows
 grow from 48 to 60 logical pixels. Adding activity timestamps leaves the
 measured heights unchanged. In an isolated settings window, increasing the
-project size and decreasing the session size saved +1 and −1 independently.
-Resetting each returned just that value to zero.
+project size and decreasing the session size changed the displayed sizes
+from (13, 13) to (14, 13) and then (14, 12). Resetting each restored
+(13, 12) and then (13, 13). The saved offsets remain compatible with the
+previous controls.
 
 ## Reproduction
 
