@@ -87,6 +87,7 @@ pub(crate) struct TraySnapshot {
     pub notify_mode: NotifyMode,
     pub attention: bool,
     pub attention_badge_size: crate::core::config::AttentionBadgeSize,
+    pub locale: &'static str,
 }
 
 impl TraySnapshot {
@@ -153,6 +154,7 @@ pub(crate) fn acknowledge_background_attention(cx: &mut App) {
     set_attention(false, cx);
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) enum SpecItem {
     Item {
         id: String,
@@ -167,6 +169,21 @@ pub(crate) enum SpecItem {
     },
 }
 
+pub(super) fn agent_row_label(a: &AgentRow) -> String {
+    let state = match a.status {
+        AgentStatus::Waiting => {
+            format!(" — {}", t(crate::ui::i18n::L10nKey::TrayAgentNeedsInput))
+        }
+        AgentStatus::Working => {
+            format!(" — {}", t(crate::ui::i18n::L10nKey::PanelAgentWorking))
+        }
+        AgentStatus::Done => format!(" — {}", t(crate::ui::i18n::L10nKey::PanelAgentDone)),
+        AgentStatus::Idle => String::new(),
+    };
+    format!("{} · {}{state}", a.agent.display_name(), a.detail)
+}
+
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) fn menu_spec(snap: &TraySnapshot) -> Vec<SpecItem> {
     let item = |id: &str, label: &str| SpecItem::Item {
         id: id.to_string(),
@@ -176,19 +193,9 @@ pub(crate) fn menu_spec(snap: &TraySnapshot) -> Vec<SpecItem> {
     };
     let mut items = vec![item("show", t(L10nKey::TrayShowHitty)), SpecItem::Separator];
     for a in &snap.agents {
-        let state = match a.status {
-            AgentStatus::Waiting => {
-                format!(" — {}", t(crate::ui::i18n::L10nKey::TrayAgentNeedsInput))
-            }
-            AgentStatus::Working => {
-                format!(" — {}", t(crate::ui::i18n::L10nKey::PanelAgentWorking))
-            }
-            AgentStatus::Done => format!(" — {}", t(crate::ui::i18n::L10nKey::PanelAgentDone)),
-            AgentStatus::Idle => String::new(),
-        };
         items.push(SpecItem::Item {
             id: format!("agent:{}", a.leaf_id),
-            label: format!("{} · {}{state}", a.agent.display_name(), a.detail),
+            label: agent_row_label(a),
             checked: None,
             avatar: Some((a.agent, a.status)),
         });
@@ -262,6 +269,7 @@ mod tests {
             notify_mode: NotifyMode::Unfocused,
             attention: false,
             attention_badge_size: Default::default(),
+            locale: crate::ui::i18n::current_locale(),
         }
     }
 
@@ -355,6 +363,7 @@ pub(crate) fn app_snapshot(cx: &mut App) -> TraySnapshot {
         notify_mode: cx.global::<Config>().notify_on_command_finish,
         attention: cx.default_global::<BackgroundAttention>().pending,
         attention_badge_size: cx.global::<Config>().attention_badge_size,
+        locale: crate::ui::i18n::current_locale(),
     }
 }
 

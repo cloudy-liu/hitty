@@ -1,8 +1,10 @@
-use super::{SpecItem, TrayAction, TraySnapshot, action_from_id, icon};
+#[cfg(target_os = "macos")]
+use super::{SpecItem, action_from_id};
+use super::{TrayAction, TraySnapshot, icon};
 use gpui::AsyncApp;
-use tray_icon::menu::{
-    CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
-};
+use tray_icon::menu::MenuEvent;
+#[cfg(target_os = "macos")]
+use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 pub(super) struct Backend {
@@ -10,7 +12,7 @@ pub(super) struct Backend {
     // the Windows bitmaps that the popup borrows.
     tray: TrayIcon,
     #[cfg(target_os = "windows")]
-    avatars: super::windows_menu::Avatars,
+    menu: super::windows_menu::TrayMenu,
     #[cfg(target_os = "windows")]
     tooltip: String,
     #[cfg(target_os = "windows")]
@@ -24,8 +26,18 @@ impl Backend {
         tx: smol::channel::Sender<TrayAction>,
         _cx: &AsyncApp,
     ) -> Option<Self> {
+        #[cfg(target_os = "macos")]
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             if let Some(action) = action_from_id(&event.id().0) {
+                let _ = tx.try_send(action);
+            }
+        }));
+        #[cfg(target_os = "windows")]
+        let (menu, slot_leaf_ids) = super::windows_menu::TrayMenu::new();
+        #[cfg(target_os = "windows")]
+        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+            if let Some(action) = super::windows_menu::resolve_action(&event.id().0, &slot_leaf_ids)
+            {
                 let _ = tx.try_send(action);
             }
         }));
@@ -36,15 +48,15 @@ impl Backend {
         let img = icon::render(false, Default::default())?;
         let icon = Icon::from_rgba(img.data, img.width, img.height).ok()?;
         #[cfg(target_os = "macos")]
-        let menu = build_menu(&TraySnapshot::default());
+        let root_menu = build_menu(&TraySnapshot::default());
         // The first update installs the current snapshot in the same poll.
         #[cfg(target_os = "windows")]
-        let menu = Menu::new();
+        let root_menu = menu.menu_clone();
         let tray = TrayIconBuilder::new()
             .with_icon(icon)
             .with_icon_as_template(true)
             .with_tooltip("hitty")
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(root_menu))
             .with_menu_on_left_click(true)
             .build();
         let tray = match tray {
@@ -70,7 +82,7 @@ impl Backend {
         Some(Self {
             tray,
             #[cfg(target_os = "windows")]
-            avatars: Default::default(),
+            menu,
             #[cfg(target_os = "windows")]
             tooltip: String::new(),
             #[cfg(target_os = "windows")]
@@ -88,13 +100,12 @@ impl Backend {
 
     #[cfg(target_os = "windows")]
     pub(super) fn update(&mut self, snap: &TraySnapshot, previous: Option<&TraySnapshot>) {
-        if previous
-            .is_none_or(|old| old.agents != snap.agents || old.notify_mode != snap.notify_mode)
-        {
-            let menu = build_menu(snap, &mut self.avatars);
-            self.tray.set_menu(Some(Box::new(menu)));
-            // set_menu synchronously detaches and drops the previous menu.
-            self.avatars.retain_agents(snap);
+        if previous.is_none_or(|old| {
+            old.agents != snap.agents
+                || old.notify_mode != snap.notify_mode
+                || old.locale != snap.locale
+        }) {
+            self.menu.sync(snap);
         }
         let tooltip = snap.tooltip();
         if self.tooltip != tooltip && self.tray.set_tooltip(Some(&tooltip)).is_ok() {
@@ -102,7 +113,7 @@ impl Backend {
         }
         let attention = snap.attention();
         let badge_size = snap.attention_badge_size;
-        if attention == self.attention && badge_size == self.badge_size {
+        if attention == self.attention && (!attention || badge_size == self.badge_size) {
             return;
         }
         if let Some(img) = icon::render(attention, badge_size)
@@ -115,27 +126,18 @@ impl Backend {
     }
 }
 
-fn build_menu(
-    snap: &TraySnapshot,
-    #[cfg(target_os = "windows")] avatars: &mut super::windows_menu::Avatars,
-) -> Menu {
+#[cfg(target_os = "macos")]
+fn build_menu(snap: &TraySnapshot) -> Menu {
     let menu = Menu::new();
     for item in super::menu_spec(snap) {
         if let Err(e) = append(&menu, &item) {
             log::warn!("tray menu item failed to append: {e}");
-            continue;
-        }
-        #[cfg(target_os = "windows")]
-        if let SpecItem::Item {
-            avatar: Some(key), ..
-        } = item
-        {
-            avatars.attach(&menu, key);
         }
     }
     menu
 }
 
+#[cfg(target_os = "macos")]
 fn append(menu: &Menu, item: &SpecItem) -> tray_icon::menu::Result<()> {
     match item {
         SpecItem::Item { .. } => menu.append(leaf_item(item).as_ref()),
@@ -152,12 +154,12 @@ fn append(menu: &Menu, item: &SpecItem) -> tray_icon::menu::Result<()> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn leaf_item(item: &SpecItem) -> Box<dyn IsMenuItem> {
     let SpecItem::Item {
         id,
         label,
         checked,
-        #[cfg(target_os = "macos")]
         avatar,
         ..
     } = item
@@ -173,7 +175,6 @@ fn leaf_item(item: &SpecItem) -> Box<dyn IsMenuItem> {
             None,
         ));
     }
-    #[cfg(target_os = "macos")]
     if let Some((agent, status)) = avatar {
         let rendered = icon::agent_avatar(*agent, *status).map(|pm| {
             let img = icon::to_rgba(&pm);
@@ -196,18 +197,24 @@ fn leaf_item(item: &SpecItem) -> Box<dyn IsMenuItem> {
 mod tests {
     use super::*;
     use crate::core::cli_agent::{AgentStatus, CLIAgent};
-    use crate::ui::tray::{AgentRow, windows_menu::Avatars};
+    use crate::core::config::NotifyMode;
+    use crate::ui::tray::{
+        AgentRow, SpecItem, action_from_id, menu_spec,
+        windows_menu::{SlotLeafIds, TrayMenu, resolve_action},
+    };
     use std::cell::RefCell;
     use std::ptr;
-    use tray_icon::menu::ContextMenu;
+    use tray_icon::menu::{ContextMenu, Menu, MenuItemKind};
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::{BITMAP, GetObjectW, HBITMAP},
-        System::Threading::{GR_GDIOBJECTS, GetCurrentProcess, GetGuiResources},
+        System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources},
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, EndMenu, GetMenuItemInfoW, KillTimer,
-            MENUITEMINFOW, MIIM_BITMAP, PostMessageW, RegisterClassW, SetTimer, TPM_RETURNCMD,
-            TrackPopupMenu, UnregisterClassW, WM_APP, WM_ENTERMENULOOP, WM_TIMER, WNDCLASSW,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, EndMenu, GetMenuItemCount,
+            GetMenuItemID, GetMenuItemInfoW, GetSubMenu, HMENU, KillTimer, MENUITEMINFOW,
+            MFS_CHECKED, MIIM_BITMAP, MIIM_STATE, MIIM_STRING, PostMessageW, RegisterClassW,
+            SetTimer, TPM_RETURNCMD, TrackPopupMenu, UnregisterClassW, WM_APP, WM_ENTERMENULOOP,
+            WM_TIMER, WNDCLASSW,
         },
     };
 
@@ -226,17 +233,57 @@ mod tests {
         unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) }
     }
 
-    fn replace_menu(menu: &mut Menu, avatars: &mut Avatars, snap: &TraySnapshot) {
-        *menu = build_menu(snap, avatars);
-        avatars.retain_agents(snap);
+    fn user_count() -> u32 {
+        unsafe { GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) }
     }
 
-    fn assert_agent_avatars(menu: &Menu, expected: usize) -> Vec<HBITMAP> {
+    fn popup_item_text(hmenu: HMENU, pos: u32) -> String {
+        let mut info = MENUITEMINFOW {
+            cbSize: size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_STRING,
+            ..Default::default()
+        };
+        assert_ne!(unsafe { GetMenuItemInfoW(hmenu, pos, 1, &mut info) }, 0);
+        let mut buf = vec![0u16; info.cch as usize + 1];
+        info.cch = buf.len() as u32;
+        info.dwTypeData = buf.as_mut_ptr();
+        assert_ne!(unsafe { GetMenuItemInfoW(hmenu, pos, 1, &mut info) }, 0);
+        String::from_utf16_lossy(&buf[..info.cch as usize])
+    }
+
+    fn popup_item_checked(hmenu: HMENU, pos: u32) -> bool {
+        let mut info = MENUITEMINFOW {
+            cbSize: size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_STATE,
+            ..Default::default()
+        };
+        assert_ne!(unsafe { GetMenuItemInfoW(hmenu, pos, 1, &mut info) }, 0);
+        info.fState & MFS_CHECKED != 0
+    }
+
+    fn assert_command_ids_fit_u16(popup: HMENU) {
+        let count = unsafe { GetMenuItemCount(popup) };
+        assert!(count >= 0);
+        for pos in 0..count {
+            let sub = unsafe { GetSubMenu(popup, pos) };
+            if !sub.is_null() {
+                assert_command_ids_fit_u16(sub);
+                continue;
+            }
+            let id = unsafe { GetMenuItemID(popup, pos) };
+            assert!(
+                id <= u16::MAX as u32,
+                "menu item at pos {pos} has command ID {id} > u16::MAX"
+            );
+        }
+    }
+
+    fn assert_agent_avatars(menu: &Menu, slots: &SlotLeafIds, expected: usize) -> Vec<HBITMAP> {
         let popup = menu.hpopupmenu() as _;
         let mut bitmaps = Vec::new();
         for (position, item) in menu.items().iter().enumerate() {
             if !matches!(
-                action_from_id(&item.id().0),
+                resolve_action(&item.id().0, slots),
                 Some(TrayAction::RevealPane { .. })
             ) {
                 continue;
@@ -261,11 +308,160 @@ mod tests {
         bitmaps
     }
 
+    fn assert_matches_spec(tray_menu: &TrayMenu, slots: &SlotLeafIds, snap: &TraySnapshot) {
+        let menu = tray_menu.menu();
+        let popup = menu.hpopupmenu() as _;
+        let spec = menu_spec(snap);
+        let items = menu.items();
+        assert_eq!(items.len(), spec.len());
+        assert_eq!(unsafe { GetMenuItemCount(popup) } as usize, spec.len());
+
+        let mut prev_sep = false;
+        let mut expected_avatars = 0;
+        for (pos, expected) in spec.iter().enumerate() {
+            let item = &items[pos];
+            match expected {
+                SpecItem::Item {
+                    id, label, avatar, ..
+                } => {
+                    prev_sep = false;
+                    assert_eq!(popup_item_text(popup, pos as u32), *label);
+                    assert_eq!(resolve_action(&item.id().0, slots), action_from_id(id));
+                    if avatar.is_some() {
+                        expected_avatars += 1;
+                    }
+                }
+                SpecItem::Separator => {
+                    assert!(
+                        matches!(item, MenuItemKind::Predefined(_)),
+                        "expected separator at pos {pos}"
+                    );
+                    assert!(!prev_sep, "consecutive separators at pos {pos}");
+                    prev_sep = true;
+                }
+                SpecItem::Submenu {
+                    label,
+                    items: sub_spec,
+                } => {
+                    prev_sep = false;
+                    assert_eq!(popup_item_text(popup, pos as u32), *label);
+                    let sub = unsafe { GetSubMenu(popup, pos as i32) };
+                    assert!(!sub.is_null());
+                    assert_eq!(unsafe { GetMenuItemCount(sub) } as usize, sub_spec.len());
+                    let MenuItemKind::Submenu(submenu) = item else {
+                        panic!("expected submenu at pos {pos}");
+                    };
+                    let sub_items = submenu.items();
+                    assert_eq!(sub_items.len(), sub_spec.len());
+                    for (sub_pos, sub_expected) in sub_spec.iter().enumerate() {
+                        let SpecItem::Item {
+                            id, label, checked, ..
+                        } = sub_expected
+                        else {
+                            panic!("unexpected non-item in notifications submenu");
+                        };
+                        assert_eq!(popup_item_text(sub, sub_pos as u32), *label);
+                        assert_eq!(
+                            popup_item_checked(sub, sub_pos as u32),
+                            checked.unwrap_or(false)
+                        );
+                        assert_eq!(
+                            resolve_action(&sub_items[sub_pos].id().0, slots),
+                            action_from_id(id)
+                        );
+                    }
+                }
+            }
+        }
+        assert_agent_avatars(menu, slots, expected_avatars);
+    }
+
+    #[test]
+    fn windows_tray_menu_matches_spec_across_updates() {
+        crate::ui::i18n::set_locale("en");
+        let (mut tray_menu, slots) = TrayMenu::new();
+
+        let empty = TraySnapshot {
+            locale: crate::ui::i18n::current_locale(),
+            ..Default::default()
+        };
+        tray_menu.sync(&empty);
+        assert_matches_spec(&tray_menu, &slots, &empty);
+
+        let three = TraySnapshot {
+            agents: vec![
+                AgentRow {
+                    leaf_id: 101,
+                    agent: CLIAgent::ALL[0],
+                    status: AgentStatus::Waiting,
+                    detail: "alpha".into(),
+                },
+                AgentRow {
+                    leaf_id: 202,
+                    agent: CLIAgent::ALL[1],
+                    status: AgentStatus::Working,
+                    detail: "beta".into(),
+                },
+                AgentRow {
+                    leaf_id: 303,
+                    agent: CLIAgent::ALL[2],
+                    status: AgentStatus::Idle,
+                    detail: "gamma".into(),
+                },
+            ],
+            notify_mode: NotifyMode::Unfocused,
+            locale: crate::ui::i18n::current_locale(),
+            ..Default::default()
+        };
+        tray_menu.sync(&three);
+        assert_matches_spec(&tray_menu, &slots, &three);
+
+        let reordered = TraySnapshot {
+            agents: vec![
+                AgentRow {
+                    leaf_id: 303,
+                    agent: CLIAgent::ALL[2],
+                    status: AgentStatus::Done,
+                    detail: "gamma-done".into(),
+                },
+                AgentRow {
+                    leaf_id: 101,
+                    agent: CLIAgent::ALL[0],
+                    status: AgentStatus::Working,
+                    detail: "alpha-2".into(),
+                },
+            ],
+            notify_mode: NotifyMode::Always,
+            locale: crate::ui::i18n::current_locale(),
+            ..Default::default()
+        };
+        tray_menu.sync(&reordered);
+        assert_matches_spec(&tray_menu, &slots, &reordered);
+
+        crate::ui::i18n::set_locale("zh-CN");
+        let zh = TraySnapshot {
+            locale: crate::ui::i18n::current_locale(),
+            ..reordered.clone()
+        };
+        tray_menu.sync(&zh);
+        assert_matches_spec(&tray_menu, &slots, &zh);
+
+        crate::ui::i18n::set_locale("en");
+        let en = TraySnapshot {
+            locale: crate::ui::i18n::current_locale(),
+            ..reordered
+        };
+        tray_menu.sync(&en);
+        assert_matches_spec(&tray_menu, &slots, &en);
+
+        tray_menu.sync(&empty);
+        assert_matches_spec(&tray_menu, &slots, &empty);
+    }
+
     #[test]
     fn popup_tracking_defers_bitmap_release() {
         struct PopupState {
-            menu: Menu,
-            avatars: Avatars,
+            tray_menu: TrayMenu,
             bitmap: HBITMAP,
             saw_tracking: bool,
             alive_during_popup: bool,
@@ -315,11 +511,7 @@ mod tests {
                         if let Some(state) = borrow.as_mut() {
                             let tracking = super::super::windows_menu::tracking_popup();
                             if !tracking {
-                                replace_menu(
-                                    &mut state.menu,
-                                    &mut state.avatars,
-                                    &TraySnapshot::default(),
-                                );
+                                state.tray_menu.sync(&TraySnapshot::default());
                             }
                             state.saw_tracking = tracking;
                             state.alive_during_popup = bitmap_is_live(state.bitmap);
@@ -336,7 +528,7 @@ mod tests {
             }
         }
 
-        let mut avatars = Avatars::default();
+        let (mut tray_menu, slots) = TrayMenu::new();
         let snap = TraySnapshot {
             agents: vec![AgentRow {
                 leaf_id: 0,
@@ -346,16 +538,15 @@ mod tests {
             }],
             ..Default::default()
         };
-        let menu = build_menu(&snap, &mut avatars);
-        let bitmap = assert_agent_avatars(&menu, 1)[0];
+        tray_menu.sync(&snap);
+        let bitmap = assert_agent_avatars(tray_menu.menu(), &slots, 1)[0];
         assert!(bitmap_is_live(bitmap));
         assert!(!super::super::windows_menu::tracking_popup());
 
-        let popup = menu.hpopupmenu() as _;
+        let popup = tray_menu.menu().hpopupmenu() as _;
         POPUP_STATE.with(|slot| {
             *slot.borrow_mut() = Some(PopupState {
-                menu,
-                avatars,
+                tray_menu,
                 bitmap,
                 saw_tracking: false,
                 alive_during_popup: false,
@@ -414,12 +605,8 @@ mod tests {
         );
         assert!(!super::super::windows_menu::tracking_popup());
 
-        replace_menu(
-            &mut state.menu,
-            &mut state.avatars,
-            &TraySnapshot::default(),
-        );
-        assert!(assert_agent_avatars(&state.menu, 0).is_empty());
+        state.tray_menu.sync(&TraySnapshot::default());
+        assert!(assert_agent_avatars(state.tray_menu.menu(), &slots, 0).is_empty());
         assert!(
             !bitmap_is_live(state.bitmap),
             "deferred removal must release the old avatar bitmap"
@@ -450,55 +637,82 @@ mod tests {
             return;
         }
 
-        const ROUNDS: usize = 1250;
+        const ROUNDS: usize = 4000;
         const AGENTS: usize = 8;
-        let mut avatars = Avatars::default();
-        let mut snap = TraySnapshot::default();
         // Warm up the native menu implementation before measuring the process.
-        drop(build_menu(&snap, &mut avatars));
-        let baseline = gdi_count();
-        let mut menu = Menu::new();
+        drop(TrayMenu::new());
+        let gdi_baseline = gdi_count();
+        let user_baseline = user_count();
+        let (mut tray_menu, slots) = TrayMenu::new();
         let states = [
             AgentStatus::Waiting,
             AgentStatus::Working,
             AgentStatus::Done,
             AgentStatus::Idle,
         ];
-        let max_handles = baseline + (AGENTS * states.len()) as u32;
+        let modes = [NotifyMode::Never, NotifyMode::Unfocused, NotifyMode::Always];
+        let max_gdi = gdi_baseline + (AGENTS * states.len()) as u32;
+        let max_user = user_baseline + 8;
+        let mut snap = TraySnapshot::default();
         for round in 0..ROUNDS {
-            snap.agents = (0..AGENTS)
+            let count = match round % 500 {
+                250 => 0,
+                251 => 3,
+                _ => AGENTS,
+            };
+            snap.notify_mode = modes[round % modes.len()];
+            snap.agents = (0..count)
                 .map(|i| AgentRow {
-                    leaf_id: i as u64,
+                    leaf_id: (round * AGENTS + i) as u64,
                     agent: CLIAgent::ALL[i],
                     status: states[(i + round) % states.len()],
-                    detail: format!("session {i}"),
+                    detail: format!("session {round}-{i}"),
                 })
                 .collect();
-            replace_menu(&mut menu, &mut avatars, &snap);
+            tray_menu.sync(&snap);
             if round == 0 || round == ROUNDS - 1 {
-                assert_agent_avatars(&menu, AGENTS);
+                assert_agent_avatars(tray_menu.menu(), &slots, AGENTS);
+                assert_command_ids_fit_u16(tray_menu.menu().hpopupmenu() as _);
+                let items = tray_menu.menu().items();
+                for (i, row) in snap.agents.iter().enumerate() {
+                    assert_eq!(
+                        resolve_action(&items[2 + i].id().0, &slots),
+                        Some(TrayAction::RevealPane {
+                            leaf_id: row.leaf_id
+                        })
+                    );
+                }
             }
+            assert!(gdi_count() <= max_gdi, "unbounded GDI use in round {round}");
             assert!(
-                gdi_count() <= max_handles,
-                "unbounded GDI use in round {round}"
+                user_count() <= max_user,
+                "unbounded USER handle use in round {round}"
             );
         }
-        assert!(gdi_count() > baseline);
+        assert!(gdi_count() > gdi_baseline);
         let agents = std::mem::take(&mut snap.agents);
-        replace_menu(&mut menu, &mut avatars, &snap);
-        assert_agent_avatars(&menu, 0);
+        tray_menu.sync(&snap);
+        assert_agent_avatars(tray_menu.menu(), &slots, 0);
         assert_eq!(
             gdi_count(),
-            baseline,
+            gdi_baseline,
             "closing all agents must release their bitmaps"
         );
 
         // Disabling the tray with live agents drops the popup, then the cache.
         snap.agents = agents;
-        replace_menu(&mut menu, &mut avatars, &snap);
-        assert_agent_avatars(&menu, AGENTS);
-        drop(menu);
-        drop(avatars);
-        assert_eq!(gdi_count(), baseline, "tray teardown leaked GDI handles");
+        tray_menu.sync(&snap);
+        assert_agent_avatars(tray_menu.menu(), &slots, AGENTS);
+        drop(tray_menu);
+        assert_eq!(
+            gdi_count(),
+            gdi_baseline,
+            "tray teardown leaked GDI handles"
+        );
+        assert_eq!(
+            user_count(),
+            user_baseline,
+            "tray teardown leaked USER handles"
+        );
     }
 }

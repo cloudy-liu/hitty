@@ -1,20 +1,47 @@
-//! Windows popup menus borrow their item bitmaps. muda 0.19.3 converts each
-//! IconMenuItem to another HBITMAP on append without keeping an owner for it.
-//! Append regular text commands instead and supply our own popup artwork.
-use super::{TraySnapshot, icon};
+//! Persistent Windows tray menu with owned avatar bitmaps.
+//!
+//! muda 0.19.3 has two Windows hazards when menus are rebuilt: each
+//! IconMenuItem leaks an unowned HBITMAP on append, and each new item draws
+//! from a monotonic u32 ID counter that WM_COMMAND truncates via LOWORD(wparam)
+//! so clicks stop matching past 65,535. Keep one Menu alive, pool agent slots,
+//! and attach our own HBITMAPs directly to the popup menu.
+use super::{TrayAction, TraySnapshot, icon};
 use crate::core::cli_agent::{AgentStatus, CLIAgent};
+use crate::core::config::NotifyMode;
+use crate::ui::i18n::{L10nKey, t};
 use std::ptr;
-use tray_icon::menu::{ContextMenu, Menu};
+use std::sync::{Arc, Mutex};
+use tray_icon::menu::{CheckMenuItem, ContextMenu, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use windows_sys::Win32::{
     Graphics::Gdi::{
         BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
     },
     System::Threading::GetCurrentThreadId,
     UI::WindowsAndMessaging::{
-        GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo, GetMenuItemCount, MENUITEMINFOW,
-        MIIM_BITMAP, SetMenuItemInfoW,
+        GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo, MENUITEMINFOW, MIIM_BITMAP,
+        MIIM_STRING, SetMenuItemInfoW,
     },
 };
+
+const AGENT_START: usize = 2; // Show Hitty at 0, top separator at 1.
+const AGENT_SLOT_PREFIX: &str = "agent-slot:";
+
+pub(super) type SlotLeafIds = Arc<Mutex<Vec<u64>>>;
+
+pub(super) fn resolve_action(id: &str, slots: &SlotLeafIds) -> Option<TrayAction> {
+    if let Some(slot) = id
+        .strip_prefix(AGENT_SLOT_PREFIX)
+        .and_then(|s| s.parse::<usize>().ok())
+    {
+        return slots
+            .lock()
+            .ok()?
+            .get(slot)
+            .copied()
+            .map(|leaf_id| TrayAction::RevealPane { leaf_id });
+    }
+    super::action_from_id(id)
+}
 
 // TrackPopupMenu runs a nested message loop. A refresh dispatched inside it
 // must not retire the menu or its bitmaps while Windows is still drawing it.
@@ -32,13 +59,13 @@ pub(super) fn tracking_popup() -> bool {
 type AvatarKey = (CLIAgent, AgentStatus);
 
 #[derive(Default)]
-pub(super) struct Avatars {
+struct Avatars {
     bitmaps: Vec<(AvatarKey, Bitmap)>,
 }
 
 impl Avatars {
     // Only the agent type and status affect the pixels. Share across sessions
-    // and rebuilds, keeping at most four states per active agent type.
+    // and updates, keeping at most four states per active agent type.
     fn bitmap(&mut self, key: AvatarKey) -> Option<HBITMAP> {
         if let Some((_, bitmap)) = self.bitmaps.iter().find(|(k, _)| *k == key) {
             return Some(bitmap.0);
@@ -49,31 +76,305 @@ impl Avatars {
         Some(handle)
     }
 
-    pub(super) fn attach(&mut self, menu: &Menu, key: AvatarKey) {
-        let Some(bitmap) = self.bitmap(key) else {
-            return; // The text command is already usable.
+    fn set_item_bitmap(&mut self, menu: &Menu, position: u32, key: Option<AvatarKey>) -> bool {
+        let hbitmap = match key {
+            Some(key) => {
+                let Some(bitmap) = self.bitmap(key) else {
+                    return false;
+                };
+                bitmap
+            }
+            None => ptr::null_mut(),
         };
         let popup = menu.hpopupmenu() as _;
         let info = MENUITEMINFOW {
             cbSize: size_of::<MENUITEMINFOW>() as u32,
             fMask: MIIM_BITMAP,
-            hbmpItem: bitmap,
+            hbmpItem: hbitmap,
             ..Default::default()
         };
-        // The popup belongs to menu and the last item is the row just
-        // appended. Use its position to avoid depending on muda's internal IDs.
-        let count = unsafe { GetMenuItemCount(popup) };
-        if count <= 0 || unsafe { SetMenuItemInfoW(popup, (count - 1) as u32, 1, &info) } == 0 {
+        if unsafe { SetMenuItemInfoW(popup, position, 1, &info) } == 0 {
             log::warn!(
                 "could not attach tray avatar: {}",
                 std::io::Error::last_os_error()
             );
+            return false;
         }
+        true
     }
 
-    pub(super) fn retain_agents(&mut self, snap: &TraySnapshot) {
+    fn retain_agents(&mut self, snap: &TraySnapshot) {
         self.bitmaps
             .retain(|((agent, _), _)| snap.agents.iter().any(|row| row.agent == *agent));
+    }
+}
+
+struct AgentSlot {
+    item: MenuItem,
+    text: String,
+    attached: Option<AvatarKey>,
+}
+
+pub(super) struct TrayMenu {
+    // Drop Menu (and its HMENU/hpopupmenu) before `avatars` frees borrowed HBITMAPs.
+    menu: Menu,
+    show: MenuItem,
+    _top_sep: PredefinedMenuItem,
+    agent_sep: PredefinedMenuItem,
+    has_agent_sep: bool,
+    notify_sub: Submenu,
+    notify_items: [(NotifyMode, CheckMenuItem); 3],
+    settings: MenuItem,
+    updates: MenuItem,
+    _bottom_sep: PredefinedMenuItem,
+    quit: MenuItem,
+    slots: Vec<AgentSlot>,
+    active_agents: usize,
+    slot_leaf_ids: SlotLeafIds,
+    notify_mode: Option<NotifyMode>,
+    locale: &'static str,
+    avatars: Avatars,
+}
+
+fn notify_label(mode: NotifyMode) -> &'static str {
+    match mode {
+        NotifyMode::Never => t(L10nKey::NotifyModeNever),
+        NotifyMode::Unfocused => t(L10nKey::NotifyModeUnfocused),
+        NotifyMode::Always => t(L10nKey::NotifyModeAlways),
+    }
+}
+
+impl TrayMenu {
+    pub(super) fn new() -> (Self, SlotLeafIds) {
+        let menu = Menu::new();
+        let show = MenuItem::with_id("show", t(L10nKey::TrayShowHitty), true, None);
+        let top_sep = PredefinedMenuItem::separator();
+        let agent_sep = PredefinedMenuItem::separator();
+        let notify_sub = Submenu::new(t(L10nKey::TrayNotifications), true);
+        let notify_items = [
+            (
+                NotifyMode::Never,
+                CheckMenuItem::with_id(
+                    "notify:never",
+                    notify_label(NotifyMode::Never),
+                    true,
+                    false,
+                    None,
+                ),
+            ),
+            (
+                NotifyMode::Unfocused,
+                CheckMenuItem::with_id(
+                    "notify:unfocused",
+                    notify_label(NotifyMode::Unfocused),
+                    true,
+                    false,
+                    None,
+                ),
+            ),
+            (
+                NotifyMode::Always,
+                CheckMenuItem::with_id(
+                    "notify:always",
+                    notify_label(NotifyMode::Always),
+                    true,
+                    false,
+                    None,
+                ),
+            ),
+        ];
+        for (_, item) in &notify_items {
+            if let Err(e) = notify_sub.append(item) {
+                log::warn!("tray submenu item failed to append: {e}");
+            }
+        }
+        let settings = MenuItem::with_id("settings", t(L10nKey::AppMenuSettings), true, None);
+        let updates = MenuItem::with_id("updates", t(L10nKey::AppMenuCheckForUpdates), true, None);
+        let bottom_sep = PredefinedMenuItem::separator();
+        let quit = MenuItem::with_id("quit", t(L10nKey::AppMenuQuit), true, None);
+
+        for item in [
+            &show as &dyn tray_icon::menu::IsMenuItem,
+            &top_sep,
+            &notify_sub,
+            &settings,
+            &updates,
+            &bottom_sep,
+            &quit,
+        ] {
+            if let Err(e) = menu.append(item) {
+                log::warn!("tray menu item failed to append: {e}");
+            }
+        }
+
+        let slot_leaf_ids = Arc::new(Mutex::new(Vec::new()));
+        let tray_menu = Self {
+            menu,
+            show,
+            _top_sep: top_sep,
+            agent_sep,
+            has_agent_sep: false,
+            notify_sub,
+            notify_items,
+            settings,
+            updates,
+            _bottom_sep: bottom_sep,
+            quit,
+            slots: Vec::new(),
+            active_agents: 0,
+            slot_leaf_ids: slot_leaf_ids.clone(),
+            notify_mode: None,
+            locale: crate::ui::i18n::current_locale(),
+            avatars: Avatars::default(),
+        };
+        (tray_menu, slot_leaf_ids)
+    }
+
+    pub(super) fn menu_clone(&self) -> Menu {
+        self.menu.clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn menu(&self) -> &Menu {
+        &self.menu
+    }
+
+    pub(super) fn sync(&mut self, snap: &TraySnapshot) {
+        let locale = if snap.locale.is_empty() {
+            crate::ui::i18n::current_locale()
+        } else {
+            snap.locale
+        };
+        if self.locale != locale {
+            self.show.set_text(t(L10nKey::TrayShowHitty));
+            self.settings.set_text(t(L10nKey::AppMenuSettings));
+            self.updates.set_text(t(L10nKey::AppMenuCheckForUpdates));
+            self.quit.set_text(t(L10nKey::AppMenuQuit));
+            for (mode, item) in &self.notify_items {
+                item.set_text(notify_label(*mode));
+            }
+            let notify_text = t(L10nKey::TrayNotifications);
+            self.notify_sub.set_text(notify_text);
+            // muda 0.19.3 truncates a submenu HMENU to u32 in Submenu::set_text,
+            // so update the popup label by position on Win64 directly.
+            let notify_pos =
+                (AGENT_START + self.active_agents + usize::from(self.has_agent_sep)) as u32;
+            let mut wide: Vec<u16> = notify_text
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let info = MENUITEMINFOW {
+                cbSize: size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_STRING,
+                dwTypeData: wide.as_mut_ptr(),
+                ..Default::default()
+            };
+            let popup = self.menu.hpopupmenu() as _;
+            if unsafe { SetMenuItemInfoW(popup, notify_pos, 1, &info) } == 0 {
+                log::warn!(
+                    "could not update tray notifications label: {}",
+                    std::io::Error::last_os_error()
+                );
+            }
+            self.locale = locale;
+        }
+
+        if self.notify_mode != Some(snap.notify_mode) {
+            for (mode, item) in &self.notify_items {
+                item.set_checked(*mode == snap.notify_mode);
+            }
+            self.notify_mode = Some(snap.notify_mode);
+        }
+
+        let desired = snap.agents.len();
+        if self.active_agents > desired {
+            for idx in (desired..self.active_agents).rev() {
+                let slot = &mut self.slots[idx];
+                if let Err(e) = self.menu.remove(&slot.item) {
+                    log::warn!("tray agent item failed to remove: {e}");
+                }
+                slot.attached = None;
+            }
+            self.active_agents = desired;
+            if desired == 0 && self.has_agent_sep {
+                if let Err(e) = self.menu.remove(&self.agent_sep) {
+                    log::warn!("tray agent separator failed to remove: {e}");
+                } else {
+                    self.has_agent_sep = false;
+                }
+            }
+        }
+        if desired > self.active_agents {
+            if !self.has_agent_sep {
+                if let Err(e) = self
+                    .menu
+                    .insert(&self.agent_sep, AGENT_START + self.active_agents)
+                {
+                    log::warn!("tray agent separator failed to insert: {e}");
+                } else {
+                    self.has_agent_sep = true;
+                }
+            }
+            for idx in self.active_agents..desired {
+                if idx == self.slots.len() {
+                    self.slots.push(AgentSlot {
+                        item: MenuItem::with_id(
+                            format!("{AGENT_SLOT_PREFIX}{idx}"),
+                            "",
+                            true,
+                            None,
+                        ),
+                        text: String::new(),
+                        attached: None,
+                    });
+                }
+                let label = super::agent_row_label(&snap.agents[idx]);
+                let slot = &mut self.slots[idx];
+                if slot.text != label {
+                    slot.item.set_text(&label);
+                    slot.text = label;
+                }
+                if let Err(e) = self.menu.insert(&slot.item, AGENT_START + idx) {
+                    log::warn!("tray agent item failed to insert: {e}");
+                    break;
+                }
+                self.active_agents += 1;
+            }
+        }
+
+        for (idx, row) in snap.agents.iter().take(self.active_agents).enumerate() {
+            let slot = &mut self.slots[idx];
+            let label = super::agent_row_label(row);
+            if slot.text != label {
+                slot.item.set_text(&label);
+                slot.text = label;
+            }
+            let key = (row.agent, row.status);
+            if slot.attached != Some(key) {
+                let pos = (AGENT_START + idx) as u32;
+                if self.avatars.set_item_bitmap(&self.menu, pos, Some(key)) {
+                    slot.attached = Some(key);
+                } else {
+                    if slot.attached.is_some() {
+                        self.avatars.set_item_bitmap(&self.menu, pos, None);
+                    }
+                    slot.attached = None;
+                }
+            }
+        }
+
+        if let Ok(mut ids) = self.slot_leaf_ids.lock() {
+            ids.clear();
+            ids.extend(
+                snap.agents
+                    .iter()
+                    .take(self.active_agents)
+                    .map(|row| row.leaf_id),
+            );
+        }
+
+        // Every removed or reassigned slot has already detached any old HBITMAP.
+        self.avatars.retain_agents(snap);
     }
 }
 

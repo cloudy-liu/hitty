@@ -1532,6 +1532,12 @@ pub fn set_locale(gui_language: &str) {
     CURRENT.store(index, Ordering::Relaxed);
 }
 
+pub fn current_locale() -> &'static str {
+    SUPPORTED_LANGUAGES
+        .get(current_locale_index())
+        .map_or(default_language_code(), |lang| lang.code)
+}
+
 pub fn t(key: L10nKey) -> &'static str {
     translate(current_locale_index(), key)
 }
