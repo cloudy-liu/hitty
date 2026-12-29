@@ -14655,6 +14655,24 @@ mod native_history_gpui_tests {
 
     #[gpui::test]
     fn codex_escape_uses_win32_after_shift_enter(cx: &mut TestAppContext) {
+        check_codex_win32_keys(cx, [DaemonMsg::Output(b"\x1b[?9001h".to_vec())]);
+    }
+
+    #[gpui::test]
+    fn codex_win32_keys_survive_a_split_snapshot(cx: &mut TestAppContext) {
+        check_codex_win32_keys(
+            cx,
+            [
+                DaemonMsg::Snapshot(b"\x1b[?90".to_vec()),
+                DaemonMsg::Snapshot(b"01hhistory".to_vec()),
+            ],
+        );
+    }
+
+    fn check_codex_win32_keys(
+        cx: &mut TestAppContext,
+        frames: impl IntoIterator<Item = DaemonMsg>,
+    ) {
         use crate::core::cli_agent::CLIAgent;
 
         let (window, mut daemon) = harness(cx);
@@ -14665,9 +14683,9 @@ mod native_history_gpui_tests {
         DaemonMsg::Agent(Some(CLIAgent::Codex))
             .encode(&mut daemon)
             .unwrap();
-        DaemonMsg::Output(b"\x1b[?9001h".to_vec())
-            .encode(&mut daemon)
-            .unwrap();
+        for frame in frames {
+            frame.encode(&mut daemon).unwrap();
+        }
         let mut ready = false;
         for _ in 0..200 {
             cx.run_until_parked();
