@@ -251,6 +251,11 @@ pub struct Config {
     pub sidebar_group_arrows: bool,
     #[serde(flatten, with = "sidebar_project_icons")]
     pub sidebar_project_icons: SidebarProjectIcons,
+    /// Pixel adjustments relative to the default heading and session sizes.
+    #[serde(default, deserialize_with = "de_lenient")]
+    pub sidebar_group_font_offset: i32,
+    #[serde(default, deserialize_with = "de_lenient")]
+    pub sidebar_session_font_offset: i32,
     #[serde(default = "default_true")]
     pub sidebar_diff_preview: bool,
     #[serde(default = "default_true")]
@@ -860,6 +865,8 @@ impl Default for Config {
             sidebar_grouping: SidebarGrouping::Repo,
             sidebar_group_arrows: true,
             sidebar_project_icons: SidebarProjectIcons::Auto,
+            sidebar_group_font_offset: 0,
+            sidebar_session_font_offset: 0,
             sidebar_diff_preview: true,
             sidebar_agent_status_text: true,
             sidebar_agent_names: false,
@@ -1009,6 +1016,8 @@ impl Config {
     }
 
     fn sanitize(&mut self) {
+        self.sidebar_group_font_offset = sidebar_font_offset(self.sidebar_group_font_offset);
+        self.sidebar_session_font_offset = sidebar_font_offset(self.sidebar_session_font_offset);
         if !self.font_size.is_finite() || self.font_size <= 0.0 {
             self.font_size = Config::default().font_size;
         }
@@ -1496,6 +1505,10 @@ pub const FONT_SIZE_MAX: f32 = 256.0;
 pub const LINE_HEIGHT_MIN: f32 = 0.5;
 pub const LINE_HEIGHT_MAX: f32 = 4.0;
 
+pub fn sidebar_font_offset(offset: i32) -> i32 {
+    offset.clamp(-2, 6)
+}
+
 fn default_ui_font_size() -> f32 {
     UI_FONT_SIZE_DEFAULT
 }
@@ -1752,6 +1765,29 @@ mod tests {
         assert!(!back.sidebar_agent_names);
         assert!(back.sidebar_agent_custom_icons.contains("claude"));
         assert!(!back.sidebar_agent_custom_icons.contains("codex"));
+    }
+
+    #[test]
+    fn sidebar_font_offsets_are_independent_bounded_and_persistent() {
+        let mut config: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            (
+                config.sidebar_group_font_offset,
+                config.sidebar_session_font_offset
+            ),
+            (0, 0)
+        );
+        config.sidebar_group_font_offset = -10;
+        config.sidebar_session_font_offset = 10;
+        config.sanitize();
+        let saved: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(
+            (
+                saved.sidebar_group_font_offset,
+                saved.sidebar_session_font_offset
+            ),
+            (-2, 6)
+        );
     }
 
     #[test]

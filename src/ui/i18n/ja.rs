@@ -667,6 +667,14 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsSidebarGroupArrowsDesc => {
             "見出しの右側に矢印を表示します。オフでも見出しはクリックできます。スクラッチには常に矢印が表示されます。"
         }
+        L10nKey::SettingsSidebarGroupFont => "サイドバーのプロジェクト文字サイズ",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "プロジェクト名と件数の文字サイズをピクセル単位で調整します。0 が標準です。"
+        }
+        L10nKey::SettingsSidebarSessionFont => "サイドバーのセッション文字サイズ",
+        L10nKey::SettingsSidebarSessionFontDesc => {
+            "タブ名、ブランチ、状態の文字サイズをピクセル単位で調整します。0 が標準です。"
+        }
         L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
         L10nKey::SettingsSidebarProjectIconsDesc => {
             "ローカルのロゴがない場合は色付きの頭文字を表示します。オフにするとフォルダを表示します。"
@@ -677,7 +685,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "サイドバーにエージェント状態テキストを表示",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "セッション名の横に実行中、入力待ち、未読の完了状態を表示します。灰色の点は状態が不明であることを示します。オフにするとアバターのバッジで示します。"
+            "セッション名の横に実行中、入力待ち、完了状態を表示します。既読になるとチェックが淡くなります。灰色の点は状態が不明であることを示します。オフにするとアバターのバッジで示します。"
         }
         L10nKey::SettingsSidebarAgentNames => "サイドバーにエージェント名を表示",
         L10nKey::SettingsSidebarAgentNamesDesc => {

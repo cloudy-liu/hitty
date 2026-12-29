@@ -689,6 +689,16 @@ fn settings_search_entries() -> &'static [SearchEntry] {
         },
         SearchEntry {
             section: WindowTabs,
+            title: SettingsSidebarGroupFont,
+            keywords: SettingsSidebarGroupFontDesc,
+        },
+        SearchEntry {
+            section: WindowTabs,
+            title: SettingsSidebarSessionFont,
+            keywords: SettingsSidebarSessionFontDesc,
+        },
+        SearchEntry {
+            section: WindowTabs,
             title: SettingsSidebarProjectIcons,
             keywords: SettingsSidebarProjectIconsDesc,
         },
@@ -6746,6 +6756,8 @@ impl HittyApp {
         let show_agent_pane_task_titles = cfg.show_agent_pane_task_titles;
         let sidebar_group_arrows = cfg.sidebar_group_arrows;
         let sidebar_project_icons = cfg.sidebar_project_icons;
+        let group_offset = cfg.sidebar_group_font_offset;
+        let session_offset = cfg.sidebar_session_font_offset;
         let sidebar_grouping_idx = match cfg.sidebar_grouping {
             crate::core::config::SidebarGrouping::Repo => 0,
             crate::core::config::SidebarGrouping::RepoOrDirectory => 1,
@@ -6948,6 +6960,52 @@ impl HittyApp {
             .checked(sidebar_diff_preview)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_diff_preview(*on, cx)))
             .into_any_element();
+        let font_control = |id: &'static str, field: fn(&mut Config) -> &mut i32, offset: i32| {
+            let button = |suffix: &'static str, label: &'static str, delta: i32| {
+                Button::new(format!("{id}-{suffix}"))
+                    .label(label)
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_config(cx, |cfg| {
+                            let value = field(cfg);
+                            *value = if delta == 0 {
+                                0
+                            } else {
+                                crate::core::config::sidebar_font_offset(*value + delta)
+                            };
+                        });
+                    }))
+            };
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(button("reset", t(L10nKey::Reset), 0))
+                .child(button("dec", "−", -1))
+                .child(
+                    div()
+                        .min_w(px(36.))
+                        .text_center()
+                        .text_sm()
+                        .child(if offset == 0 {
+                            "0".to_owned()
+                        } else {
+                            format!("{offset:+}")
+                        }),
+                )
+                .child(button("inc", "+", 1))
+                .into_any_element()
+        };
+        let group_font = font_control(
+            "sidebar-group-font",
+            |c| &mut c.sidebar_group_font_offset,
+            group_offset,
+        );
+        let session_font = font_control(
+            "sidebar-session-font",
+            |c| &mut c.sidebar_session_font_offset,
+            session_offset,
+        );
         let sidebar_group_arrows_switch = crate::ui::theme::switch("wt-sidebar-group-arrows", cx)
             .checked(sidebar_group_arrows)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_arrows(*on, cx)))
@@ -7058,6 +7116,18 @@ impl HittyApp {
                 t(L10nKey::SettingsSidebarGroupArrows),
                 t(L10nKey::SettingsSidebarGroupArrowsDesc),
                 sidebar_group_arrows_switch,
+                cx,
+            ))
+            .child(self.settings_row(
+                t(L10nKey::SettingsSidebarGroupFont),
+                t(L10nKey::SettingsSidebarGroupFontDesc),
+                group_font,
+                cx,
+            ))
+            .child(self.settings_row(
+                t(L10nKey::SettingsSidebarSessionFont),
+                t(L10nKey::SettingsSidebarSessionFontDesc),
+                session_font,
                 cx,
             ))
             .child(self.settings_row(

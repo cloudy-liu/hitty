@@ -45,14 +45,22 @@ click to open just that project. **Show group arrows** controls the arrows
 on the right independently of the icons. Headings still work with arrows off.
 Scratch always keeps its arrow.
 
+## Sidebar font sizes
+
+In **Settings → Window & Tabs**, adjust **Sidebar project font size** for
+group names and counts, or **Sidebar session font size** for titles,
+branches, times and status labels. Each click changes the size by one pixel,
+from −2 to +6 relative to the default. **Reset** restores just that row to 0.
+These controls leave terminal text and the top tab bar unchanged.
+
 ## What a row tells you
 
 <CardGroup cols={2}>
   <Card title="Who is running there" icon="robot">
     Agent sessions show a rotating blue dashed ring while working, a red
     question mark when input is needed, and a green circled check for an unread
-    result. A grey dot means the status is unknown. Idle sessions leave room
-    for the activity time. Folded projects show up to four dots and put input
+    result. The check turns grey-green when read. A grey dot means the status
+    is unknown. Idle sessions leave room for the activity time. Folded projects show up to four dots and put input
     requests first. Turn off **Show
     agent status text in sidebar** to use the avatar badge instead. See
     [status](/agents/status#the-status-symbol).
@@ -65,9 +73,9 @@ Scratch always keeps its arrow.
     [diff overlay](/git/diffs).
   </Card>
   <Card title="Whether you have looked" icon="circle-dot">
-    A finished turn you have not looked at yet keeps its ✓ until you open the
-    tab. Agent tabs also carry *Mark as Unread* in the right-click menu, once
-    there is a finished turn to mark.
+    A turn that finishes in the focused pane gets a muted ✓ immediately.
+    Opening a background result dims its ✓. Right-click the tab and choose
+    *Mark as Unread* to highlight a finished turn again.
   </Card>
   <Card title="When the session last had activity" icon="clock">
     Terminal input, new agent output, and agent events such as tool completion,
