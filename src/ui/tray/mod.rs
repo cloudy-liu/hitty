@@ -470,11 +470,11 @@ pub(crate) fn init(cx: &mut App) {
             // Taskbar reminders remain available when the tray is disabled.
             #[cfg(target_os = "windows")]
             cx.update(|cx| taskbar::update(&mut taskbar, &snap, cx));
+            if enabled && shown.as_ref() == Some(&snap) {
+                continue;
+            }
             #[cfg(target_os = "windows")]
-            if backend.is_some()
-                && (!enabled || shown.as_ref() != Some(&snap))
-                && windows_menu::tracking_popup()
-            {
+            if backend.is_some() && windows_menu::tracking_popup() {
                 // Leave shown unchanged so the next poll applies the latest state.
                 continue;
             }
@@ -513,9 +513,7 @@ pub(crate) fn init(cx: &mut App) {
                 }
                 shown = None;
             }
-            if let Some(backend) = backend.as_mut()
-                && shown.as_ref() != Some(&snap)
-            {
+            if let Some(backend) = backend.as_mut() {
                 #[cfg(target_os = "windows")]
                 backend.update(&snap, shown.as_ref());
                 #[cfg(not(target_os = "windows"))]

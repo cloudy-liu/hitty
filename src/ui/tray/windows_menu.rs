@@ -29,25 +29,27 @@ pub(super) fn tracking_popup() -> bool {
     }
 }
 
-type Key = (CLIAgent, AgentStatus);
+type AvatarKey = (CLIAgent, AgentStatus);
 
 #[derive(Default)]
-pub(super) struct Avatars(Vec<(Key, Bitmap)>);
+pub(super) struct Avatars {
+    bitmaps: Vec<(AvatarKey, Bitmap)>,
+}
 
 impl Avatars {
     // Only the agent type and status affect the pixels. Share across sessions
     // and rebuilds, keeping at most four states per active agent type.
-    fn bitmap(&mut self, key: Key) -> Option<HBITMAP> {
-        if let Some((_, bitmap)) = self.0.iter().find(|(k, _)| *k == key) {
+    fn bitmap(&mut self, key: AvatarKey) -> Option<HBITMAP> {
+        if let Some((_, bitmap)) = self.bitmaps.iter().find(|(k, _)| *k == key) {
             return Some(bitmap.0);
         }
         let bitmap = Bitmap::new(key)?;
         let handle = bitmap.0;
-        self.0.push((key, bitmap));
+        self.bitmaps.push((key, bitmap));
         Some(handle)
     }
 
-    pub(super) fn attach(&mut self, menu: &Menu, key: Key) {
+    pub(super) fn attach(&mut self, menu: &Menu, key: AvatarKey) {
         let Some(bitmap) = self.bitmap(key) else {
             return; // The text command is already usable.
         };
@@ -70,7 +72,7 @@ impl Avatars {
     }
 
     pub(super) fn retain_agents(&mut self, snap: &TraySnapshot) {
-        self.0
+        self.bitmaps
             .retain(|((agent, _), _)| snap.agents.iter().any(|row| row.agent == *agent));
     }
 }
@@ -78,7 +80,7 @@ impl Avatars {
 struct Bitmap(HBITMAP);
 
 impl Bitmap {
-    fn new((agent, status): Key) -> Option<Self> {
+    fn new((agent, status): AvatarKey) -> Option<Self> {
         // Match muda's 16px menu slot. tiny-skia already supplies premultiplied
         // alpha. A top-down 32-bit DIB needs the same pixels in BGRA order.
         const SIDE: u32 = 16;
@@ -127,7 +129,6 @@ impl Bitmap {
 
 impl Drop for Bitmap {
     fn drop(&mut self) {
-        // Each successful CreateDIBSection has a single owner.
         unsafe { DeleteObject(self.0) };
     }
 }
