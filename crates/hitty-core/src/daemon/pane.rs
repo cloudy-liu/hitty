@@ -6079,7 +6079,7 @@ mod tests {
     fn replayed_win32_mode(ring: &ReplayRing) -> Option<bool> {
         let (tx, rx) = mpsc::channel();
         ring.replay(&tx);
-        let mut scanner = crate::daemon::win32_input::Win32InputModeScanner::new();
+        let mut scanner = crate::daemon::win32_input::Win32InputModeScanner::default();
         let mut mode = None;
         for msg in rx.try_iter() {
             if let DaemonMsg::Snapshot(bytes) = msg {

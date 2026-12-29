@@ -23,10 +23,6 @@ enum State {
 const MAX_CSI: usize = 64;
 
 impl Win32InputModeScanner {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn feed(&mut self, bytes: &[u8], mut on_mode: impl FnMut(bool)) {
         if self.state == State::Text && !bytes.contains(&0x1b) {
             return;
@@ -88,7 +84,7 @@ mod tests {
 
     fn modes(bytes: &[u8]) -> Vec<bool> {
         let mut got = Vec::new();
-        Win32InputModeScanner::new().feed(bytes, |on| got.push(on));
+        Win32InputModeScanner::default().feed(bytes, |on| got.push(on));
         got
     }
 
@@ -105,7 +101,7 @@ mod tests {
 
     #[test]
     fn survives_a_split_sequence() {
-        let mut s = Win32InputModeScanner::new();
+        let mut s = Win32InputModeScanner::default();
         let mut got = Vec::new();
         s.feed(b"\x1b[?90", |on| got.push(on));
         s.feed(b"01h", |on| got.push(on));
