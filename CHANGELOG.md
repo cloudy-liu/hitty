@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.9 - 2026-12-29
+
+- Keep Windows tray commands responsive and prevent blank close-tab warnings during long sessions (cloudy-liu/hitty#100).
+- Preserve Shift+Enter in Codex when reconnecting to a Windows pane after heavy terminal output (cloudy-liu/hitty#101).
+
+See the [release notes](docs/releases/hitty-v0.5.9.md) for scope and limitations.
+
 ## v0.5.8 - 2026-12-28
 
 - Recognize projects by their icons and spot sessions that need input, even when a project is folded (cloudy-liu/hitty#98).
