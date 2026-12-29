@@ -19,7 +19,14 @@
 
 </div>
 
-Hitty 把 shell、编码 Agent 和项目上下文放在一起。启动 Agent、检查代码改动、阅读文档、连接远程机器，都可以在当前工作台中完成。后台服务持有终端会话，关闭窗口后，正在运行的任务仍可继续。
+同时运行多个编码 Agent 时，看一眼左侧栏，就知道哪个会话在等你回复、它在哪个分支上工作。点开会话，在终端旁查看代码改动或项目文件。关掉窗口，任务仍会继续运行。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hitty/workspace-dark.png" />
+  <img src="assets/screenshots/hitty/workspace-light.png" alt="Hitty 左侧栏按项目分组。Review permissions 等待输入，Implement file tabs 正在运行，Read the results 已完成。中间是 Markdown 预览，右侧是大纲。" width="100%" />
+</picture>
+
+*在这张 Windows 实机截图中，**Review permissions** 旁的红色问号表示会话正在等你回复。[示例会话与截图说明](assets/screenshots/hitty/README.md)。*
 
 ## 快速开始
 
@@ -36,24 +43,30 @@ Hitty 把 shell、编码 Agent 和项目上下文放在一起。启动 Agent、�
 
 Windows 包未签名；macOS 使用 ad-hoc 签名，尚未公证，系统可能阻止首次启动。Linux 压缩包需要[安装文档](docs/getting-started/installation.mdx)中列出的系统库。每次发布均附带 `checksums.txt`。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hitty/workspace-dark.png" />
-  <img src="assets/screenshots/hitty/workspace-light.png" alt="Hitty 工作台：Agent 状态、项目分组、文档标签、Markdown 预览及标题大纲" width="100%" />
-</picture>
-
-*Hitty 的 Windows 原生窗口截图。Agent 状态使用受控演示事件，不发起真实 Agent 请求。[截图说明](assets/screenshots/hitty/README.md)。*
-
 ## 核心能力
+
+### 从左侧栏找到需要回复的会话
+
+把常用项目置顶，其他项目可以折叠。本地项目可以显示自己的图标。想统一显示文件夹时，关闭「设置 → 窗口与标签页 → 使用项目图标」即可。会话状态显示在标题右侧，Agent 图标和 Git 分支在下一行。
+
+| 侧边栏标记 | 含义 |
+| --- | --- |
+| 红色问号 · **需要输入** | Agent 在等你回答问题或批准操作。 |
+| 蓝色圆环 · **运行中** | Agent 正在处理任务。 |
+| 绿色对勾 · **已完成** | 这一轮已有结果，你还没查看。 |
+| 灰色圆点 | Hitty 已识别出 Agent，暂时还没收到状态。 |
+
+折叠项目后，项目名旁最多显示四个状态点。需要输入的会话排在最前面，即使其他任务还在运行，也能看到红点。
 
 ### 窗口关闭，工作继续
 
 后台服务持有 shell 和运行中的进程。关闭后重新打开窗口，可以接回原来的会话。服务或电脑重启后，Hitty 会恢复保存的工作区和终端屏幕，并在已知会话 ID 时恢复受支持的 Agent 对话。电脑重启不会让原来的 shell 进程继续运行。
 
-通过标签页、分屏、项目分组、置顶和折叠组织工作，并保留布局。[工作区与面板](docs/getting-started/concepts.mdx) · [标签与分屏](docs/window/tabs-and-splits.mdx)
+Hitty 会记住[工作区布局](docs/getting-started/concepts.mdx)，包括[标签页和分屏](docs/window/tabs-and-splits.mdx)。
 
-### 看清哪个 Agent 需要你
+### 跟进多个窗格里的 Agent
 
-识别 Claude Code、Codex、Gemini、Cursor、OpenCode 等编码 Agent。每个面板显示工作中、等待输入、空闲或结果未读等状态。桌面通知、托盘提醒和声音让你不必一直盯着终端。
+Hitty 能识别 Claude Code、Codex、Gemini、Cursor、OpenCode 等编码 Agent。切换到其他应用后，也能通过桌面通知、托盘提醒和声音了解任务进展。
 
 Agent 窗格在终端上方显示名称。在“设置 → 窗口与标签页”中开启任务标题后，还能看到 Agent 写入的当前任务名称。桌面通知也会优先使用来源 Agent 的任务标题。
 
@@ -67,11 +80,13 @@ Agent 窗格在终端上方显示名称。在“设置 → 窗口与标签页”
 
 ### 在终端旁阅读、编辑和审查
 
-用文档标签同时打开多个文件，各自保留编辑内容和预览模式。Markdown 预览支持 Mermaid 图表、缩放和平移、代码复制、front matter 与自定义阅读主题。本地 HTML 在 Windows 上使用 WebView2，在 macOS 上使用 WKWebView；Linux 使用源码视图。
+用文档标签同时打开多个文件，各自保留编辑内容和预览模式。Markdown 预览支持 Mermaid 图表、代码复制、front matter 和自定义阅读主题。双击独立成行的图片可以放大，再用鼠标拖动查看细节。
 
-浏览文件、搜索源码、以并排或统一布局查看 Git diff、阅读提交历史、管理 worktree。需要专注阅读时，可以把文档展开到整个工作区，再恢复原布局。
+本地 HTML 预览在 Windows 上使用 WebView2，在 macOS 上使用 WKWebView。这两个平台可以直接预览超过 4 MiB 的报告，但不能编辑源码。Linux 只提供源码视图，文件大小上限为 4 MiB。
 
-右侧面板在终端和文档旁提供信息、大纲、Git 和文件四种视图。大纲列出文档标题、Agent 对话轮次或记录下来的 shell 命令，点击即可跳转。面板展开时，打开含两个及以上标题的 Markdown 预览会自动显示它的大纲；文档关闭后回到你原先选择的视图。[Markdown 主题](docs/customization/markdown-themes.mdx) · [Git 审查](docs/git/source-control.mdx) · [右侧面板](docs/window/side-panel.mdx)
+从「文件」视图把一个或多个本地文件拖到浏览器或编辑器，原文件会保留在原处。悬停即可查看完整的文件名或文件夹名。你也可以搜索源码、查看并排或统一布局的 Git diff、阅读提交历史和管理 worktree。
+
+右侧面板提供信息、大纲、Git 和文件四种视图。大纲可以跳转到文档标题、Agent 对话轮次或记录下来的 shell 命令。面板展开时，预览含两个及以上标题的 Markdown 文档会自动显示大纲，并随滚动高亮当前章节。关闭文档后，面板回到原先的视图。[Markdown 主题](docs/customization/markdown-themes.mdx) · [Git 审查](docs/git/source-control.mdx) · [右侧面板](docs/window/side-panel.mdx)
 
 <table>
   <tr>

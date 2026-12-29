@@ -1,12 +1,12 @@
 # Hitty product screenshots
 
-Refreshed on November 12, 2026 from `main` at `0a9dedc` on Windows using the existing
+Refreshed on December 29, 2026 from the v0.5.9 candidate at `10f4d80` on Windows using the existing
 `prepare-readme-captures.py` document scenes and `capture-native-window.ps1`
 PrintWindow harness. All four refreshed PNGs were inspected. No image is
 composited, retouched, or generated; no pointer appears in the captures.
 
-The viewport is 1380 by 760 logical pixels at 175% display scale. The native
-frame is 2419 by 1332 pixels. Separate temporary configuration directories and
+The viewport is 1380 by 760 logical pixels at 200% display scale. The native
+frame is 2764 by 1522 pixels. Separate temporary configuration directories and
 a throwaway Git repository provide a reproducible workspace.
 
 | Image | Content |
@@ -24,7 +24,9 @@ The opt-in fixture exits before normal application startup and hook refresh.
 `captures.json` records source revision, binary digest, exact scene settings,
 readiness, capture output, and each PNG digest. The documentation homepage uses
 byte-identical copies of the light and dark workspace images.
-The source and HTML scenes explicitly select Files; Markdown follows its outline.
+The sample project uses Hitty’s app icon. The sidebar shows the status beside
+each session title and the agent icon beside the Git branch. The source and HTML
+scenes select Files. Markdown follows the active section in Outline.
 
 Reproduce with a new scratch directory:
 

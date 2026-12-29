@@ -1,0 +1,217 @@
+{
+  "source_commit": "0a9dedcd5e2aab59f4c72b259b873620348318c7",
+  "binary_sha256": "8526a59807ab80d756bda4f7def3100002bf769e2db9c612e0aa0c7e9dcaf1bb",
+  "method": "Windows PrintWindow, isolated document fixture, synthetic pointer at (1, 1)",
+  "scenes": [
+    {
+      "name": "workspace-light",
+      "options": {
+        "root": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty",
+        "files": [
+          "README.md",
+          "src/settings.rs",
+          "overview.html"
+        ],
+        "output": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\workspace-light.ready.json",
+        "active": 0,
+        "preview": true,
+        "width": 1380,
+        "height": 760,
+        "dark": false,
+        "dock": false,
+        "readme": true,
+        "hover_at": [
+          1,
+          1
+        ],
+        "hold_seconds": 600
+      },
+      "native": {
+        "ready": true,
+        "title": "hitty document acceptance",
+        "os": "windows",
+        "scale_factor": 2.0,
+        "width": 1380.0,
+        "height": 760.0,
+        "dark": false,
+        "dock": false,
+        "right_panel": false,
+        "readme": true,
+        "history": false,
+        "history_width": null,
+        "history_height": null,
+        "history_profile": null,
+        "history_commits": null,
+        "files": [
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\README.md",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\src\\settings.rs",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\overview.html"
+        ],
+        "active": "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\README.md",
+        "preview": true,
+        "open_files": 3,
+        "capture": "No GPU image requested"
+      },
+      "capture": "hwnd=3410354 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=192268",
+      "sha256": "b155ff25e465473ad485a514b59d36d233478bb17bc541a1e6eea7b6ae481806"
+    },
+    {
+      "name": "workspace-dark",
+      "options": {
+        "root": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty",
+        "files": [
+          "README.md",
+          "src/settings.rs",
+          "overview.html"
+        ],
+        "output": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\workspace-dark.ready.json",
+        "active": 0,
+        "preview": true,
+        "width": 1380,
+        "height": 760,
+        "dark": true,
+        "dock": false,
+        "readme": true,
+        "hover_at": [
+          1,
+          1
+        ],
+        "hold_seconds": 600
+      },
+      "native": {
+        "ready": true,
+        "title": "hitty document acceptance",
+        "os": "windows",
+        "scale_factor": 2.0,
+        "width": 1380.0,
+        "height": 760.0,
+        "dark": true,
+        "dock": false,
+        "right_panel": false,
+        "readme": true,
+        "history": false,
+        "history_width": null,
+        "history_height": null,
+        "history_profile": null,
+        "history_commits": null,
+        "files": [
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\README.md",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\src\\settings.rs",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\overview.html"
+        ],
+        "active": "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\README.md",
+        "preview": true,
+        "open_files": 3,
+        "capture": "No GPU image requested"
+      },
+      "capture": "hwnd=3475890 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=193045",
+      "sha256": "ab640b9abf5d7db0a78f57a603d4224d173048215d62830d3d93e758468e82d6"
+    },
+    {
+      "name": "editor-light",
+      "options": {
+        "root": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty",
+        "files": [
+          "README.md",
+          "src/settings.rs",
+          "overview.html"
+        ],
+        "output": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\editor-light.ready.json",
+        "active": 1,
+        "preview": false,
+        "width": 1380,
+        "height": 760,
+        "dark": false,
+        "dock": false,
+        "readme": true,
+        "hover_at": [
+          1,
+          1
+        ],
+        "hold_seconds": 600,
+        "panel_mode": "files"
+      },
+      "native": {
+        "ready": true,
+        "title": "hitty document acceptance",
+        "os": "windows",
+        "scale_factor": 2.0,
+        "width": 1380.0,
+        "height": 760.0,
+        "dark": false,
+        "dock": false,
+        "right_panel": false,
+        "readme": true,
+        "history": false,
+        "history_width": null,
+        "history_height": null,
+        "history_profile": null,
+        "history_commits": null,
+        "files": [
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\README.md",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\src\\settings.rs",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\overview.html"
+        ],
+        "active": "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\src\\settings.rs",
+        "preview": false,
+        "open_files": 3,
+        "capture": "No GPU image requested"
+      },
+      "capture": "hwnd=3541426 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=151143",
+      "sha256": "0e72bcc8b4ec938fee4384d007c41cd4bc5cf38619036937b9e13abed138a5cc"
+    },
+    {
+      "name": "html-preview-light",
+      "options": {
+        "root": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty",
+        "files": [
+          "README.md",
+          "src/settings.rs",
+          "overview.html"
+        ],
+        "output": "D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\html-preview-light.ready.json",
+        "active": 2,
+        "preview": true,
+        "width": 1380,
+        "height": 760,
+        "dark": false,
+        "dock": false,
+        "readme": true,
+        "hover_at": [
+          1,
+          1
+        ],
+        "hold_seconds": 600,
+        "panel_mode": "files"
+      },
+      "native": {
+        "ready": true,
+        "title": "hitty document acceptance",
+        "os": "windows",
+        "scale_factor": 2.0,
+        "width": 1380.0,
+        "height": 760.0,
+        "dark": false,
+        "dock": false,
+        "right_panel": false,
+        "readme": true,
+        "history": false,
+        "history_width": null,
+        "history_height": null,
+        "history_profile": null,
+        "history_commits": null,
+        "files": [
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\README.md",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\src\\settings.rs",
+          "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\overview.html"
+        ],
+        "active": "\\\\?\\D:\\gh-prj\\hitty\\target\\readme-1229\\final-scenes\\hitty\\overview.html",
+        "preview": true,
+        "open_files": 3,
+        "capture": "No GPU image requested"
+      },
+      "capture": "hwnd=3606962 client=2760x1520 frame=2764x1522 printwindow=True pointer=move=1,1 size=192798",
+      "sha256": "afe7dbf104478c132abbf69e895060ce8d12b5de8e5a21f8571b60d538e475b1"
+    }
+  ]
+}

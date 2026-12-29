@@ -16,6 +16,7 @@ def main():
     for directory in ("src", "docs", "archive"):
         (project / directory).mkdir(parents=True)
     for source, target in (
+        ("assets/app-icon.svg", "app-icon.svg"),
         ("docs/examples/workbench-tour.md", "README.md"),
         ("tests/fixtures/document-tabs/src/settings.rs", "src/settings.rs"),
         ("tests/fixtures/document-tabs/overview.html", "overview.html"),
@@ -61,6 +62,7 @@ def main():
             "dark": dark,
             "dock": False,
             "readme": True,
+            "hover_at": [1, 1],
             "hold_seconds": 600,
         }
         # Show the default outline follow for Markdown; keep project navigation
