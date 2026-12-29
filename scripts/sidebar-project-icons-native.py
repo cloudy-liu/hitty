@@ -26,6 +26,7 @@ SCENES = (
     "en-light", "en-dark-hover", "zh-CN-light-collapsed", "zh-CN-dark",
     "en-light-narrow", "en-dark-folder", "zh-CN-light-hidden",
 )
+UPGRADE_SCENES = ("en-dark-v058", "en-dark-manual")
 CODEX_SCENE = "en-light-codex"
 PROMPT = "Review the Git changes"
 
@@ -84,6 +85,11 @@ def scene(args, profile, name, provider=None):
     if name.endswith(("-folder", "-hidden")):
         config["sidebar_group_folders"] = name.endswith("-folder")
         config["sidebar_group_arrows"] = False
+    if name in UPGRADE_SCENES:
+        config["sidebar_project_icons"] = "folder"
+        config["sidebar_group_arrows"] = False
+        if name == "en-dark-manual":
+            config["sidebar_project_icon_mode"] = "folder"
     if provider:
         home = profile / ".codex"
         home.mkdir()
@@ -122,13 +128,13 @@ def scene(args, profile, name, provider=None):
         command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                    str(ROOT / "scripts/capture-native-window.ps1"),
                    "-ProcId", str(process.pid), "-Out", str(destination),
-                   "-MoveTo", ",".join(str(round(v * 1.75)) for v in point), "-SettleMs", "900"]
+                   "-MoveTo", ",".join(str(round(v * args.scale)) for v in point), "-SettleMs", "900"]
         if click:
             command.append("-Click")
         result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=30)
         print(name + suffix, result.stdout.strip(), flush=True)
-        if "client=1925x1225" not in result.stdout:
-            raise RuntimeError("Expected a 1100 × 700 client at 175% display scaling")
+        if f"client={round(1100 * args.scale)}x{round(700 * args.scale)} " not in result.stdout:
+            raise RuntimeError(f"Expected a 1100 × 700 client at {args.scale:.0%} display scaling")
 
     with (profile / "app.log").open("wb") as log:
         process = subprocess.Popen([args.bin_dir / "hitty-app.exe", "--config-dir", profile],
@@ -181,7 +187,8 @@ def main():
     parser.add_argument("--stage", choices=("before", "after"), required=True)
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, default=ROOT / "docs/testing/images/sidebar-project-icons")
-    parser.add_argument("--scene", choices=(*SCENES, CODEX_SCENE), action="append", help="Repeat to capture a subset")
+    parser.add_argument("--scene", choices=(*SCENES, *UPGRADE_SCENES, CODEX_SCENE), action="append", help="Repeat to capture a subset")
+    parser.add_argument("--scale", type=float, default=1.75, help="Display scale, e.g. 2 for 200%")
     parser.add_argument("--codex-bin", type=Path)
     args = parser.parse_args()
     args.bin_dir = args.bin_dir.resolve(strict=True)
