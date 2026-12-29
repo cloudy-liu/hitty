@@ -2049,6 +2049,10 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SidebarCollapseOthers => "他を折りたたむ",
         L10nKey::SidebarCollapseAll => "すべて折りたたむ",
         L10nKey::SidebarExpandAll => "すべて展開",
+        L10nKey::SidebarHoverSshDisconnected => "SSH 接続が切断されました",
+        L10nKey::SidebarHoverWorktree => "ワークツリー",
+        L10nKey::SidebarHoverPanes => "{count} ペイン",
+        L10nKey::SidebarHoverDocuments => "{count} ドキュメント",
         L10nKey::TabContextCloseTab => "タブを閉じる",
         L10nKey::TabContextCloseTabsBelow => "下のタブを閉じる",
         L10nKey::AppAgentHooksOpFailed => "失敗: {error}",
@@ -2196,6 +2200,10 @@ pub fn translate_variant_ja(key: L10nKey, branch: &'static str) -> Option<&'stat
         (L10nKey::WindowDeleteShells, "other") => {
             "{count} 個の実行中シェルが終了し、レイアウトが消去されます"
         }
+        (L10nKey::SidebarHoverPanes, "one") => "1 ペイン",
+        (L10nKey::SidebarHoverPanes, "other") => "{count} ペイン",
+        (L10nKey::SidebarHoverDocuments, "one") => "1 ドキュメント",
+        (L10nKey::SidebarHoverDocuments, "other") => "{count} ドキュメント",
         _ => return None,
     };
     Some(res)

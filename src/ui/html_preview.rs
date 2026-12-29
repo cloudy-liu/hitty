@@ -272,6 +272,15 @@ impl HtmlPreview {
         self.evaluate(script, cx)
     }
 
+    #[cfg(windows)]
+    pub(crate) fn set_extra_tooltip_bounds(
+        &self,
+        bounds: Option<gpui::Bounds<gpui::Pixels>>,
+        cx: &App,
+    ) {
+        self.tooltips.set_extra(bounds, cx);
+    }
+
     #[cfg(all(windows, feature = "markdown-visual-tests"))]
     pub(crate) fn tooltip_footprint(&self) -> Option<gpui::Bounds<gpui::Pixels>> {
         self.tooltips.footprint()

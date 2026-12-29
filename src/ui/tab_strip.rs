@@ -1340,6 +1340,34 @@ impl HittyApp {
         claude_icon: &Option<gpui::ImageSource>,
         cx: &App,
     ) -> gpui::AnyElement {
+        self.tab_avatar_inner(id, avatar, indicator, size, ssh, claude_icon, true, cx)
+    }
+
+    pub(crate) fn tab_avatar_bare(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        avatar: TabAvatar,
+        indicator: Option<crate::ui::status_indicator::StatusIndicator>,
+        size: f32,
+        ssh: bool,
+        claude_icon: &Option<gpui::ImageSource>,
+        cx: &App,
+    ) -> gpui::AnyElement {
+        self.tab_avatar_inner(id, avatar, indicator, size, ssh, claude_icon, false, cx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tab_avatar_inner(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        avatar: TabAvatar,
+        indicator: Option<crate::ui::status_indicator::StatusIndicator>,
+        size: f32,
+        ssh: bool,
+        claude_icon: &Option<gpui::ImageSource>,
+        with_tooltip: bool,
+        cx: &App,
+    ) -> gpui::AnyElement {
         let base = div()
             .id(id)
             .relative()
@@ -1427,7 +1455,7 @@ impl HittyApp {
                         ),
                 )
             })
-            .when_some(tooltip, |avatar, tip| {
+            .when_some(tooltip.filter(|_| with_tooltip), |avatar, tip| {
                 avatar.tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })

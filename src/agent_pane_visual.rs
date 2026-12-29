@@ -43,6 +43,8 @@ struct Options {
     #[serde(default)]
     sidebar_status_fixture: bool,
     #[serde(default)]
+    sidebar_hover_card_fixture: bool,
+    #[serde(default)]
     dark: bool,
     #[serde(default)]
     zoom: bool,
@@ -377,6 +379,15 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                                         } else {
                                             AgentStatus::Working
                                         },
+                                        message: (options.sidebar_hover_card_fixture && index == 0)
+                                            .then(|| {
+                                                if cx.global::<Config>().gui_language == "zh-CN" {
+                                                    "使用 SQLite 还是 PostgreSQL 存储会话？"
+                                                } else {
+                                                    "Use SQLite or PostgreSQL for session storage?"
+                                                }
+                                                .to_string()
+                                            }),
                                         rich: true,
                                         ..Default::default()
                                     }))
@@ -394,8 +405,29 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                             let leaf =
                                 |v: &Entity<TerminalView>| Pane::leaf(PaneSlot::Ready(v.clone()));
                             if sidebar_activity {
-                                app.tabs
-                                    .extend(views.iter().map(|view| Tab::new(leaf(view))));
+                                if options.sidebar_hover_card_fixture {
+                                    let (extra_view, mut extra_stream) =
+                                        quiet_test_pane(99, window, cx);
+                                    DaemonMsg::Cwd(options.output.with_file_name("hitty"))
+                                        .encode(&mut extra_stream)
+                                        .unwrap();
+                                    DaemonMsg::Output(b"PS D:\\gh-prj\\hitty> \r\n".to_vec())
+                                        .encode(&mut extra_stream)
+                                        .unwrap();
+                                    streams.push(extra_stream);
+                                    let first = Pane::split_node(
+                                        Axis::Horizontal,
+                                        0.5,
+                                        leaf(&views[0]),
+                                        leaf(&extra_view),
+                                    );
+                                    app.tabs.push(Tab::new(first));
+                                    app.tabs
+                                        .extend(views.iter().skip(1).map(|view| Tab::new(leaf(view))));
+                                } else {
+                                    app.tabs
+                                        .extend(views.iter().map(|view| Tab::new(leaf(view))));
+                                }
                                 app.focus_active(window, cx);
                                 cx.notify();
                                 return;

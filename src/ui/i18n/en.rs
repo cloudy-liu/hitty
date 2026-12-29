@@ -1975,6 +1975,10 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SidebarCollapseOthers => "Collapse Others",
         L10nKey::SidebarCollapseAll => "Collapse All",
         L10nKey::SidebarExpandAll => "Expand All",
+        L10nKey::SidebarHoverSshDisconnected => "SSH connection disconnected",
+        L10nKey::SidebarHoverWorktree => "Worktree",
+        L10nKey::SidebarHoverPanes => "{count} panes",
+        L10nKey::SidebarHoverDocuments => "{count} documents",
         L10nKey::TabContextCloseTab => "Close Tab",
         L10nKey::TabContextCloseTabsBelow => "Close Tabs Below",
         L10nKey::AppAgentHooksOpFailed => "Failed: {error}",
@@ -2129,6 +2133,10 @@ pub fn translate_variant_en(key: L10nKey, branch: &'static str) -> Option<&'stat
         (L10nKey::WindowDeleteShells, "other") => {
             "{count} running shells will be ended and the layout forgotten."
         }
+        (L10nKey::SidebarHoverPanes, "one") => "1 pane",
+        (L10nKey::SidebarHoverPanes, "other") => "{count} panes",
+        (L10nKey::SidebarHoverDocuments, "one") => "1 document",
+        (L10nKey::SidebarHoverDocuments, "other") => "{count} documents",
         _ => return None,
     };
     Some(res)

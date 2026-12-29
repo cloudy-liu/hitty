@@ -41,7 +41,7 @@ const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
-fn activity_label(
+pub(super) fn activity_label(
     now: &DateTime<FixedOffset>,
     at: &DateTime<FixedOffset>,
 ) -> (Option<String>, Option<i64>) {
@@ -76,7 +76,7 @@ const LEADING_ICON_CENTER: f32 = 21.;
 /// numbers the layout below is built from, not a second guess at it — a row
 /// that elides against a budget wider than it really has falls back to CSS
 /// truncation, which drops the tail this whole module exists to keep.
-mod row_metrics {
+pub(super) mod row_metrics {
     pub(super) use crate::ui::project_icons::SIZE as MARK;
 
     /// `border_r_1` on the sidebar itself.
@@ -90,24 +90,12 @@ mod row_metrics {
     pub(super) const BADGE: f32 = 20.;
     pub(super) const META_GAP: f32 = 5.;
     pub(super) const BRANCH_ICON: f32 = 12.;
-    pub(super) const TITLE_REM: f32 = 0.8125;
+    pub(in crate::ui) const TITLE_REM: f32 = 0.8125;
 
     /// What a row can spend on text, before the badge is taken out.
     pub(super) const fn text_budget(width: f32) -> f32 {
         width - BORDER - 2. * LIST_PAD - 2. * ROW_PAD
     }
-}
-
-/// What a sidebar row rendered, next to what it had to leave out, so the
-/// hover card can be built by comparison instead of deriving the same strings
-/// a second time — the two derivations have to agree, and the shortest way to
-/// guarantee that is to only ever have one.
-struct SidebarRowShown {
-    /// The elided and full title. A placeholder (`Shell 3`) uses the same
-    /// string for both.
-    title: (SharedString, SharedString),
-    branch: Option<(SharedString, SharedString, u32, u32)>,
-    cwd: Option<(SharedString, SharedString)>,
 }
 
 #[derive(Clone)]
@@ -117,21 +105,6 @@ impl Render for DragGroup {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
     }
-}
-
-/// The hover card's activity label and expanded details. Keep the data
-/// cloneable so the tooltip can rebuild its elements on each hover.
-#[derive(Clone)]
-struct SidebarInfo {
-    /// Full title, when elided or shown alongside the activity label.
-    title: Option<SharedString>,
-    activity: Option<SharedString>,
-    /// Full branch plus diff counts, when the row's branch was elided.
-    branch: Option<(SharedString, u32, u32)>,
-    /// Full working directory, when the row's second line was elided.
-    cwd: Option<SharedString>,
-    /// Remote host, which the row itself never names.
-    host: Option<SharedString>,
 }
 
 impl HittyApp {
@@ -252,6 +225,7 @@ impl HittyApp {
         // search — or hidden with its collapsed group — must leave no rectangle
         // behind for a pane to be dropped between.
         *self.sidebar_slots.borrow_mut() = vec![Bounds::default(); self.tabs.len()];
+        self.sidebar_hover_card.begin_frame();
         // Every group drops itself when its rows filter out, so a query that
         // matches nothing left the sidebar showing only its own search box.
         let mut any_rows = false;
@@ -259,6 +233,9 @@ impl HittyApp {
         let mut list = v_flex()
             .id("tab-sidebar-list")
             .track_scroll(&self.sidebar_scroll)
+            .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                this.sidebar_hover_card.dismiss_now(cx);
+            }))
             .flex_1()
             .min_h_0()
             .w_full()
@@ -538,6 +515,7 @@ impl HittyApp {
             for (slot, i) in draw_visible.into_iter().enumerate() {
                 let badge_pos = badge_pos[i];
                 let tab = &self.tabs[i];
+                let tab_id = tab.tree_id.get();
                 let is_active = i == active;
                 let row_group = SharedString::from(format!("tab-row-{i}"));
                 let agent_badge = tab.focused_agent_badge(Some(window), cx);
@@ -594,13 +572,6 @@ impl HittyApp {
                     let (label, refresh) = activity_label(&now, at);
                     next_activity_refresh = next_activity_refresh.into_iter().chain(refresh).min();
                     label
-                });
-                let activity_tooltip = activity_at.map(|_| {
-                    SharedString::from(
-                        age_label
-                            .as_deref()
-                            .unwrap_or_else(|| t(L10nKey::ScmTimeNow)),
-                    )
                 });
                 // A read completion is idle and gives the trailing slot back to time.
                 let meta_gap = row_metrics::META_GAP;
@@ -700,7 +671,7 @@ impl HittyApp {
                             .debug_selector(move || format!("sidebar-tab-avatar-{i}"))
                             .flex_shrink_0()
                             .w(px(avatar_width))
-                            .child(self.tab_avatar(
+                            .child(self.tab_avatar_bare(
                                 ("sidebar-avatar", i),
                                 avatar,
                                 agent_indicator.filter(|_| !show_status_text),
@@ -770,8 +741,6 @@ impl HittyApp {
                     measure_text(&window.text_system(), &font, meta_size, context)
                         + row_metrics::META_GAP
                 });
-                let mut branch_shown: Option<(SharedString, SharedString, u32, u32)> = None;
-                let mut cwd_shown = git_context.clone();
                 let meta_line = if let Some(g) = git_status {
                     let mut line = metadata.id(("sidebar-git", i)).children(
                         git_context
@@ -801,12 +770,6 @@ impl HittyApp {
                     } else {
                         SharedString::default()
                     };
-                    branch_shown = Some((
-                        shown.clone(),
-                        SharedString::from(g.branch.clone()),
-                        g.added,
-                        g.removed,
-                    ));
                     if show_branch {
                         line = line
                             .child(
@@ -870,7 +833,7 @@ impl HittyApp {
                     line.into_any_element()
                 } else {
                     // Outside a repo the metadata line carries the working directory.
-                    cwd_shown = if ssh {
+                    let cwd_shown = if ssh {
                         title.context.as_ref().map(|context| {
                             let full = SharedString::from(context.clone());
                             let shown = elide_keep_edges(
@@ -922,24 +885,10 @@ impl HittyApp {
                 let rename_input = self
                     .renaming
                     .as_ref()
-                    .filter(|r| r.tab == tab.tree_id.get())
+                    .filter(|r| r.tab == tab_id)
                     .map(|r| r.input.clone());
 
-                let shown = SidebarRowShown {
-                    title: (
-                        shown_title.clone(),
-                        full_title.unwrap_or_else(|| shown_title.clone()),
-                    ),
-                    branch: branch_shown.clone(),
-                    cwd: cwd_shown.clone(),
-                };
-                let unknown = status.is_some_and(|s| s.state == StatusIndicator::Unknown);
-                let info = self.sidebar_info(tab, window, cx, &shown, activity_tooltip, unknown);
-                // Colors are captured by value so the tooltip builder (which
-                // borrows no app state) can style the card on its own.
                 let muted = cx.theme().muted_foreground;
-                let success = cx.theme().success;
-                let danger = cx.theme().danger;
 
                 let label_region = match rename_input {
                     Some(input) => div()
@@ -960,120 +909,6 @@ impl HittyApp {
                         .flex_1()
                         .min_w_0()
                         .gap(px(2.))
-                        .when_some(info, |col, info| {
-                            col.tooltip(move |window, cx| {
-                                // `Tooltip::element` rebuilds its content on
-                                // every hover, so the captured info is cloned
-                                // per call instead of being moved out.
-                                let info = info.clone();
-                                gpui_component::tooltip::Tooltip::element(move |_window, _cx| {
-                                    let card = v_flex()
-                                        .gap_1()
-                                        // The card is the one place that
-                                        // promised the whole string, so a long
-                                        // path wraps here rather than being
-                                        // truncated a second time.
-                                        .when_some(info.title.clone(), |c, title| {
-                                            c.child(
-                                                h_flex()
-                                                    .items_baseline()
-                                                    .justify_between()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .max_w(px(420.))
-                                                            .text_size(px(title_size))
-                                                            .child(title),
-                                                    )
-                                                    .when_some(
-                                                        info.activity.clone(),
-                                                        |heading, label| {
-                                                            heading.child(
-                                                                div()
-                                                                    .flex_shrink_0()
-                                                                    .whitespace_nowrap()
-                                                                    .text_size(px(meta_size))
-                                                                    .text_color(muted)
-                                                                    .child(label),
-                                                            )
-                                                        },
-                                                    ),
-                                            )
-                                        })
-                                        .when(unknown, |card| {
-                                            card.child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(StatusIndicator::Unknown.label()),
-                                            )
-                                        })
-                                        .when_some(
-                                            info.branch.clone(),
-                                            |c, (branch, added, removed)| {
-                                                let mut line = h_flex()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(
-                                                        gpui::svg()
-                                                            .path("icons/git-branch.svg")
-                                                            .flex_shrink_0()
-                                                            .size(px(11.))
-                                                            .text_color(muted),
-                                                    )
-                                                    .child(div().child(branch));
-                                                if added > 0 {
-                                                    line = line.child(
-                                                        div()
-                                                            .text_color(success)
-                                                            .child(format!("+{added}")),
-                                                    );
-                                                }
-                                                if removed > 0 {
-                                                    line = line.child(
-                                                        div()
-                                                            .text_color(danger)
-                                                            .child(format!("−{removed}")),
-                                                    );
-                                                }
-                                                c.child(line)
-                                            },
-                                        )
-                                        .when_some(info.cwd.clone(), |c, cwd| {
-                                            c.child(
-                                                div()
-                                                    .max_w(px(420.))
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(cwd),
-                                            )
-                                        })
-                                        .when_some(info.host.clone(), |c, host| {
-                                            c.child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .text_xs()
-                                                    .text_color(muted)
-                                                    .child(
-                                                        gpui::svg()
-                                                            .path("icons/machine-remote.svg")
-                                                            .flex_shrink_0()
-                                                            .size(px(11.))
-                                                            .text_color(muted),
-                                                    )
-                                                    .child(div().truncate().child(host)),
-                                            )
-                                        });
-                                    card
-                                })
-                                .build(window, cx)
-                            })
-                        })
                         .child(
                             h_flex()
                                 .w_full()
@@ -1124,12 +959,6 @@ impl HittyApp {
                                                     ),
                                                 )
                                                 .children(status_text.map(|(label, _)| label))
-                                                .tooltip(move |window, cx| {
-                                                    gpui_component::tooltip::Tooltip::new(
-                                                        state.label(),
-                                                    )
-                                                    .build(window, cx)
-                                                })
                                         } else {
                                             tail.children(activity_slot.map(|(label, _)| label))
                                         },
@@ -1144,15 +973,22 @@ impl HittyApp {
                     .id(("tab-row", i))
                     .debug_selector(move || format!("sidebar-tab-row-{i}"))
                     .group(row_group.clone())
-                    .when(status.is_some() && badge_extra == 0., |row| {
-                        row.on_hover(cx.listener(|_, _, _, cx| cx.notify()))
-                    })
+                    .on_hover(cx.listener({
+                        let status_notify = status.is_some() && badge_extra == 0.;
+                        move |this, hovered, window, cx| {
+                            this.sidebar_hover_card
+                                .on_row_hover(tab_id, *hovered, window, cx);
+                            if status_notify {
+                                cx.notify();
+                            }
+                        }
+                    }))
                     .cursor_pointer()
                     .on_drag(DragTab, {
                         let state = self.reorder.clone();
                         let slots = row_slots.clone();
                         let group_key = group_key.clone();
-                        let id = tab.tree_id.get();
+                        let id = tab_id;
                         move |_drag, grab, _window, cx| {
                             cx.stop_propagation();
                             *state.borrow_mut() = Some(
@@ -1199,6 +1035,7 @@ impl HittyApp {
                                 // reads the slots of one group, a pane dropped
                                 // on the sidebar reads every row there is.
                                 let by_tab = self.sidebar_slots.clone();
+                                let hover_rows = self.sidebar_hover_card.row_bounds.clone();
                                 move |bounds, _window, _cx| {
                                     if let Some(s) = slots.borrow_mut().get_mut(slot) {
                                         *s = bounds;
@@ -1206,6 +1043,7 @@ impl HittyApp {
                                     if let Some(s) = by_tab.borrow_mut().get_mut(i) {
                                         *s = bounds;
                                     }
+                                    hover_rows.borrow_mut().insert(tab_id, bounds);
                                 }
                             },
                             |_, _, _, _| {},
@@ -1217,7 +1055,19 @@ impl HittyApp {
                     // into a drag is the tab being picked up, and a tab on its
                     // way into another tab's layout must not put itself on
                     // screen on the way there.
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.sidebar_hover_card.dismiss_now(cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.sidebar_hover_card.dismiss_now(cx);
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.activate(i, window, cx);
@@ -1269,26 +1119,32 @@ impl HittyApp {
                                     )
                                 })
                                 .child(
-                                    div().bg(backing).child(
-                                        crate::ui::tab_strip::hit_target(
-                                            Button::new(("sidebar-close", i))
-                                                .icon(IconName::Close)
-                                                .ghost()
-                                                .xsmall(),
-                                        )
-                                        .tooltip(t(L10nKey::TabContextCloseTab))
-                                        // Held here, because the row behind it
-                                        // switches tabs on the release too:
-                                        // without this the same click closes
-                                        // tab `i` and then activates whichever
-                                        // tab slid into its place.
-                                        .on_click(
-                                            cx.listener(move |this, _, window, cx| {
-                                                cx.stop_propagation();
-                                                this.close_tab(i, window, cx);
-                                            }),
+                                    div()
+                                        .id(("sidebar-close-wrap", i))
+                                        .bg(backing)
+                                        .on_hover(cx.listener(|this, hovered, _, cx| {
+                                            this.sidebar_hover_card.set_close_hovered(*hovered, cx);
+                                        }))
+                                        .child(
+                                            crate::ui::tab_strip::hit_target(
+                                                Button::new(("sidebar-close", i))
+                                                    .icon(IconName::Close)
+                                                    .ghost()
+                                                    .xsmall(),
+                                            )
+                                            .tooltip(t(L10nKey::TabContextCloseTab))
+                                            // Held here, because the row behind it
+                                            // switches tabs on the release too:
+                                            // without this the same click closes
+                                            // tab `i` and then activates whichever
+                                            // tab slid into its place.
+                                            .on_click(
+                                                cx.listener(move |this, _, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.close_tab(i, window, cx);
+                                                }),
+                                            ),
                                         ),
-                                    ),
                                 ),
                         )
                     });
@@ -1389,7 +1245,19 @@ impl HittyApp {
                         s.bg(gpui::rgb(sf.hover))
                             .text_color(cx.theme().sidebar_foreground)
                     })
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.sidebar_hover_card.dismiss_now(cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.sidebar_hover_card.dismiss_now(cx);
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.open_sidebar_folder(path.clone(), window, cx);
@@ -2036,7 +1904,11 @@ impl HittyApp {
         let backing = canvas(
             {
                 let container = container.clone();
-                move |bounds, _window, _cx| container.set(Some(bounds))
+                let hover_sidebar = self.sidebar_hover_card.sidebar_bounds.clone();
+                move |bounds, _window, _cx| {
+                    container.set(Some(bounds));
+                    hover_sidebar.set(Some(bounds));
+                }
             },
             {
                 let container = container.clone();
@@ -2116,8 +1988,15 @@ impl HittyApp {
             });
 
         self.schedule_sidebar_activity_refresh(now.timestamp_millis(), next_activity_refresh, cx);
+        let list_bounds = self.sidebar_hover_card.list_bounds.clone();
         div()
+            .id("session-sidebar-root")
             .debug_selector(|| "session-sidebar".into())
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.sidebar_hover_card.dismiss_now(cx);
+                }
+            }))
             .relative()
             .flex_shrink_0()
             .w(px(width))
@@ -2146,11 +2025,26 @@ impl HittyApp {
                     ))
                     .child(workspace_head)
                     .child(top_bar)
-                    .child(crate::ui::scrollbar::with_vertical_scrollbar(
-                        "tab-sidebar-scrollbar",
-                        list,
-                        &self.sidebar_scroll,
-                    )),
+                    .child(
+                        v_flex()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(
+                                canvas(
+                                    move |bounds, _window, _cx| list_bounds.set(Some(bounds)),
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .inset_0(),
+                            )
+                            .child(crate::ui::scrollbar::with_vertical_scrollbar(
+                                "tab-sidebar-scrollbar",
+                                list,
+                                &self.sidebar_scroll,
+                            )),
+                    ),
             )
             .child(handle)
     }
@@ -2181,56 +2075,7 @@ impl HittyApp {
         });
     }
 
-    /// The full title, branch and diff counts, working directory, and target
-    /// behind the SSH marker. The card puts the activity label beside the
-    /// full title even when the title already fits in the sidebar.
-    ///
-    /// Use the row's rendered and full strings to check what was elided. This
-    /// keeps renamed sessions and their expanded titles in sync.
-    fn sidebar_info(
-        &self,
-        tab: &crate::ui::app::Tab,
-        window: &mut Window,
-        cx: &gpui::App,
-        shown: &SidebarRowShown,
-        activity: Option<SharedString>,
-        unknown: bool,
-    ) -> Option<SidebarInfo> {
-        let mut info = SidebarInfo {
-            title: (unknown || activity.is_some() || shown.title.0 != shown.title.1)
-                .then(|| shown.title.1.clone()),
-            activity,
-            branch: shown
-                .branch
-                .as_ref()
-                .filter(|(shown, full, _, _)| shown != full)
-                .map(|(_, full, added, removed)| (full.clone(), *added, *removed)),
-            // The cwd only earns a card line when it was rendered *and*
-            // elided: a repo row already shows the full path as its title, so
-            // repeating the cwd under it would be noise, not information.
-            cwd: shown
-                .cwd
-                .as_ref()
-                .filter(|(shown, full)| shown != full)
-                .map(|(_, full)| full.clone()),
-            host: None,
-        };
-        // The host is read off the same leaf the title and cwd came from; a
-        // split tab whose panes sit on different machines would otherwise
-        // name whichever one happens to be first.
-        if let Some(target) = tab
-            .title_details(Some(window), cx)
-            .ssh_target
-            .or_else(|| tab.remote_context(Some(window), cx).map(|r| r.target))
-            .map(SharedString::from)
-        {
-            info.host = Some(target);
-        }
-        (info.title.is_some() || info.branch.is_some() || info.cwd.is_some() || info.host.is_some())
-            .then_some(info)
-    }
-
-    fn sidebar_group_keys(&self, cx: &gpui::App) -> Vec<Option<PathBuf>> {
+    pub(super) fn sidebar_group_keys(&self, cx: &gpui::App) -> Vec<Option<PathBuf>> {
         let grouping = cx.global::<Config>().sidebar_grouping;
         self.tabs
             .iter()
@@ -2292,7 +2137,11 @@ impl HittyApp {
         }
     }
 
-    fn sidebar_sections(&self, keys: &[Option<PathBuf>], cx: &gpui::App) -> Vec<Section> {
+    pub(super) fn sidebar_sections(
+        &self,
+        keys: &[Option<PathBuf>],
+        cx: &gpui::App,
+    ) -> Vec<Section> {
         let pinned = self.sidebar_pinned_groups(cx);
         let retained = self
             .sidebar_folders(cx)
@@ -2755,14 +2604,14 @@ impl HittyApp {
 
 /// The mark drawn next to the session title, with an optional localized label.
 #[derive(Clone, Copy)]
-struct SidebarStatus {
-    state: StatusIndicator,
-    path: &'static str,
-    color: gpui::Rgba,
+pub(super) struct SidebarStatus {
+    pub(super) state: StatusIndicator,
+    pub(super) path: &'static str,
+    pub(super) color: gpui::Rgba,
 }
 
 impl SidebarStatus {
-    fn resolve(state: StatusIndicator, dark: bool) -> Option<Self> {
+    pub(super) fn resolve(state: StatusIndicator, dark: bool) -> Option<Self> {
         let (path, ink) = match state {
             StatusIndicator::Working => (
                 "icons/status/sidebar-working.svg",
@@ -2811,7 +2660,7 @@ fn sidebar_status_label_width(available: f32, text: f32, rem: f32) -> Option<f32
 }
 
 /// Without an arrow the folder carries the fold state.
-fn group_folder_icon(show_arrow: bool, collapsed: bool) -> &'static str {
+pub(super) fn group_folder_icon(show_arrow: bool, collapsed: bool) -> &'static str {
     if show_arrow {
         "icons/folder.svg"
     } else if collapsed {
@@ -2846,7 +2695,7 @@ fn ssh_hop_group_key(target: &str) -> PathBuf {
 }
 
 /// The SSH target behind a group key, or `None` for a path group.
-fn ssh_hop_group_target(key: &Path) -> Option<&str> {
+pub(super) fn ssh_hop_group_target(key: &Path) -> Option<&str> {
     ssh_hop_group_label(key.to_str()?)
 }
 
@@ -2896,10 +2745,10 @@ pub(crate) fn probed_group_cwd(
 }
 
 #[derive(Debug, PartialEq)]
-struct Section {
-    key: Option<PathBuf>,
-    name: Option<String>,
-    tabs: Vec<usize>,
+pub(super) struct Section {
+    pub(super) key: Option<PathBuf>,
+    pub(super) name: Option<String>,
+    pub(super) tabs: Vec<usize>,
     pinned: bool,
 }
 
@@ -3003,7 +2852,7 @@ pub(crate) fn group_name_key(key: &Option<PathBuf>) -> String {
 
 /// What a group header shows: the user's custom title when one is stored,
 /// otherwise the name derived from the group's path.
-fn effective_group_name(cfg: &Config, key: &Option<PathBuf>, derived: String) -> String {
+pub(super) fn effective_group_name(cfg: &Config, key: &Option<PathBuf>, derived: String) -> String {
     cfg.sidebar_group_names
         .get(&group_name_key(key))
         .cloned()
