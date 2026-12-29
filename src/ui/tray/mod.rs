@@ -5,6 +5,8 @@ mod native;
 mod sni;
 #[cfg(target_os = "windows")]
 mod taskbar;
+#[cfg(target_os = "windows")]
+mod windows_menu;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use native::Backend;
@@ -468,6 +470,14 @@ pub(crate) fn init(cx: &mut App) {
             // Taskbar reminders remain available when the tray is disabled.
             #[cfg(target_os = "windows")]
             cx.update(|cx| taskbar::update(&mut taskbar, &snap, cx));
+            #[cfg(target_os = "windows")]
+            if backend.is_some()
+                && (!enabled || shown.as_ref() != Some(&snap))
+                && windows_menu::tracking_popup()
+            {
+                // Leave shown unchanged so the next poll applies the latest state.
+                continue;
+            }
             if !enabled {
                 backend = None;
                 shown = None;
@@ -506,6 +516,9 @@ pub(crate) fn init(cx: &mut App) {
             if let Some(backend) = backend.as_mut()
                 && shown.as_ref() != Some(&snap)
             {
+                #[cfg(target_os = "windows")]
+                backend.update(&snap, shown.as_ref());
+                #[cfg(not(target_os = "windows"))]
                 backend.update(&snap);
                 shown = Some(snap);
             }
