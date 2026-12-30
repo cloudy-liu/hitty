@@ -152,6 +152,14 @@ mod tests {
     }
 
     #[test]
+    fn waiting_english_label_is_compact_input() {
+        assert_eq!(
+            (crate::ui::i18n::SUPPORTED_LANGUAGES[0].translate_fn)(L10nKey::AgentStatusWaiting),
+            Some("Input")
+        );
+    }
+
+    #[test]
     fn every_state_is_its_own_shape_colour_and_words() {
         crate::ui::i18n::set_locale("en");
         for dark in [true, false] {

@@ -806,7 +806,6 @@ impl HittyApp {
                             .flex_shrink_0()
                             .items_center()
                             .gap(px(meta_gap))
-                            .ml(gpui::auto())
                             .when_some(git_cwd, |counts, (host, cwd)| {
                                 // A click target inside a click target: the row
                                 // highlights as a whole, which says nothing
@@ -3500,9 +3499,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn sidebar_diff_counts_align_with_the_right_edge_without_clipping_branches(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn sidebar_diff_counts_follow_branch_without_clipping(cx: &mut gpui::TestAppContext) {
         use crate::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
         use crate::daemon::protocol::DaemonMsg;
         use crate::terminal::git_status::RepoSnapshot;
@@ -3625,18 +3622,17 @@ mod tests {
             std::thread::yield_now();
         }
 
-        // Wide sidebar: counts align directly beneath line 1's status on the right edge.
+        // Wide sidebar: counts sit directly beside the branch rather than beneath status.
         let branch0 = vcx.debug_bounds("sidebar-branch-0").unwrap();
         let branch1 = vcx.debug_bounds("sidebar-branch-1").unwrap();
         let diff0 = vcx.debug_bounds("sidebar-diff-0").unwrap();
         let diff1 = vcx.debug_bounds("sidebar-diff-1").unwrap();
         let status0 = vcx.debug_bounds("sidebar-status-0").unwrap();
-        let status1 = vcx.debug_bounds("sidebar-status-1").unwrap();
-        assert_eq!(diff0.right(), status0.right());
-        assert_eq!(diff1.right(), status1.right());
-        assert!(diff0.left() > branch0.right() + px(40.));
         assert!(diff0.left() >= branch0.right());
+        assert!(diff0.left() <= branch0.right() + px(row_metrics::META_GAP + 2.));
+        assert!(diff0.right() < status0.right() - px(40.));
         assert!(diff1.left() >= branch1.right());
+        assert!(diff1.left() <= branch1.right() + px(row_metrics::META_GAP + 2.));
 
         // Hovering the row leaves the diff counts anchored in place.
         vcx.simulate_mouse_move(branch0.center(), None, gpui::Modifiers::none());
@@ -3645,7 +3641,7 @@ mod tests {
         vcx.simulate_mouse_move(point(px(700.), px(400.)), None, gpui::Modifiers::none());
         vcx.run_until_parked();
 
-        // Narrow sidebar: counts stay right-aligned without overlapping either branch.
+        // Narrow sidebar: counts stay beside the branch without overlapping either branch.
         app.update(&mut vcx, |_, cx| {
             cx.global_mut::<Config>().sidebar_width = 180.;
             cx.notify();
@@ -3655,13 +3651,11 @@ mod tests {
         let narrow_branch1 = vcx.debug_bounds("sidebar-branch-1").unwrap();
         let narrow_diff0 = vcx.debug_bounds("sidebar-diff-0").unwrap();
         let narrow_diff1 = vcx.debug_bounds("sidebar-diff-1").unwrap();
-        let narrow_status0 = vcx.debug_bounds("sidebar-status-0").unwrap();
-        let narrow_status1 = vcx.debug_bounds("sidebar-status-1").unwrap();
-        assert_eq!(narrow_diff0.right(), narrow_status0.right());
-        assert_eq!(narrow_diff1.right(), narrow_status1.right());
         assert!(narrow_branch0.size.width > px(0.));
         assert!(narrow_diff0.left() >= narrow_branch0.right());
+        assert!(narrow_diff0.left() <= narrow_branch0.right() + px(row_metrics::META_GAP + 2.));
         assert!(narrow_diff1.left() >= narrow_branch1.right());
+        assert!(narrow_diff1.left() <= narrow_branch1.right() + px(row_metrics::META_GAP + 2.));
     }
 
     #[gpui::test]

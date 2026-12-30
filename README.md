@@ -59,7 +59,7 @@ Each session shows its status beside the title, with the agent and Git branch be
 
 | In the sidebar | What it means |
 | --- | --- |
-| Red question mark · **Needs input** | The agent needs an answer or permission. |
+| Red question mark · **Input** | The agent needs an answer or permission. |
 | Blue ring · **Working** | The agent is still working. |
 | Green check · **Done** | A result is ready and you haven’t read it yet. |
 | Grey dot | Hitty recognizes the agent but has no status report yet. |
