@@ -7,7 +7,7 @@
 //! it read as half done rather than busy. The old badge was a nine-pixel dot
 //! that told working from done by hue alone and drew nothing at all for idle,
 //! so an idle agent and one whose status hitty could not read looked the same.
-//! Read and unread completions share a check mark and differ in colour.
+//! Every state is a different shape here as well as a different colour.
 
 use crate::core::cli_agent::AgentStatus;
 use crate::ui::i18n::{L10nKey, t};
@@ -19,8 +19,6 @@ pub enum StatusIndicator {
     Working,
     /// A finished turn nobody has looked at yet.
     Done,
-    /// A finished turn already seen in the focused pane.
-    ReadDone,
     Idle,
     /// An agent hitty recognised but has no status for: no hooks installed and
     /// no screen manifest, or neither has reported yet.
@@ -28,11 +26,10 @@ pub enum StatusIndicator {
 }
 
 impl StatusIndicator {
-    pub const ALL: [StatusIndicator; 6] = [
+    pub const ALL: [StatusIndicator; 5] = [
         StatusIndicator::Blocked,
         StatusIndicator::Working,
         StatusIndicator::Done,
-        StatusIndicator::ReadDone,
         StatusIndicator::Idle,
         StatusIndicator::Unknown,
     ];
@@ -40,10 +37,13 @@ impl StatusIndicator {
     /// What an agent pane shows, given its status (hooks and screen together,
     /// `None` when neither has said anything) and whether its last result is
     /// unread.
+    ///
+    /// Once viewed, a result uses the idle presentation so the sidebar can
+    /// show its last activity without changing the underlying agent status.
     pub fn of_agent(status: Option<AgentStatus>, unread: bool) -> StatusIndicator {
         match status {
             None => StatusIndicator::Unknown,
-            Some(AgentStatus::Done) if !unread => StatusIndicator::ReadDone,
+            Some(AgentStatus::Done) if !unread => StatusIndicator::Idle,
             Some(status) => StatusIndicator::of_status(status),
         }
     }
@@ -63,7 +63,7 @@ impl StatusIndicator {
         match self {
             StatusIndicator::Blocked => "icons/status/blocked.svg",
             StatusIndicator::Working => "icons/status/working.svg",
-            StatusIndicator::Done | StatusIndicator::ReadDone => "icons/status/done.svg",
+            StatusIndicator::Done => "icons/status/done.svg",
             StatusIndicator::Idle => "icons/status/idle.svg",
             StatusIndicator::Unknown => "icons/status/unknown.svg",
         }
@@ -77,8 +77,6 @@ impl StatusIndicator {
             (StatusIndicator::Blocked, true) => 0xF38BA8,
             (StatusIndicator::Working, true) => 0xF9E2AF,
             (StatusIndicator::Done, true) => 0x94E2D5,
-            (StatusIndicator::ReadDone, true) => 0x9CB6AB,
-            (StatusIndicator::ReadDone, false) => 0x526F63,
             (StatusIndicator::Idle, true) => 0xA6E3A1,
             (StatusIndicator::Unknown, true) => 0x6C7086,
             (StatusIndicator::Blocked, false) => 0xD20F39,
@@ -104,7 +102,7 @@ impl StatusIndicator {
         t(match self {
             StatusIndicator::Blocked => L10nKey::AgentStatusWaiting,
             StatusIndicator::Working => L10nKey::AgentStatusWorking,
-            StatusIndicator::Done | StatusIndicator::ReadDone => L10nKey::AgentStatusDone,
+            StatusIndicator::Done => L10nKey::AgentStatusDone,
             StatusIndicator::Idle => L10nKey::AgentStatusIdle,
             StatusIndicator::Unknown => L10nKey::AgentStatusUnknown,
         })
@@ -116,14 +114,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reading_a_result_keeps_the_check_and_changes_its_emphasis() {
+    fn a_finished_turn_reads_done_only_until_it_is_seen() {
         assert_eq!(
             StatusIndicator::of_agent(Some(AgentStatus::Done), true),
             StatusIndicator::Done
         );
         assert_eq!(
             StatusIndicator::of_agent(Some(AgentStatus::Done), false),
-            StatusIndicator::ReadDone
+            StatusIndicator::Idle
         );
     }
 
@@ -154,21 +152,19 @@ mod tests {
     }
 
     #[test]
-    fn only_read_and_unread_completions_share_an_icon_and_label() {
+    fn every_state_is_its_own_shape_colour_and_words() {
         crate::ui::i18n::set_locale("en");
         for dark in [true, false] {
             let colours: std::collections::HashSet<u32> =
                 StatusIndicator::ALL.iter().map(|s| s.rgb(dark)).collect();
             assert_eq!(colours.len(), StatusIndicator::ALL.len());
         }
-        use StatusIndicator::{Done, ReadDone};
-        for (i, state) in StatusIndicator::ALL.iter().copied().enumerate() {
-            for &other in &StatusIndicator::ALL[i + 1..] {
-                let both_done = matches!((state, other), (Done, ReadDone) | (ReadDone, Done));
-                assert_eq!(state.icon_path() == other.icon_path(), both_done);
-                assert_eq!(state.label() == other.label(), both_done);
-            }
-        }
+        let icons: std::collections::HashSet<&str> =
+            StatusIndicator::ALL.iter().map(|s| s.icon_path()).collect();
+        assert_eq!(icons.len(), StatusIndicator::ALL.len());
+        let labels: std::collections::HashSet<&str> =
+            StatusIndicator::ALL.iter().map(|s| s.label()).collect();
+        assert_eq!(labels.len(), StatusIndicator::ALL.len());
     }
 
     /// The badge turns clockwise, so the head has to lead at twelve o'clock

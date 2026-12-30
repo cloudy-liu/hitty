@@ -6767,7 +6767,7 @@ impl HittyApp {
         let sidebar_agent_names = cfg.sidebar_agent_names;
         let show_agent_pane_titles = cfg.show_agent_pane_titles;
         let show_agent_pane_task_titles = cfg.show_agent_pane_task_titles;
-        let sidebar_group_arrows = cfg.sidebar_group_arrows;
+        let sidebar_group_arrows = cfg.show_sidebar_group_arrows();
         let sidebar_project_icons = cfg.sidebar_project_icons;
         let (group_size, session_size) = super::tab_sidebar::sidebar_title_sizes(cfg);
         let sidebar_grouping_idx = match cfg.sidebar_grouping {
@@ -7016,6 +7016,7 @@ impl HittyApp {
         );
         let sidebar_group_arrows_switch = crate::ui::theme::switch("wt-sidebar-group-arrows", cx)
             .checked(sidebar_group_arrows)
+            .disabled(sidebar_project_icons == SidebarProjectIcons::Auto)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_arrows(*on, cx)))
             .into_any_element();
         let project_icons_switch = crate::ui::theme::switch("wt-sidebar-project-icons", cx)

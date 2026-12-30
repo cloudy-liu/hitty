@@ -64,6 +64,10 @@ Each session shows its status beside the title, with the agent and Git branch be
 | Green check · **Done** | A result is ready and you haven’t read it yet. |
 | Grey dot | Hitty recognizes the agent but has no status report yet. |
 
+Viewing a result clears its green check, including the dot in a folded project.
+After a minute of inactivity, the session shows the time since its last activity
+(`1m`, `2h`, `3d`). Opening the session doesn't restart the clock.
+
 A folded project shows up to four status dots. Requests for input come first,
 so a red dot stays visible even when other sessions are busy.
 

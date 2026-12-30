@@ -246,7 +246,7 @@ pub struct Config {
     pub scm_remote_avatars: bool,
     #[serde(default, deserialize_with = "de_lenient")]
     pub sidebar_grouping: SidebarGrouping,
-    /// Scratch always keeps its arrow.
+    /// Folder mode preference. Project logos and Scratch always keep an arrow.
     #[serde(default = "default_true")]
     pub sidebar_group_arrows: bool,
     // v0.5.8 wrote "folder" even for inherited preferences. Start both
@@ -1269,6 +1269,11 @@ pub fn working_directory_base() -> Option<PathBuf> {
 }
 
 impl Config {
+    pub fn show_sidebar_group_arrows(&self) -> bool {
+        // A folder can convey expansion by changing shape. A logo cannot.
+        self.sidebar_project_icons == SidebarProjectIcons::Auto || self.sidebar_group_arrows
+    }
+
     pub(crate) fn working_directory_base(&self) -> Option<PathBuf> {
         let wd = &self.working_directory;
         let home = || std::env::var_os("HOME").map(PathBuf::from);

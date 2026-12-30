@@ -99,6 +99,12 @@ pub(crate) fn merge_environment(
     // variables no hive holds — `SystemRoot`, `USERNAME`, `NUMBER_OF_PROCESSORS`,
     // whatever the session handed us — and its values are already expanded.
     for (name, value) in process {
+        // A CLI or updater may have started the daemon with colour disabled
+        // for its own output. Only persistent Windows or Hitty preferences
+        // below should disable colour in new interactive terminals.
+        if name.eq_ignore_ascii_case("NO_COLOR") {
+            continue;
+        }
         insert(&mut merged, name, value, false);
     }
 
@@ -652,6 +658,23 @@ mod tests {
         );
         assert_eq!(lookup(&env, "PATH").as_deref(), Some(r"C:\only\this"));
         assert_eq!(keys_named(&env, "PATH").len(), 1);
+    }
+
+    #[test]
+    fn no_color_from_a_launcher_does_not_disable_interactive_panes() {
+        let process = proc(&[("No_Color", "1"), ("TERM", "dumb")]);
+        let no_color = plain("NO_COLOR", "user");
+        let configured = HashMap::from([("no_color".to_owned(), "config".to_owned())]);
+        let empty = HashMap::new();
+        for (machine, user, overrides, expected) in [
+            (vec![], vec![], &empty, None),
+            (vec![no_color.clone()], vec![], &empty, Some("user")),
+            (vec![], vec![no_color.clone()], &empty, Some("user")),
+            (vec![], vec![no_color], &configured, Some("config")),
+        ] {
+            let env = merge_environment(&machine, &user, &process, overrides);
+            assert_eq!(lookup(&env, "NO_COLOR").as_deref(), expected);
+        }
     }
 
     #[test]

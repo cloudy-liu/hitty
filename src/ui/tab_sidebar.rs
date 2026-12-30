@@ -1365,7 +1365,7 @@ impl HittyApp {
                     "icons/chevron-down-thin.svg"
                 };
                 let chevron_color = if folded_active { accent } else { muted };
-                let show_arrow = cx.global::<Config>().sidebar_group_arrows;
+                let show_arrow = cx.global::<Config>().show_sidebar_group_arrows();
                 let show_chevron = show_arrow || section.key.is_none();
                 let mark = match section.key.as_deref() {
                     None => Icon::new(IconName::Inbox)
@@ -1593,12 +1593,6 @@ impl HittyApp {
                                     })
                                     .min_w_0()
                                     .truncate()
-                                    .when(
-                                        folded_active
-                                            && !show_chevron
-                                            && icons != SidebarProjectIcons::Folder,
-                                        |label| label.text_color(accent),
-                                    )
                                     .child(label),
                             )
                             .when(is_ssh_group, |b| {
@@ -2623,7 +2617,6 @@ impl SidebarStatus {
                 "icons/status/sidebar-done.svg",
                 if dark { 0x34d399 } else { 0x047857 },
             ),
-            StatusIndicator::ReadDone => ("icons/status/sidebar-done.svg", state.rgb(dark)),
             StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", state.rgb(dark)),
             StatusIndicator::Unknown => (state.icon_path(), state.rgb(dark)),
             StatusIndicator::Idle => return None,
@@ -2651,8 +2644,7 @@ fn folded_statuses(
         Blocked => 0,
         Working => 1,
         Done => 2,
-        ReadDone => 3,
-        Idle | Unknown => 4,
+        Idle | Unknown => 3,
     });
     dots
 }
@@ -3032,7 +3024,7 @@ mod tests {
             (Some(AgentStatus::Working), false, Some("working")),
             (Some(AgentStatus::Waiting), false, Some("input")),
             (Some(AgentStatus::Done), true, Some("done")),
-            (Some(AgentStatus::Done), false, Some("done")),
+            (Some(AgentStatus::Done), false, None),
             (Some(AgentStatus::Idle), false, None),
             (None, false, Some("unknown")),
         ] {
@@ -3053,22 +3045,26 @@ mod tests {
     #[test]
     fn folded_dots_put_waiting_sessions_ahead_of_the_overflow() {
         use StatusIndicator::*;
-        let states = [ReadDone, Working, Done, Working, Blocked, Unknown, Idle];
+        let states = [Working, Done, Working, Done, Blocked, Unknown, Idle];
         let dots = folded_statuses(states.into_iter(), false);
+        assert_eq!(dots.len(), 5);
         assert_eq!(
-            dots.iter().map(|dot| dot.state).collect::<Vec<_>>(),
-            [Blocked, Working, Working, Done, ReadDone]
+            dots.iter().take(4).map(|dot| dot.state).collect::<Vec<_>>(),
+            [Blocked, Working, Working, Done]
         );
         assert_eq!(dots[0].color, gpui::rgb(Blocked.rgb(false)));
     }
 
     #[test]
-    fn read_done_keeps_its_icon_and_uses_muted_ink() {
+    fn reading_a_completion_releases_the_row_and_folded_group_until_marked_unread() {
+        use crate::core::cli_agent::AgentStatus;
         for dark in [false, true] {
-            let unread = SidebarStatus::resolve(StatusIndicator::Done, dark).unwrap();
-            let read = SidebarStatus::resolve(StatusIndicator::ReadDone, dark).unwrap();
-            assert_eq!(unread.path, read.path);
-            assert_ne!(unread.color, read.color);
+            for unread in [true, false, true] {
+                let state = StatusIndicator::of_agent(Some(AgentStatus::Done), unread);
+                assert_eq!(SidebarStatus::resolve(state, dark).is_some(), unread);
+                let dots = folded_statuses([state].into_iter(), dark);
+                assert_eq!(dots.len(), usize::from(unread));
+            }
         }
     }
 
@@ -3177,7 +3173,7 @@ mod tests {
                 ] {
                     assert_eq!(
                         vcx.debug_bounds(chevron).is_some(),
-                        arrows,
+                        arrows || icons == SidebarProjectIcons::Auto,
                         "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
                     );
                     assert!(
@@ -3284,7 +3280,10 @@ mod tests {
             assert_eq!(mark.map(|m| m.center().x), Some(axis));
             let project = vcx.debug_bounds("sidebar-group-chevron-0");
             let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
-            assert_eq!(project.is_some(), arrows);
+            assert_eq!(
+                project.is_some(),
+                arrows || icons == SidebarProjectIcons::Auto
+            );
             assert!(scratch.is_some());
             if let Some(arrow) = project {
                 let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
