@@ -8503,7 +8503,6 @@ impl Render for HittyApp {
 
         let window_bg = crate::ui::theme::workspace_background(cx);
         let bg_image = window_background_image_layer(cx);
-        let settings_bg = crate::ui::theme::overlay_background(cx);
 
         // Keep the existing chrome above filled documents, and outside macOS's
         // terminal-only title bar when docked, at one window-relative position.
@@ -8535,13 +8534,20 @@ impl Render for HittyApp {
             div()
                 .absolute()
                 .inset_0()
-                .occlude()
-                // Opaque on purpose: the settings panel must never let the
-                // workspace translucency (window opacity / backdrop material)
-                // show through, even at window edges during a resize. The
-                // preset's gradient fill is preserved, just with alpha 1;
-                // `render_settings` repaints the theme image over it.
-                .bg(settings_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .id("settings-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .bg(cx.theme().background.opacity(0.72))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_settings_checked(window, cx)
+                        })),
+                )
                 .child(self.render_settings(window, cx))
         });
 

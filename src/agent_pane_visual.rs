@@ -210,6 +210,11 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             } else {
                 &CASES
             }.to_vec();
+            let completed = options.sidebar_status_fixture
+                && std::env::var_os("HITTY_VISUAL_COMPLETED").is_some();
+            if completed {
+                cases[0] = ("Codex", Some(CLIAgent::Codex), "Review changes", "Review complete.\r\n");
+            }
             if options.sidebar_status_fixture {
                 let title = if config.gui_language == "zh-CN" {
                     "整理变更记录"
@@ -233,6 +238,10 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                 config.ui_font_size = size;
             }
             if options.sidebar_status_fixture {
+                if std::env::var_os("HITTY_VISUAL_LARGE_SIDEBAR").is_some() {
+                    config.sidebar_group_font_offset = 4;
+                    config.sidebar_session_font_offset = 6;
+                }
                 config.sidebar_grouping = crate::core::config::SidebarGrouping::RepoOrDirectory;
             } else if sidebar_activity {
                 config.sidebar_grouping = crate::core::config::SidebarGrouping::None;
@@ -361,7 +370,9 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
                                 DaemonMsg::Agent(*agent).encode(&mut stream).unwrap();
                                 if agent.is_some() && !(options.sidebar_status_fixture && index == 4) {
                                     DaemonMsg::AgentStatus(Some(AgentSessionState {
-                                        status: if options.sidebar_icon_fixture || options.sidebar_status_fixture {
+                                        status: if completed && index == 0 {
+                                            AgentStatus::Done
+                                        } else if options.sidebar_icon_fixture || options.sidebar_status_fixture {
                                             let role = if index >= 5 { FOLDED_SESSIONS[index - 5] } else { index };
                                             [
                                                 AgentStatus::Waiting,

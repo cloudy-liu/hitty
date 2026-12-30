@@ -689,6 +689,16 @@ fn settings_search_entries() -> &'static [SearchEntry] {
         },
         SearchEntry {
             section: WindowTabs,
+            title: SettingsSidebarGroupFont,
+            keywords: SettingsSidebarGroupFontDesc,
+        },
+        SearchEntry {
+            section: WindowTabs,
+            title: SettingsSidebarSessionFont,
+            keywords: SettingsSidebarSessionFontDesc,
+        },
+        SearchEntry {
+            section: WindowTabs,
             title: SettingsSidebarProjectIcons,
             keywords: SettingsSidebarProjectIconsDesc,
         },
@@ -1590,6 +1600,12 @@ fn seed_input(
     })
 }
 
+// Keep the existing minimum layout usable when the window is snapped.
+fn settings_panel_width(width: f32) -> f32 {
+    let margin = ((width - NARROWEST_WINDOW) / 2.).clamp(0., 40.);
+    (width - 2. * margin).min(1280.)
+}
+
 impl HittyApp {
     pub(crate) fn render_settings(
         &self,
@@ -1597,10 +1613,6 @@ impl HittyApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        // The settings panel covers the whole window. Paint it on an opaque
-        // surface so the workspace translucency (window opacity / backdrop
-        // material) never shows through the settings UI — while keeping the
-        // preset's gradient fill instead of collapsing to a flat color.
         let background: Background = crate::ui::theme::overlay_background(cx);
         // That opaque fill also covers the theme background image the
         // workspace root paints, so the panel carries its own copy (dimmed by
@@ -1623,7 +1635,11 @@ impl HittyApp {
         let query = search.read(cx).value().trim().to_lowercase();
         let show_theme_panel = theme_panel_open && section == SettingsSection::Appearance;
 
-        let viewport_w = window.viewport_size().width.as_f32();
+        let viewport = window.viewport_size();
+        let panel_width = settings_panel_width(viewport.width.as_f32());
+        let panel_height = viewport.height.as_f32();
+        let margin_y = (panel_height * 0.06).min(40.).round();
+        let viewport_w = panel_width - 2.; // Exclude the panel border.
         let ui_scale = ui_scale(cx);
         self.settings_viewport_w.set(viewport_w);
         let cols = settings_columns(section, show_theme_panel, viewport_w);
@@ -1875,8 +1891,15 @@ impl HittyApp {
         };
 
         let root = div()
-            .size_full()
+            .w(px(panel_width))
+            .h(px(panel_height - 2. * margin_y))
             .relative()
+            .occlude()
+            .rounded(px(15.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .shadow_xl()
+            .overflow_hidden()
             .flex()
             .flex_row()
             .bg(background)
@@ -6746,6 +6769,7 @@ impl HittyApp {
         let show_agent_pane_task_titles = cfg.show_agent_pane_task_titles;
         let sidebar_group_arrows = cfg.sidebar_group_arrows;
         let sidebar_project_icons = cfg.sidebar_project_icons;
+        let (group_size, session_size) = super::tab_sidebar::sidebar_title_sizes(cfg);
         let sidebar_grouping_idx = match cfg.sidebar_grouping {
             crate::core::config::SidebarGrouping::Repo => 0,
             crate::core::config::SidebarGrouping::RepoOrDirectory => 1,
@@ -6948,6 +6972,48 @@ impl HittyApp {
             .checked(sidebar_diff_preview)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_diff_preview(*on, cx)))
             .into_any_element();
+        let font_control = |id: &'static str, field: fn(&mut Config) -> &mut i32, size: f32| {
+            let button = |suffix: &'static str, label: &'static str, delta: i32| {
+                Button::new(format!("{id}-{suffix}"))
+                    .label(label)
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_config(cx, |cfg| {
+                            let value = field(cfg);
+                            *value = if delta == 0 {
+                                0
+                            } else {
+                                crate::core::config::sidebar_font_offset(*value + delta)
+                            };
+                        });
+                    }))
+            };
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(button("reset", t(L10nKey::Reset), 0))
+                .child(button("dec", "−", -1))
+                .child(
+                    div()
+                        .min_w(px(36.))
+                        .text_center()
+                        .text_sm()
+                        .child(format!("{size:.0}")),
+                )
+                .child(button("inc", "+", 1))
+                .into_any_element()
+        };
+        let group_font = font_control(
+            "sidebar-group-font",
+            |c| &mut c.sidebar_group_font_offset,
+            group_size,
+        );
+        let session_font = font_control(
+            "sidebar-session-font",
+            |c| &mut c.sidebar_session_font_offset,
+            session_size,
+        );
         let sidebar_group_arrows_switch = crate::ui::theme::switch("wt-sidebar-group-arrows", cx)
             .checked(sidebar_group_arrows)
             .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_arrows(*on, cx)))
@@ -7058,6 +7124,18 @@ impl HittyApp {
                 t(L10nKey::SettingsSidebarGroupArrows),
                 t(L10nKey::SettingsSidebarGroupArrowsDesc),
                 sidebar_group_arrows_switch,
+                cx,
+            ))
+            .child(self.settings_row(
+                t(L10nKey::SettingsSidebarGroupFont),
+                t(L10nKey::SettingsSidebarGroupFontDesc),
+                group_font,
+                cx,
+            ))
+            .child(self.settings_row(
+                t(L10nKey::SettingsSidebarSessionFont),
+                t(L10nKey::SettingsSidebarSessionFontDesc),
+                session_font,
                 cx,
             ))
             .child(self.settings_row(
@@ -8684,6 +8762,14 @@ impl HittyApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_panel_preserves_narrow_layout_and_limits_wide_windows() {
+        assert_eq!(settings_panel_width(600.), 600.);
+        assert_eq!(settings_panel_width(680.), NARROWEST_WINDOW);
+        assert_eq!(settings_panel_width(1100.), 1020.);
+        assert_eq!(settings_panel_width(2560.), 1280.);
+    }
 
     /// A shortcut is the first thing someone searching a settings window for a
     /// feature by name is after, and the Keybindings page was the one page the

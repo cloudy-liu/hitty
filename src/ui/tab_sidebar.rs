@@ -98,6 +98,14 @@ pub(super) mod row_metrics {
     }
 }
 
+/// Use the same logical pixel sizes for drawing and the Window & Tabs controls.
+pub(super) fn sidebar_title_sizes(config: &Config) -> (f32, f32) {
+    (
+        13. + config.sidebar_group_font_offset as f32,
+        row_metrics::TITLE_REM * config.ui_font_size + config.sidebar_session_font_offset as f32,
+    )
+}
+
 #[derive(Clone)]
 pub(crate) struct DragGroup;
 
@@ -341,7 +349,11 @@ impl HittyApp {
             style: Default::default(),
         };
         let rem = window.rem_size().as_f32();
-        let meta_size = 0.75 * rem;
+        let config = cx.global::<Config>();
+        let group_offset = config.sidebar_group_font_offset as f32;
+        let session_offset = config.sidebar_session_font_offset as f32;
+        let (group_size, title_size) = sidebar_title_sizes(config);
+        let meta_size = 0.75 * rem + session_offset;
         let compact_activity_width = measure_text(&window.text_system(), &font, meta_size, "59m")
             .max(crate::ui::tab_strip::MIN_TARGET);
         let month_day_width = measure_text(&window.text_system(), &font, meta_size, "88/88")
@@ -541,7 +553,6 @@ impl HittyApp {
                 // branch never wrap or overflow into CSS truncation.
                 let label_avail =
                     (row_metrics::text_budget(width) - content_indent - badge_extra).max(48.);
-                let title_size = row_metrics::TITLE_REM * rem;
                 let activity = if activities.is_empty() {
                     None
                 } else {
@@ -573,7 +584,6 @@ impl HittyApp {
                     next_activity_refresh = next_activity_refresh.into_iter().chain(refresh).min();
                     label
                 });
-                // A read completion is idle and gives the trailing slot back to time.
                 let meta_gap = row_metrics::META_GAP;
                 let status = agent_indicator
                     .filter(|_| show_status_text)
@@ -663,8 +673,8 @@ impl HittyApp {
                     .overflow_x_hidden()
                     .items_center()
                     .gap(px(meta_gap))
-                    .text_xs()
-                    .line_height(px(1.125 * rem))
+                    .text_size(px(meta_size))
+                    .line_height(px(1.125 * rem + session_offset))
                     .text_color(cx.theme().muted_foreground)
                     .child(
                         div()
@@ -914,7 +924,7 @@ impl HittyApp {
                                 .w_full()
                                 .items_center()
                                 .gap(px(row_metrics::GAP))
-                                .line_height(px(1.25 * rem))
+                                .line_height(px(1.25 * rem + session_offset))
                                 .child(
                                     div()
                                         .flex_1()
@@ -1305,12 +1315,12 @@ impl HittyApp {
                     .group(header_group.clone())
                     .relative()
                     .w_full()
-                    .h(px(28.))
+                    .h(px(28. + group_offset.max(0.)))
                     .items_center()
                     .px(px(row_metrics::ROW_PAD))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .text_size(px(13.))
+                    .text_size(px(group_size))
                     .text_color(fg)
                     .hover(move |s| s.bg(hover_bg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
@@ -1607,18 +1617,10 @@ impl HittyApp {
                                         .child("SSH"),
                                 )
                             })
-                            .when(is_pinned, |b| {
-                                b.child(
-                                    Icon::empty()
-                                        .path("icons/pin-filled.svg")
-                                        .size(px(12.))
-                                        .text_color(muted),
-                                )
-                            })
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_xs()
+                                    .text_size(px(0.75 * rem + group_offset))
                                     .text_color(muted)
                                     .child(tab_count.to_string()),
                             )
@@ -2621,6 +2623,7 @@ impl SidebarStatus {
                 "icons/status/sidebar-done.svg",
                 if dark { 0x34d399 } else { 0x047857 },
             ),
+            StatusIndicator::ReadDone => ("icons/status/sidebar-done.svg", state.rgb(dark)),
             StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", state.rgb(dark)),
             StatusIndicator::Unknown => (state.icon_path(), state.rgb(dark)),
             StatusIndicator::Idle => return None,
@@ -2648,7 +2651,8 @@ fn folded_statuses(
         Blocked => 0,
         Working => 1,
         Done => 2,
-        Idle | Unknown => 3,
+        ReadDone => 3,
+        Idle | Unknown => 4,
     });
     dots
 }
@@ -3011,13 +3015,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sidebar_controls_show_the_rendered_title_sizes() {
+        let mut config = Config::default();
+        assert_eq!(sidebar_title_sizes(&config), (13., 13.));
+        config.sidebar_group_font_offset = 1;
+        config.sidebar_session_font_offset = -1;
+        assert_eq!(sidebar_title_sizes(&config), (14., 12.));
+        config.ui_font_size = 20.;
+        assert_eq!(sidebar_title_sizes(&config), (14., 15.25));
+    }
+
+    #[test]
     fn sidebar_distinguishes_unknown_from_idle_and_read_results() {
         use crate::core::cli_agent::AgentStatus;
         for (agent, unread, icon) in [
             (Some(AgentStatus::Working), false, Some("working")),
             (Some(AgentStatus::Waiting), false, Some("input")),
             (Some(AgentStatus::Done), true, Some("done")),
-            (Some(AgentStatus::Done), false, None),
+            (Some(AgentStatus::Done), false, Some("done")),
             (Some(AgentStatus::Idle), false, None),
             (None, false, Some("unknown")),
         ] {
@@ -3038,13 +3053,23 @@ mod tests {
     #[test]
     fn folded_dots_put_waiting_sessions_ahead_of_the_overflow() {
         use StatusIndicator::*;
-        let states = [Done, Working, Done, Working, Blocked, Unknown, Idle];
+        let states = [ReadDone, Working, Done, Working, Blocked, Unknown, Idle];
         let dots = folded_statuses(states.into_iter(), false);
         assert_eq!(
             dots.iter().map(|dot| dot.state).collect::<Vec<_>>(),
-            [Blocked, Working, Working, Done, Done]
+            [Blocked, Working, Working, Done, ReadDone]
         );
         assert_eq!(dots[0].color, gpui::rgb(Blocked.rgb(false)));
+    }
+
+    #[test]
+    fn read_done_keeps_its_icon_and_uses_muted_ink() {
+        for dark in [false, true] {
+            let unread = SidebarStatus::resolve(StatusIndicator::Done, dark).unwrap();
+            let read = SidebarStatus::resolve(StatusIndicator::ReadDone, dark).unwrap();
+            assert_eq!(unread.path, read.path);
+            assert_ne!(unread.color, read.color);
+        }
     }
 
     #[test]
