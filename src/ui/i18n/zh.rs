@@ -594,7 +594,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarProjectIcons => "使用项目图标",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "显示项目 Logo 或彩色首字母，右侧箭头表示展开或折叠。关闭后，改用会随分组开合的文件夹图标，不显示箭头。"
+            "显示项目 Logo 或彩色首字母。鼠标悬停或键盘聚焦分组时，右侧显示箭头。关闭后，用文件夹开合表示状态。"
         }
         L10nKey::SettingsDiffPreviewFromCounts => "从侧栏计数打开 diff 预览",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {

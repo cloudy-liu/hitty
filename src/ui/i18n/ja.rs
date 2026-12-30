@@ -673,7 +673,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "ロゴまたは色付きの頭文字と右端の矢印を表示します。オフにすると矢印が消え、フォルダーの開閉で状態を示します。"
+            "ロゴまたは頭文字を表示します。グループにポインターを合わせるか、キーボードでフォーカスすると右に矢印が表示されます。オフにするとフォルダーの開閉で状態を示します。"
         }
         L10nKey::SettingsDiffPreviewFromCounts => "サイドバーのカウントから Diff プレビューを開く",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {

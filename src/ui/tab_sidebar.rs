@@ -1394,6 +1394,23 @@ impl HittyApp {
                         .size(px(13.))
                         .into_any_element(),
                 };
+                let header_focus = (!folders).then(|| {
+                    window
+                        .use_keyed_state(
+                            SharedString::from(format!("sidebar-header-focus-{group_key_str}")),
+                            cx,
+                            |_, cx| cx.focus_handle().tab_stop(true),
+                        )
+                        .read(cx)
+                        .clone()
+                });
+                let header_direct_focus = header_focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.is_focused(window));
+                let keyboard_focus = window.last_input_was_keyboard()
+                    && header_focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.contains_focused(window, cx));
                 let chevron = || {
                     div()
                         .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
@@ -1402,11 +1419,21 @@ impl HittyApp {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(chevron_color)
-                        .when(!folded_active, |d| {
-                            d.group_hover(header_group.clone(), move |s| s.text_color(fg))
+                        .text_color(if folded_active { accent } else { fg })
+                        .when(!keyboard_focus, |d| {
+                            d.invisible()
+                                .group_hover(header_group.clone(), |s| s.visible())
                         })
-                        .child(Icon::empty().path(chevron_path).size(px(12.)))
+                        .child(
+                            div()
+                                .debug_selector(move || {
+                                    format!("sidebar-group-chevron-glyph-{group_ix}")
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(Icon::empty().path(chevron_path).size(px(12.))),
+                        )
                 };
 
                 let status_dots: Option<Div> = if effective_collapsed {
@@ -1418,7 +1445,12 @@ impl HittyApp {
                     let dots = folded_statuses(indicators);
                     (!dots.is_empty()).then(|| {
                         let extra = dots.len().saturating_sub(4);
-                        let mut row = h_flex().flex_shrink_0().items_center().gap(px(3.)).ml_1();
+                        let mut row = h_flex()
+                            .debug_selector(move || format!("sidebar-group-dots-{group_ix}"))
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(3.))
+                            .ml_1();
                         for dot in dots.into_iter().take(4) {
                             row = row.child(
                                 div()
@@ -1463,28 +1495,13 @@ impl HittyApp {
                 let actions_width = action_size * action_count as f32
                     + action_gap * (action_count - 1) as f32
                     + 0.75 * rem;
-                let actions = h_flex()
-                    .id(("sidebar-group-actions", group_ix))
-                    .debug_selector(move || format!("sidebar-group-actions-{group_ix}"))
-                    // Hover can change paint without another layout pass. Keep
-                    // the buttons laid out, clear of the trailing arrow.
-                    .absolute()
-                    .right(px(if folders {
-                        0.
-                    } else {
-                        row_metrics::ROW_PAD + row_metrics::CHEVRON
-                    }))
-                    .top_0()
-                    .bottom_0()
+                let action_buttons = h_flex()
+                    .h_full()
                     .bg(hover_bg)
                     .px_1p5()
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(action_gap))
-                    .invisible()
-                    .group_hover(header_group.clone(), |s| s.visible())
-                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.stop_propagation())
                     .when(can_pin, |act| {
                         let pin_key = group_key_str.clone();
                         let icon_path = if is_pinned {
@@ -1579,7 +1596,46 @@ impl HittyApp {
                             }),
                     );
 
-                base.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                let hover_backing: gpui::Hsla = hover_bg.into();
+                let mut hover_fade = hover_backing;
+                hover_fade.a = 0.;
+                let actions = h_flex()
+                    .id(("sidebar-group-actions", group_ix))
+                    .debug_selector(move || format!("sidebar-group-actions-{group_ix}"))
+                    // Hover can change paint without another layout pass. Keep
+                    // the buttons laid out, clear of the trailing arrow.
+                    .absolute()
+                    .right(px(if folders {
+                        0.
+                    } else {
+                        row_metrics::ROW_PAD + row_metrics::CHEVRON
+                    }))
+                    .top_0()
+                    .bottom_0()
+                    .flex_shrink_0()
+                    .items_center()
+                    .when(!keyboard_focus, |act| {
+                        act.invisible()
+                            .group_hover(header_group.clone(), |s| s.visible())
+                    })
+                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .when(!folders, |act| {
+                        act.child(div().w(px(12.)).h_full().bg(linear_gradient(
+                            90.,
+                            linear_color_stop(hover_fade, 0.),
+                            linear_color_stop(hover_backing, 1.),
+                        )))
+                    })
+                    .child(action_buttons);
+
+                base.when_some(header_focus, |header, focus| header.track_focus(&focus))
+                    .when(keyboard_focus, |header| header.bg(hover_bg).text_color(fg))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        // Mouse folding should leave keyboard input in the terminal.
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _window, cx| {
                         cx.stop_propagation();
                         if ev.modifiers().alt {
@@ -1610,7 +1666,9 @@ impl HittyApp {
                     .child(
                         h_flex()
                             .id(("sidebar-summary", group_ix))
-                            .group_hover(header_group.clone(), |s| s.pr(px(actions_width)))
+                            .when(folders, |row| {
+                                row.group_hover(header_group.clone(), |s| s.pr(px(actions_width)))
+                            })
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
@@ -1642,6 +1700,9 @@ impl HittyApp {
                             })
                             .child(
                                 div()
+                                    .debug_selector(move || {
+                                        format!("sidebar-group-count-{group_ix}")
+                                    })
                                     .flex_shrink_0()
                                     .text_size(px(0.75 * rem + group_offset))
                                     .text_color(muted)
@@ -1651,6 +1712,16 @@ impl HittyApp {
                     )
                     .child(actions)
                     .when(!folders, |header| header.child(chevron()))
+                    .when(keyboard_focus && header_direct_focus, |header| {
+                        header.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(8.))
+                                .border_1()
+                                .border_color(cx.theme().ring),
+                        )
+                    })
                     .context_menu(move |menu, _window, _cx| {
                         Self::group_header_menu(
                             menu,
@@ -3251,6 +3322,170 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("sidebar-tab-row-0").is_some());
         assert!(vcx.debug_bounds("sidebar-tab-row-1").is_none());
+    }
+
+    #[gpui::test]
+    fn logo_arrows_reveal_on_hover_and_keyboard_focus_without_shifting_summary(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
+        use crate::daemon::protocol::DaemonMsg;
+        use crate::ui::app::{Tab, test_window::harness};
+        use crate::ui::pane::{Pane, PaneSlot};
+        use gpui::Focusable;
+
+        let (app, mut vcx) = harness(cx);
+        vcx.simulate_resize(size(px(800.), px(600.)));
+        let project = p("/w/very-long-project-name-for-stability");
+        let project_key = project.to_string_lossy().into_owned();
+        let other = p("/w/other");
+        let _daemon = app.update_in(&mut vcx, |app, window, cx| {
+            let cfg = cx.global_mut::<Config>();
+            cfg.sidebar_width = 180.;
+            cfg.sidebar_grouping = SidebarGrouping::Repo;
+            cfg.sidebar_project_icons = SidebarProjectIcons::Auto;
+            cfg.sidebar_collapsed_groups = [project_key.clone()].into_iter().collect();
+            let (view, mut daemon) = crate::terminal::view::quiet_test_pane(1, window, cx);
+            DaemonMsg::Agent(Some(CLIAgent::Codex))
+                .encode(&mut daemon)
+                .unwrap();
+            DaemonMsg::AgentStatus(Some(AgentSessionState {
+                status: AgentStatus::Waiting,
+                rich: true,
+                ..Default::default()
+            }))
+            .encode(&mut daemon)
+            .unwrap();
+            let first = Tab::new(Pane::leaf(PaneSlot::Ready(view)));
+            *first.sidebar_group.borrow_mut() = Some(project.clone());
+            let second = Tab::new(Pane::Empty);
+            *second.sidebar_group.borrow_mut() = Some(other);
+            app.tabs = vec![first, second];
+            app.active = 1;
+            cx.notify();
+            daemon
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            let ready = app.read_with(&vcx, |app, cx| {
+                app.tabs[0].focused_agent_badge(None, cx).indicator()
+                    == Some(StatusIndicator::Blocked)
+            });
+            if ready {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waiting for daemon agent status"
+            );
+            std::thread::yield_now();
+        }
+
+        // At rest: chevron slot is reserved, glyph and hover actions are hidden.
+        let rest_arrow = vcx.debug_bounds("sidebar-group-chevron-0").unwrap();
+        let rest_title = vcx.debug_bounds("sidebar-group-title-0").unwrap();
+        let rest_count = vcx.debug_bounds("sidebar-group-count-0").unwrap();
+        let rest_dots = vcx.debug_bounds("sidebar-group-dots-0").unwrap();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_none());
+
+        // Hover over the title: arrow and actions appear with zero layout shift.
+        vcx.simulate_mouse_move(rest_title.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_some());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_some());
+        assert_eq!(vcx.debug_bounds("sidebar-group-title-0"), Some(rest_title));
+        assert_eq!(vcx.debug_bounds("sidebar-group-count-0"), Some(rest_count));
+        assert_eq!(vcx.debug_bounds("sidebar-group-dots-0"), Some(rest_dots));
+        assert_eq!(
+            vcx.debug_bounds("sidebar-group-chevron-0"),
+            Some(rest_arrow)
+        );
+
+        // Moving pointer away hides them again.
+        vcx.simulate_mouse_move(point(px(700.), px(400.)), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_none());
+
+        // Mouse click toggles folding without stealing focus from the previous control.
+        let search_focus =
+            app.read_with(&vcx, |app, cx| app.sidebar_search.read(cx).focus_handle(cx));
+        vcx.update(|window, cx| search_focus.focus(window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_click(rest_title.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(app.read_with(&vcx, |_, cx| {
+            !cx.global::<Config>()
+                .sidebar_collapsed_groups
+                .contains(&project_key)
+        }));
+        vcx.update(|window, _| assert!(search_focus.is_focused(window)));
+
+        // Refold for keyboard-focus stability checks.
+        app.update(&mut vcx, |_, cx| {
+            cx.global_mut::<Config>()
+                .sidebar_collapsed_groups
+                .insert(project_key.clone());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| search_focus.focus(window, cx));
+        vcx.run_until_parked();
+
+        let mut reached = false;
+        for _ in 0..20 {
+            vcx.simulate_keystrokes("tab");
+            if vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_some() {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "Tab navigation should reach the logo group header");
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_some());
+        assert_eq!(vcx.debug_bounds("sidebar-group-title-0"), Some(rest_title));
+        assert_eq!(vcx.debug_bounds("sidebar-group-count-0"), Some(rest_count));
+        assert_eq!(vcx.debug_bounds("sidebar-group-dots-0"), Some(rest_dots));
+        assert_eq!(
+            vcx.debug_bounds("sidebar-group-chevron-0"),
+            Some(rest_arrow)
+        );
+
+        let space = gpui::Keystroke::parse("space").unwrap();
+        vcx.simulate_event(gpui::KeyDownEvent {
+            keystroke: space.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.simulate_event(gpui::KeyUpEvent { keystroke: space });
+        assert!(app.read_with(&vcx, |_, cx| {
+            !cx.global::<Config>()
+                .sidebar_collapsed_groups
+                .contains(&project_key)
+        }));
+
+        // Tabbing into the header's action buttons keeps arrow and actions visible.
+        vcx.simulate_keystrokes("tab");
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_some());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_some());
+
+        // Tabbing past the remaining actions hides them again.
+        for _ in 0..3 {
+            vcx.simulate_keystrokes("tab");
+        }
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+
+        // Folder mode never adds a trailing arrow, even on hover.
+        app.update(&mut vcx, |_, cx| {
+            cx.global_mut::<Config>().sidebar_project_icons = SidebarProjectIcons::Folder;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(rest_title.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
     }
 
     #[gpui::test]

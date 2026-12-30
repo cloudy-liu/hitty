@@ -661,7 +661,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarProjectIcons => "Use project icons",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "Show project logos or colored initials with an arrow on the right. Turn off to show open and closed folders without arrows."
+            "Show logos or initials. Hover over a group or focus it with the keyboard to see its arrow. Turn off to use open and closed folders."
         }
         L10nKey::SettingsDiffPreviewFromCounts => "Open diff preview from sidebar counts",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
