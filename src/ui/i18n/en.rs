@@ -655,6 +655,14 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SettingsSidebarGroupArrowsDesc => {
             "Show arrows on the right of group headings. Headings stay clickable with arrows off. Scratch always keeps its arrow."
         }
+        L10nKey::SettingsSidebarGroupFont => "Sidebar project font size",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "Project name size in pixels. Session counts scale with it."
+        }
+        L10nKey::SettingsSidebarSessionFont => "Sidebar session font size",
+        L10nKey::SettingsSidebarSessionFontDesc => {
+            "Session title size in pixels. Branches, times and status labels scale with it."
+        }
         L10nKey::SettingsSidebarProjectIcons => "Use project icons",
         L10nKey::SettingsSidebarProjectIconsDesc => {
             "Show local project logos or colored initials. Turn off to show folders."
@@ -665,7 +673,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarAgentStatusText => "Show agent status text in sidebar",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "Show working, input and unread completion states beside session titles. A grey dot means the status is unknown. Turn off to use avatar badges."
+            "Show working, input and completed states beside session titles. The check dims once read. A grey dot means the status is unknown. Turn off to use avatar badges."
         }
         L10nKey::SettingsSidebarAgentNames => "Show agent names in the sidebar",
         L10nKey::SettingsSidebarAgentNamesDesc => {

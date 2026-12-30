@@ -588,6 +588,14 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsSidebarGroupArrowsDesc => {
             "在分组标题右侧显示箭头。关闭后仍可点击标题展开或折叠分组。草稿分组始终保留箭头。"
         }
+        L10nKey::SettingsSidebarGroupFont => "侧栏项目字号",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "显示项目名称的字号（像素）。会话数量的字号随之调整。"
+        }
+        L10nKey::SettingsSidebarSessionFont => "侧栏会话字号",
+        L10nKey::SettingsSidebarSessionFontDesc => {
+            "显示会话标题的字号（像素）。分支、时间和状态文字随之调整。"
+        }
         L10nKey::SettingsSidebarProjectIcons => "使用项目图标",
         L10nKey::SettingsSidebarProjectIconsDesc => {
             "优先显示本地项目 Logo，找不到时显示彩色首字母。关闭后显示文件夹图标。"
@@ -598,7 +606,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "在侧栏显示 Agent 状态文本",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "在会话标题旁显示运行中、需要输入和未读的完成状态。灰点表示状态未知。关闭后使用头像角标。"
+            "在会话标题旁显示运行中、需要输入和完成状态。已读后对勾变淡。灰点表示状态未知。关闭后使用头像角标。"
         }
         L10nKey::SettingsSidebarAgentNames => "在侧栏显示 Agent 名称",
         L10nKey::SettingsSidebarAgentNamesDesc => "在侧栏标签页的第二行显示 Agent 名称。",

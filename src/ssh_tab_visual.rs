@@ -36,7 +36,7 @@ struct Options {
     #[serde(default)]
     attention_badge: bool,
     sidebar_group_arrows: Option<bool>,
-    #[serde(flatten, with = "crate::core::config::sidebar_project_icons")]
+    #[serde(default, alias = "sidebar_project_icon_mode")]
     sidebar_project_icons: SidebarProjectIcons,
 }
 

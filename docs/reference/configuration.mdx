@@ -87,9 +87,11 @@ their id from the file name. [More about themes →](/customization/themes)
 | `new_tab_position` | enum | `"after-current"` | Or `end`. |
 | `sidebar_grouping` | enum | `"repo"` | Or `repo-or-directory` to group non-repo tabs by their folder, or `none` for a flat list. When grouping is enabled, detected in-pane SSH sessions in a local workspace group by their displayed host. |
 | `sidebar_group_arrows` | bool | `true` | Show arrows on the right of group headings. Headings remain clickable with arrows off. Scratch always keeps its arrow. |
-| `sidebar_project_icons` | enum | `"auto"` | Show [project logos or initials](/window/sidebar#project-icons-and-folding) (`auto`) or folders (`folder`). The former `hidden` value loads as `auto`. If this key is absent, legacy `sidebar_group_folders` maps `true` to `folder` and `false` to `auto`. |
+| `sidebar_group_font_offset` | integer | `0` | Adjust sidebar project names and counts by −2 to +6 pixels. |
+| `sidebar_session_font_offset` | integer | `0` | Adjust sidebar session titles and metadata by −2 to +6 pixels. |
+| `sidebar_project_icon_mode` | enum | `"auto"` | Show [project logos or initials](/window/sidebar#project-icons-and-folding) (`auto`) or folders (`folder`). Profiles with only the older `sidebar_group_folders` or `sidebar_project_icons` keys start in `auto`. |
 | `sidebar_diff_preview` | bool | `true` | Clicking a row's `+N −M` opens the diff overlay. |
-| `sidebar_agent_status_text` | bool | `true` | Show working, input and unread completion indicators next to session titles. Unknown status shows a grey dot. Idle leaves room for activity time. Turn off for avatar badges. |
+| `sidebar_agent_status_text` | bool | `true` | Show working, input and completion indicators next to session titles. Read results use a muted check. Unknown status shows a grey dot. Idle leaves room for activity time. Turn off for avatar badges. |
 | `show_agent_pane_titles` | bool | `true` | Show a recognized Agent's icon and name above its terminal pane. |
 | `show_agent_pane_task_titles` | bool | `false` | Add the task title written by the Agent after its name. Requires `show_agent_pane_titles`. |
 | `sidebar_width` | number | `220` | Pixels (100–2000). |
