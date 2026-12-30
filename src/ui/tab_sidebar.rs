@@ -1749,14 +1749,6 @@ impl HittyApp {
                                         .child("SSH"),
                                 )
                             })
-                            .when(is_pinned, |b| {
-                                b.child(
-                                    Icon::empty()
-                                        .path("icons/pin-filled.svg")
-                                        .size(px(12.))
-                                        .text_color(muted),
-                                )
-                            })
                             .child(
                                 div()
                                     .flex_shrink_0()
