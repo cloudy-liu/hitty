@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.10 - 2026-12-30
+
+- Hover over a sidebar session to preview its branch, recent activity and agent message without switching sessions (cloudy-liu/hitty#107).
+- Show project icons by default, keep completed turns visible and adjust project and session font sizes independently (cloudy-liu/hitty#104).
+- Keep the workspace visible behind Settings and remove the duplicate pin icon on pinned projects (cloudy-liu/hitty#105, cloudy-liu/hitty#106).
+- Update the English and Chinese guides to show the current workspace and sidebar status indicators (cloudy-liu/hitty#103).
+
+See the [release notes](docs/releases/hitty-v0.5.10.md) for scope and limitations.
+
 ## v0.5.9 - 2026-12-29
 
 - Keep Windows tray commands responsive and prevent blank close-tab warnings during long sessions (cloudy-liu/hitty#100).
