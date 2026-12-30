@@ -651,10 +651,6 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SettingsSidebarGroupingDesc => {
             "Group sidebar tabs by git repository. Tabs outside a repo collect under Scratch, or under their working directory with \"By repo or folder\". Left sidebar only."
         }
-        L10nKey::SettingsSidebarGroupArrows => "Show group arrows",
-        L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "Show arrows on the right of folder headings. Project icons and Scratch always keep their arrows."
-        }
         L10nKey::SettingsSidebarGroupFont => "Sidebar project font size",
         L10nKey::SettingsSidebarGroupFontDesc => {
             "Project name size in pixels. Session counts scale with it."
@@ -665,7 +661,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarProjectIcons => "Use project icons",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "Show local project logos or colored initials. Turn off to show folders."
+            "Show project logos or colored initials with an arrow on the right. Turn off to show open and closed folders without arrows."
         }
         L10nKey::SettingsDiffPreviewFromCounts => "Open diff preview from sidebar counts",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -673,7 +669,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarAgentStatusText => "Show agent status text in sidebar",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "Show working, input and unread completion states beside session titles. Reading a result clears the check. Activity times appear after one minute of inactivity. A grey dot means the status is unknown. Turn off to use avatar badges."
+            "Show working, input and unread completion states beside session titles. Reading a result clears the check. Activity times appear after one minute of inactivity. A grey dot by a title means unknown status. In folded groups it also covers idle agents and read results. Turn off to use avatar badges."
         }
         L10nKey::SettingsSidebarAgentNames => "Show agent names in the sidebar",
         L10nKey::SettingsSidebarAgentNamesDesc => {

@@ -35,7 +35,6 @@ struct Options {
     auto_names: bool,
     #[serde(default)]
     attention_badge: bool,
-    sidebar_group_arrows: Option<bool>,
     #[serde(default, alias = "sidebar_project_icon_mode")]
     sidebar_project_icons: SidebarProjectIcons,
 }
@@ -79,9 +78,6 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             config.install_cli_on_path = false;
             config.cursor_blink = false;
             config.sidebar_width = 260.;
-            if let Some(arrows) = options.sidebar_group_arrows {
-                config.sidebar_group_arrows = arrows;
-            }
             config.sidebar_project_icons = options.sidebar_project_icons;
             // The sidebar captures exist to show grouping behaviour: local
             // sessions land in Scratch, in-pane SSH hops split out per host.

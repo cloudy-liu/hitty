@@ -77,20 +77,19 @@ would crowd the title.
 | **Working** · blue dashed ring | The agent is working. The ring rotates once every three seconds. |
 | **Needs input** · red question mark | The agent needs an answer or permission. |
 | **Done** · green circled check | The result is unread. |
-| **Done** · muted green circled check | The turn finished and you have seen the result. The check stays until the agent changes state. |
 | Grey dot | Hitty recognizes the agent but has no status report yet. Hover the session for details. |
-| Activity time, when available | The agent is idle. |
+| Activity time, when available | The agent is idle or the result has been read. The time appears after one minute of inactivity. |
 
 When you hover a session, its status icon stays beside the close button.
 If space is tight, the text label gives way to the title. A folded project
 shows up to four dots, with input requests first, then working sessions,
-then unread and finally read results. A `+N` count covers remaining sessions
-in those states. Expanding the project preserves the session order.
+then unread results. Grey dots come last for idle agents, viewed results
+and unknown states. A `+N` count covers remaining agent sessions. Expanding the project preserves the session order.
 
 Turn off **Settings → Window & Tabs → Show agent status text in sidebar**
 (`sidebar_agent_status_text: false`) to use the small avatar badges also
 shown on the top tab bar. These badges use a red cross for blocked, a yellow
-spinner for working, a teal check for unread results, a muted check for read results, a green ring for idle and a grey
+spinner for working, a teal check for unread results, a green ring for idle or viewed results and a grey
 dot for unknown. The avatar spinner turns once per second.
 
 Working badges share one refresh clock per window. Filtering them out,

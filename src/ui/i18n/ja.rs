@@ -663,10 +663,6 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsSidebarGroupingDesc => {
             "サイドバータブを git リポジトリごとにまとめます。リポジトリ外のタブはスクラッチに、「リポジトリ／フォルダ別」なら作業ディレクトリごとに。左サイドバーのみ"
         }
-        L10nKey::SettingsSidebarGroupArrows => "グループの矢印を表示",
-        L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "フォルダーの見出しの右側に矢印を表示します。プロジェクトアイコン使用時とスクラッチでは常に表示されます。"
-        }
         L10nKey::SettingsSidebarGroupFont => "サイドバーのプロジェクト文字サイズ",
         L10nKey::SettingsSidebarGroupFontDesc => {
             "プロジェクト名の文字サイズ（ピクセル）。セッション数の文字サイズも連動します。"
@@ -677,7 +673,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
         L10nKey::SettingsSidebarProjectIconsDesc => {
-            "ローカルのロゴがない場合は色付きの頭文字を表示します。オフにするとフォルダを表示します。"
+            "ロゴまたは色付きの頭文字と右端の矢印を表示します。オフにすると矢印が消え、フォルダーの開閉で状態を示します。"
         }
         L10nKey::SettingsDiffPreviewFromCounts => "サイドバーのカウントから Diff プレビューを開く",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -685,7 +681,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "サイドバーにエージェント状態テキストを表示",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "セッション名の横に実行中、入力待ち、未読の完了通知を表示します。結果を確認するとチェックが消え、最後の操作から1分以上経つと経過時間が表示されます。灰色の点は状態が不明であることを示します。オフにするとアバターのバッジで示します。"
+            "セッション名の横に実行中、入力待ち、未読の完了通知を表示します。結果を確認するとチェックが消え、最後の操作から1分以上経つと経過時間が表示されます。タイトル横の灰色の点は状態不明を示し、折りたたんだグループでは待機中や既読も示します。オフにするとアバターのバッジで示します。"
         }
         L10nKey::SettingsSidebarAgentNames => "サイドバーにエージェント名を表示",
         L10nKey::SettingsSidebarAgentNamesDesc => {

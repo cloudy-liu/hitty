@@ -1308,7 +1308,12 @@ impl HittyApp {
                 let header_group = SharedString::from(format!("sidebar-group-head-{group_ix}"));
                 let fg = cx.theme().foreground;
                 let muted = cx.theme().muted_foreground;
-                let accent = cx.theme().info;
+                let folders = icons == SidebarProjectIcons::Folder;
+                let accent = if folders {
+                    cx.theme().primary
+                } else {
+                    cx.theme().info
+                };
                 let hover_bg = gpui::rgb(sf.hover);
                 let base = h_flex()
                     .id(("sidebar-group", group_ix))
@@ -1317,12 +1322,22 @@ impl HittyApp {
                     .w_full()
                     .h(px(28. + group_offset.max(0.)))
                     .items_center()
-                    .px(px(row_metrics::ROW_PAD))
-                    .rounded(px(8.))
+                    .when(folders, |header| {
+                        header
+                            .pl(px(LEADING_ICON_CENTER
+                                - row_metrics::LIST_PAD
+                                - row_metrics::CHEVRON / 2.))
+                            .pr_1p5()
+                            .gap_1()
+                            .rounded_md()
+                    })
+                    .when(!folders, |header| {
+                        header.px(px(row_metrics::ROW_PAD)).rounded(px(8.))
+                    })
                     .cursor_pointer()
                     .text_size(px(group_size))
-                    .text_color(fg)
-                    .hover(move |s| s.bg(hover_bg))
+                    .text_color(if folders && !folded_active { muted } else { fg })
+                    .hover(move |s| s.bg(hover_bg).text_color(fg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
                         let slots = drag_slots.clone();
                         crate::ui::reorder::cursor_grab(header).on_drag(DragGroup, {
@@ -1365,34 +1380,34 @@ impl HittyApp {
                     "icons/chevron-down-thin.svg"
                 };
                 let chevron_color = if folded_active { accent } else { muted };
-                let show_arrow = cx.global::<Config>().show_sidebar_group_arrows();
-                let show_chevron = show_arrow || section.key.is_none();
                 let mark = match section.key.as_deref() {
-                    None => Icon::new(IconName::Inbox)
+                    None if !folders => Icon::new(IconName::Inbox)
                         .size(px(row_metrics::MARK))
                         .into_any_element(),
-                    Some(root) if icons == SidebarProjectIcons::Auto => {
+                    Some(root) if !folders => {
                         // Remote workspace paths and in-pane SSH keys never identify local files.
                         let local_root = (is_local && !is_ssh_group).then_some(root);
                         crate::ui::project_icons::project_icon(local_root, &shown, window, cx)
                     }
-                    Some(_) => Icon::empty()
-                        .path(group_folder_icon(show_arrow, effective_collapsed))
-                        .size(px(row_metrics::MARK))
+                    _ => Icon::empty()
+                        .path(group_folder_icon(effective_collapsed))
+                        .size(px(13.))
                         .into_any_element(),
                 };
-                let chevron = div()
-                    .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
-                    .flex_shrink_0()
-                    .size(px(row_metrics::CHEVRON))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(chevron_color)
-                    .when(!folded_active, |d| {
-                        d.group_hover(header_group.clone(), move |s| s.text_color(fg))
-                    })
-                    .child(Icon::empty().path(chevron_path).size(px(12.)));
+                let chevron = || {
+                    div()
+                        .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
+                        .flex_shrink_0()
+                        .size(px(row_metrics::CHEVRON))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(chevron_color)
+                        .when(!folded_active, |d| {
+                            d.group_hover(header_group.clone(), move |s| s.text_color(fg))
+                        })
+                        .child(Icon::empty().path(chevron_path).size(px(12.)))
+                };
 
                 let status_dots: Option<Div> = if effective_collapsed {
                     let indicators = section.tabs.iter().filter_map(|&ti| {
@@ -1400,12 +1415,17 @@ impl HittyApp {
                             .focused_agent_badge(Some(window), cx)
                             .indicator()
                     });
-                    let dots = folded_statuses(indicators, dark_sidebar);
+                    let dots = folded_statuses(indicators);
                     (!dots.is_empty()).then(|| {
                         let extra = dots.len().saturating_sub(4);
                         let mut row = h_flex().flex_shrink_0().items_center().gap(px(3.)).ml_1();
                         for dot in dots.into_iter().take(4) {
-                            row = row.child(div().size(px(6.)).rounded_full().bg(dot.color));
+                            row = row.child(
+                                div()
+                                    .size(px(6.))
+                                    .rounded_full()
+                                    .bg(folded_color(dot, dark_sidebar)),
+                            );
                         }
                         if extra > 0 {
                             row = row.child(
@@ -1449,12 +1469,11 @@ impl HittyApp {
                     // Hover can change paint without another layout pass. Keep
                     // the buttons laid out, clear of the trailing arrow.
                     .absolute()
-                    .right(px(row_metrics::ROW_PAD
-                        + if show_chevron {
-                            row_metrics::CHEVRON
-                        } else {
-                            0.
-                        }))
+                    .right(px(if folders {
+                        0.
+                    } else {
+                        row_metrics::ROW_PAD + row_metrics::CHEVRON
+                    }))
                     .top_0()
                     .bottom_0()
                     .bg(hover_bg)
@@ -1570,10 +1589,20 @@ impl HittyApp {
                         }
                     }))
                     .child(
-                        div()
+                        h_flex()
                             .debug_selector(move || format!("sidebar-group-mark-{group_ix}"))
-                            .size(px(row_metrics::MARK))
-                            .mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
+                            .size(px(if folders {
+                                row_metrics::CHEVRON
+                            } else {
+                                row_metrics::MARK
+                            }))
+                            .justify_center()
+                            .when(!folders, |d| {
+                                d.mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
+                            })
+                            .when(folders && !folded_active, |d| {
+                                d.group_hover(header_group.clone(), move |s| s.text_color(fg))
+                            })
                             .flex_shrink_0()
                             .text_color(chevron_color)
                             .child(mark),
@@ -1581,7 +1610,7 @@ impl HittyApp {
                     .child(
                         h_flex()
                             .id(("sidebar-summary", group_ix))
-                            .group_hover(header_group, |s| s.pr(px(actions_width)))
+                            .group_hover(header_group.clone(), |s| s.pr(px(actions_width)))
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
@@ -1621,7 +1650,7 @@ impl HittyApp {
                             .children(status_dots),
                     )
                     .child(actions)
-                    .when(show_chevron, |header| header.child(chevron))
+                    .when(!folders, |header| header.child(chevron()))
                     .context_menu(move |menu, _window, _cx| {
                         Self::group_header_menu(
                             menu,
@@ -2629,18 +2658,17 @@ impl SidebarStatus {
     }
 }
 
-// Rank only the dots, never the sessions. An input request must not be
-// hidden behind the overflow count by work or unread results.
-fn folded_statuses(
-    indicators: impl Iterator<Item = StatusIndicator>,
-    dark: bool,
-) -> Vec<SidebarStatus> {
+fn folded_color(state: StatusIndicator, dark: bool) -> gpui::Rgba {
+    SidebarStatus::resolve(state, dark)
+        .map(|status| status.color)
+        .unwrap_or_else(|| gpui::rgb(StatusIndicator::Unknown.rgb(dark)))
+}
+
+// Rank only the dots, never the sessions. Keep input requests ahead of overflow.
+fn folded_statuses(indicators: impl Iterator<Item = StatusIndicator>) -> Vec<StatusIndicator> {
     use StatusIndicator::*;
-    let mut dots: Vec<_> = indicators
-        .filter(|state| *state != Unknown)
-        .filter_map(|state| SidebarStatus::resolve(state, dark))
-        .collect();
-    dots.sort_unstable_by_key(|dot| match dot.state {
+    let mut dots: Vec<_> = indicators.collect();
+    dots.sort_unstable_by_key(|dot| match dot {
         Blocked => 0,
         Working => 1,
         Done => 2,
@@ -2655,11 +2683,8 @@ fn sidebar_status_label_width(available: f32, text: f32, rem: f32) -> Option<f32
     (available >= 5. * rem + row_metrics::GAP + width).then_some(width)
 }
 
-/// Without an arrow the folder carries the fold state.
-pub(super) fn group_folder_icon(show_arrow: bool, collapsed: bool) -> &'static str {
-    if show_arrow {
-        "icons/folder.svg"
-    } else if collapsed {
+pub(super) fn group_folder_icon(collapsed: bool) -> &'static str {
+    if collapsed {
         "icons/folder-closed.svg"
     } else {
         "icons/folder-open.svg"
@@ -3046,24 +3071,21 @@ mod tests {
     fn folded_dots_put_waiting_sessions_ahead_of_the_overflow() {
         use StatusIndicator::*;
         let states = [Working, Done, Working, Done, Blocked, Unknown, Idle];
-        let dots = folded_statuses(states.into_iter(), false);
-        assert_eq!(dots.len(), 5);
-        assert_eq!(
-            dots.iter().take(4).map(|dot| dot.state).collect::<Vec<_>>(),
-            [Blocked, Working, Working, Done]
-        );
-        assert_eq!(dots[0].color, gpui::rgb(Blocked.rgb(false)));
+        let dots = folded_statuses(states.into_iter());
+        assert_eq!(dots.len(), 7);
+        assert_eq!(dots[..4], [Blocked, Working, Working, Done]);
+        assert_eq!(folded_color(dots[0], false), gpui::rgb(Blocked.rgb(false)));
     }
 
     #[test]
-    fn reading_a_completion_releases_the_row_and_folded_group_until_marked_unread() {
+    fn reading_a_completion_frees_the_row_and_turns_the_folded_dot_gray() {
         use crate::core::cli_agent::AgentStatus;
         for dark in [false, true] {
             for unread in [true, false, true] {
                 let state = StatusIndicator::of_agent(Some(AgentStatus::Done), unread);
                 assert_eq!(SidebarStatus::resolve(state, dark).is_some(), unread);
-                let dots = folded_statuses([state].into_iter(), dark);
-                assert_eq!(dots.len(), usize::from(unread));
+                let neutral = gpui::rgb(StatusIndicator::Unknown.rgb(dark));
+                assert_eq!(folded_color(state, dark) == neutral, !unread);
             }
         }
     }
@@ -3115,19 +3137,10 @@ mod tests {
     }
 
     #[test]
-    fn group_folder_icon_follows_the_display_choices_and_group_state() {
-        assert_eq!(group_folder_icon(true, false), "icons/folder.svg");
-        assert_eq!(group_folder_icon(true, true), "icons/folder.svg");
-        assert_eq!(group_folder_icon(false, false), "icons/folder-open.svg");
-        assert_eq!(group_folder_icon(false, true), "icons/folder-closed.svg");
+    fn folders_show_the_group_state_without_an_arrow() {
+        assert_eq!(group_folder_icon(false), "icons/folder-open.svg");
+        assert_eq!(group_folder_icon(true), "icons/folder-closed.svg");
     }
-
-    const GROUP_ICON_CASES: [(bool, SidebarProjectIcons); 4] = [
-        (true, SidebarProjectIcons::Auto),
-        (false, SidebarProjectIcons::Auto),
-        (true, SidebarProjectIcons::Folder),
-        (false, SidebarProjectIcons::Folder),
-    ];
 
     #[gpui::test]
     fn ssh_group_icons_follow_the_same_settings_as_project_groups(cx: &mut gpui::TestAppContext) {
@@ -3152,10 +3165,9 @@ mod tests {
         });
 
         for collapsed in [false, true] {
-            for (arrows, icons) in GROUP_ICON_CASES {
+            for icons in [SidebarProjectIcons::Auto, SidebarProjectIcons::Folder] {
                 app.update(&mut vcx, |_, cx| {
                     let cfg = cx.global_mut::<Config>();
-                    cfg.sidebar_group_arrows = arrows;
                     cfg.sidebar_project_icons = icons;
                     cfg.sidebar_collapsed_groups = if collapsed {
                         ["/w/project".into(), ssh_key.to_string_lossy().into_owned()]
@@ -3173,12 +3185,12 @@ mod tests {
                 ] {
                     assert_eq!(
                         vcx.debug_bounds(chevron).is_some(),
-                        arrows || icons == SidebarProjectIcons::Auto,
-                        "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
+                        icons == SidebarProjectIcons::Auto,
+                        "group={group}, collapsed={collapsed}, icons={icons:?}"
                     );
                     assert!(
                         vcx.debug_bounds(mark).is_some(),
-                        "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
+                        "group={group}, collapsed={collapsed}, icons={icons:?}"
                     );
                 }
             }
@@ -3242,9 +3254,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn project_marks_align_with_search_and_arrows_share_the_trailing_edge(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn only_logo_mode_has_trailing_arrows(cx: &mut gpui::TestAppContext) {
         use crate::ui::app::{Tab, test_window::harness};
         use crate::ui::pane::Pane;
 
@@ -3259,10 +3269,9 @@ mod tests {
             cx.notify();
         });
 
-        for (arrows, icons) in GROUP_ICON_CASES {
+        for icons in [SidebarProjectIcons::Auto, SidebarProjectIcons::Folder] {
             app.update(&mut vcx, |_, cx| {
                 let cfg = cx.global_mut::<Config>();
-                cfg.sidebar_group_arrows = arrows;
                 cfg.sidebar_project_icons = icons;
                 cx.notify();
             });
@@ -3276,15 +3285,16 @@ mod tests {
                 vcx.debug_bounds("sidebar-search-icon").unwrap().center().x,
                 axis
             );
-            let mark = vcx.debug_bounds("sidebar-group-mark-0");
-            assert_eq!(mark.map(|m| m.center().x), Some(axis));
+            let mark = vcx.debug_bounds("sidebar-group-mark-0").unwrap();
             let project = vcx.debug_bounds("sidebar-group-chevron-0");
             let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
-            assert_eq!(
-                project.is_some(),
-                arrows || icons == SidebarProjectIcons::Auto
-            );
-            assert!(scratch.is_some());
+            assert_eq!(project.is_some(), icons == SidebarProjectIcons::Auto);
+            assert_eq!(mark.center().x, axis);
+            assert_eq!(scratch.is_some(), project.is_some());
+            if icons == SidebarProjectIcons::Folder {
+                assert_eq!(mark.size.width, px(row_metrics::CHEVRON));
+                continue;
+            }
             if let Some(arrow) = project {
                 let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
                 assert!(arrow.center().x > row.center().x);
