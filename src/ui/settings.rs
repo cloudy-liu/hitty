@@ -1600,6 +1600,12 @@ fn seed_input(
     })
 }
 
+// Keep the existing minimum layout usable when the window is snapped.
+fn settings_panel_width(width: f32) -> f32 {
+    let margin = ((width - NARROWEST_WINDOW) / 2.).clamp(0., 40.);
+    (width - 2. * margin).min(1280.)
+}
+
 impl HittyApp {
     pub(crate) fn render_settings(
         &self,
@@ -1607,10 +1613,6 @@ impl HittyApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        // The settings panel covers the whole window. Paint it on an opaque
-        // surface so the workspace translucency (window opacity / backdrop
-        // material) never shows through the settings UI — while keeping the
-        // preset's gradient fill instead of collapsing to a flat color.
         let background: Background = crate::ui::theme::overlay_background(cx);
         // That opaque fill also covers the theme background image the
         // workspace root paints, so the panel carries its own copy (dimmed by
@@ -1633,7 +1635,11 @@ impl HittyApp {
         let query = search.read(cx).value().trim().to_lowercase();
         let show_theme_panel = theme_panel_open && section == SettingsSection::Appearance;
 
-        let viewport_w = window.viewport_size().width.as_f32();
+        let viewport = window.viewport_size();
+        let panel_width = settings_panel_width(viewport.width.as_f32());
+        let panel_height = viewport.height.as_f32();
+        let margin_y = (panel_height * 0.06).min(40.).round();
+        let viewport_w = panel_width - 2.; // Exclude the panel border.
         let ui_scale = ui_scale(cx);
         self.settings_viewport_w.set(viewport_w);
         let cols = settings_columns(section, show_theme_panel, viewport_w);
@@ -1885,8 +1891,15 @@ impl HittyApp {
         };
 
         let root = div()
-            .size_full()
+            .w(px(panel_width))
+            .h(px(panel_height - 2. * margin_y))
             .relative()
+            .occlude()
+            .rounded(px(15.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .shadow_xl()
+            .overflow_hidden()
             .flex()
             .flex_row()
             .bg(background)
@@ -8749,6 +8762,14 @@ impl HittyApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_panel_preserves_narrow_layout_and_limits_wide_windows() {
+        assert_eq!(settings_panel_width(600.), 600.);
+        assert_eq!(settings_panel_width(680.), NARROWEST_WINDOW);
+        assert_eq!(settings_panel_width(1100.), 1020.);
+        assert_eq!(settings_panel_width(2560.), 1280.);
+    }
 
     /// A shortcut is the first thing someone searching a settings window for a
     /// feature by name is after, and the Keybindings page was the one page the
