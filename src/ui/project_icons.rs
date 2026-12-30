@@ -31,15 +31,25 @@ pub(crate) fn project_icon(
     window: &Window,
     cx: &mut Context<HittyApp>,
 ) -> AnyElement {
-    let device = (SIZE * window.scale_factor()).round().clamp(1., 96.) as u32;
+    project_icon_sized(local_root, name, SIZE, window, cx)
+}
+
+pub(crate) fn project_icon_sized(
+    local_root: Option<&Path>,
+    name: &str,
+    size_px: f32,
+    window: &Window,
+    cx: &mut Context<HittyApp>,
+) -> AnyElement {
+    let device = (size_px * window.scale_factor()).round().clamp(1., 96.) as u32;
     if let Some(image) = local_root.and_then(|root| cached_logo(root, device, cx)) {
         return img(ImageSource::Render(image))
-            .size(px(SIZE))
+            .size(px(size_px))
             .flex_none()
             .into_any_element();
     }
     let tile = div()
-        .size(px(SIZE))
+        .size(px(size_px))
         .flex_none()
         .flex()
         .items_center()
@@ -47,7 +57,7 @@ pub(crate) fn project_icon(
     let Some(mark) = initials(name) else {
         return tile
             .text_color(cx.theme().muted_foreground)
-            .child(Icon::empty().path("icons/folder.svg").size(px(SIZE)))
+            .child(Icon::empty().path("icons/folder.svg").size(px(size_px)))
             .into_any_element();
     };
     let hash = name.chars().fold(0u32, |hash, ch| {
@@ -59,11 +69,16 @@ pub(crate) fn project_icon(
     } else {
         0
     };
-    tile.rounded(px(5.))
+    let font_px = if mark.chars().count() == 1 {
+        size_px * 12. / SIZE
+    } else {
+        size_px * 10. / SIZE
+    };
+    tile.rounded(px((size_px * 5. / SIZE).round()))
         .bg(rgb(palette[index + 1]))
         .text_color(rgb(palette[index]))
         .font_weight(FontWeight::BOLD)
-        .text_size(px(if mark.chars().count() == 1 { 12. } else { 10. }))
+        .text_size(px(font_px))
         .line_height(gpui::relative(1.))
         .child(mark)
         .into_any_element()

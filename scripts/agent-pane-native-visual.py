@@ -72,6 +72,9 @@ SCENES = [  # (name, titles, dark, hover pane, zoom, settings page, layout)
     ("sidebar-status-light", False, False, None, False, False, "sidebar-activity"),
     ("sidebar-status-dark", False, True, None, False, False, "sidebar-activity"),
     ("sidebar-status-narrow", False, False, None, False, False, "sidebar-activity"),
+    ("sidebar-hover-card-light", False, False, None, False, False, "sidebar-activity"),
+    ("sidebar-hover-card-dark", False, True, None, False, False, "sidebar-activity"),
+    ("sidebar-hover-card-zh", False, False, None, False, False, "sidebar-activity"),
     ("sidebar-icon-choices-light", False, False, None, False, False, "sidebar-activity"),
     ("sidebar-icon-choices-dark", False, True, None, False, False, "sidebar-activity"),
     ("sidebar-icon-choices-settings", False, False, None, False, True, "grid"),
@@ -108,6 +111,9 @@ TASKS = {
     "sidebar-status-light": (True, False),
     "sidebar-status-dark": (True, False),
     "sidebar-status-narrow": (True, False),
+    "sidebar-hover-card-light": (True, False),
+    "sidebar-hover-card-dark": (True, False),
+    "sidebar-hover-card-zh": (True, False),
     "sidebar-icon-choices-light": (True, False),
     "sidebar-icon-choices-dark": (True, False),
 }
@@ -145,10 +151,13 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
         activity_ages = [60, 28 * 60, 6 * 60]
         # Seed against the fixture's clock even when the before capture is old.
         activity_reference_secs = None
-    status_scene = name.startswith("sidebar-status-")
+    hover_card_scene = name.startswith("sidebar-hover-card-")
+    status_scene = name.startswith("sidebar-status-") or hover_card_scene
     sidebar_width = 180 if name.endswith("-large") or name == "sidebar-status-narrow" else 206
     if name in ("sidebar-status-light", "sidebar-status-dark"):
         sidebar_width = 350
+    elif hover_card_scene:
+        sidebar_width = 240
     ui_font_size = 24 if name.endswith("-large") else 16
     png = output / f"{phase}-{name}.png"
     log = output / f"{phase}-{name}.log"
@@ -182,7 +191,7 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
             options.with_name("config.json").write_text(json.dumps({
                 "sidebar_width": sidebar_width,
                 "sidebar_grouping": "repo-or-directory" if status_scene else "none",
-                "gui_language": "zh-CN" if status_scene and not dark else "en",
+                "gui_language": "zh-CN" if name == "sidebar-hover-card-zh" or (name.startswith("sidebar-status-") and not dark) else "en",
                 "ui_font_size": ui_font_size,
                 "theme_follow_system": False, "theme_preset": "dark" if dark else "light",
                 "install_cli_on_path": False,
@@ -193,6 +202,7 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                                        "tasks": tasks, "task_titles": task_titles,
                                        "sidebar_product_icons": name.startswith(("sidebar-product-icons", "sidebar-icon-choices")),
                                        "sidebar_status_fixture": status_scene,
+                                       "sidebar_hover_card_fixture": hover_card_scene,
                                        "sidebar_icon_fixture": name.startswith("sidebar-icon-choices"),
                                        "activity_ages": activity_ages,
                                        "activity_reference_secs": activity_reference_secs,
@@ -267,12 +277,24 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
                 if name == "sidebar-status-light" and phase == "after":
                     command[command.index("-Out") + 1] = str(png.with_suffix(".second.png"))
                     subprocess.run(command, check=True, capture_output=True)
-                if status_scene:
+                if status_scene and not hover_card_scene:
                     # Hover the waiting session without touching the real pointer.
                     command[command.index("-Out") + 1] = str(png.with_suffix(".hover.png"))
                     command[command.index("-MoveTo") + 1] = f"{int(80 * scale)},{int(162 * scale)}"
                     command[command.index("-SettleMs") + 1] = "250"
                     subprocess.run(command, check=True, capture_output=True)
+                if hover_card_scene:
+                    command[command.index("-Out") + 1] = str(png.with_suffix(".hover.png"))
+                    command[command.index("-MoveTo") + 1] = f"{int(80 * scale)},{int(162 * scale)}"
+                    command[command.index("-SettleMs") + 1] = "1200"
+                    subprocess.run(command, check=True, capture_output=True)
+                    dismiss_cmd = [
+                        "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        str(CAPTURE), "-ProcId", str(process.pid),
+                        "-Out", str(png.with_suffix(".dismissed.png")),
+                        "-MoveTo", f"{int(680 * scale)},{int(400 * scale)}", "-SettleMs", "600",
+                    ]
+                    subprocess.run(dismiss_cmd, check=True, capture_output=True)
                 print(f"  {name}: {result.stdout.strip()}", flush=True)
                 if layout == "sidebar-activity" and "hover" in name:
                     subprocess.run([
@@ -294,10 +316,20 @@ def capture_scene(binary, output, phase, scene, scale, activity_reference_secs=N
 def capture_sidebar_activity(binary, output, phase, scene, scale, activity_reference_secs):
     with tempfile.TemporaryDirectory(prefix="hitty-sidebar-activity-") as temporary:
         fixture = pathlib.Path(temporary)
-        status_scene = scene[0].startswith("sidebar-status-")
+        hover_card_scene = scene[0].startswith("sidebar-hover-card-")
+        status_scene = scene[0].startswith("sidebar-status-") or hover_card_scene
         if status_scene:
             for project, branch in (("hitty", "feat/sidebar"), ("docs-site", "main"), ("web", "main")):
                 subprocess.run(["git", "init", "-q", "-b", branch, str(fixture / project)], check=True)
+            if hover_card_scene:
+                repo = fixture / "hitty"
+                git = ["git", "-C", str(repo), "-c", "core.autocrlf=false"]
+                notes = repo / "notes.txt"
+                notes.write_text("Keep\n" + "Remove\n" * 4, encoding="utf-8")
+                subprocess.run([*git, "add", "notes.txt"], check=True)
+                subprocess.run([*git, "-c", "user.name=Hitty Fixture", "-c", "user.email=fixture@example.invalid",
+                                "-c", "commit.gpgsign=false", "commit", "-qm", "Initial notes"], check=True)
+                notes.write_text("Keep\n" + "Add\n" * 18, encoding="utf-8")
             assets = fixture / "hitty" / "assets"
             assets.mkdir()
             shutil.copyfile(ROOT / "assets/logo.svg", assets / "logo.svg")
@@ -353,7 +385,7 @@ def capture(binary, output, phase, repository, scale, only=None):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repository, text=True).strip()
     (output / f"{phase}-metadata.json").write_text(json.dumps({
         "revision": revision, "platform": "Windows / GPUI / PrintWindow",
-        "viewport": [760, 550] if only and all(n.startswith("sidebar-status-") for n in only) else [W, H],
+        "viewport": [760, 550] if only and all(n.startswith(("sidebar-status-", "sidebar-hover-card-")) for n in only) else [W, H],
         "display_scale": scale,
         "activity_reference_secs": None if only == [TWO_DIGIT_MINUTES] else activity_reference_secs,
         "source": "Production HittyApp render; deterministic daemon messages, no live agent.",

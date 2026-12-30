@@ -991,6 +991,7 @@ pub struct HittyApp {
     /// the sidebar — and takes no part in the reading.
     pub(crate) strip_slots: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     pub(crate) sidebar_slots: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    pub(crate) sidebar_hover_card: crate::ui::sidebar_hover_card::SidebarHoverCardState,
     pub(crate) sidebar_activity_refresh: RefCell<Option<(i64, gpui::Task<()>)>>,
     /// Off-thread `stat` results for empty sidebar groups so render
     /// never touches the filesystem on the UI thread.
@@ -1615,6 +1616,7 @@ impl HittyApp {
             pane_detach: Cell::new(None),
             strip_slots: Rc::new(RefCell::new(Vec::new())),
             sidebar_slots: Rc::new(RefCell::new(Vec::new())),
+            sidebar_hover_card: crate::ui::sidebar_hover_card::SidebarHoverCardState::default(),
             sidebar_activity_refresh: RefCell::new(None),
             sidebar_dir_cache: RefCell::new(std::collections::HashMap::new()),
             sidebar_dir_probes: RefCell::new(Default::default()),
@@ -8131,6 +8133,17 @@ impl ForwardRoute {
     }
 }
 
+impl HittyApp {
+    pub(crate) fn sidebar_hover_card_blocked(&self) -> bool {
+        self.settings.is_some()
+            || self.palette.is_some()
+            || self.switcher.is_some()
+            || self.connect.is_some()
+            || self.ssh_prompt.is_open()
+            || self.worktree_prompt.is_some()
+    }
+}
+
 impl Render for HittyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -8870,6 +8883,9 @@ impl Render for HittyApp {
                 // neither of the boxes the rest of the drag feedback is drawn
                 // in.
                 .when_some(detach_caret, |this, caret| this.child(caret))
+                .when_some(self.render_sidebar_hover_card(window, cx), |this, card| {
+                    this.child(card)
+                })
                 .when_some(settings_overlay, |this, overlay| this.child(overlay))
                 // Window-level, like the switcher and the palette: the prompt
                 // blocks the whole app, so its scrim has to reach the title bar

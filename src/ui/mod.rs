@@ -50,6 +50,7 @@ pub mod settings;
 pub mod sftp;
 pub mod sftp_host;
 mod sidebar_agent_icons;
+mod sidebar_hover_card;
 pub mod ssh_connect;
 pub mod ssh_prompt;
 pub mod status_indicator;

@@ -1876,6 +1876,10 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SidebarCollapseOthers => "折叠其他",
         L10nKey::SidebarCollapseAll => "全部折叠",
         L10nKey::SidebarExpandAll => "全部展开",
+        L10nKey::SidebarHoverSshDisconnected => "SSH 连接已断开",
+        L10nKey::SidebarHoverWorktree => "工作树",
+        L10nKey::SidebarHoverPanes => "{count} 个分屏",
+        L10nKey::SidebarHoverDocuments => "{count} 个文档",
         L10nKey::TabContextCloseTab => "关闭标签页",
         L10nKey::TabContextCloseTabsBelow => "关闭下方标签页",
         L10nKey::AppAgentHooksOpFailed => "失败：{error}",
@@ -1999,6 +2003,10 @@ pub fn translate_variant_zh(key: L10nKey, branch: &'static str) -> Option<&'stat
         (L10nKey::WindowDeleteShells, "other") => {
             "{count} 个正在运行的 shell 将会被终止，布局也将被清除。"
         }
+        (L10nKey::SidebarHoverPanes, "one") => "1 个分屏",
+        (L10nKey::SidebarHoverPanes, "other") => "{count} 个分屏",
+        (L10nKey::SidebarHoverDocuments, "one") => "1 个文档",
+        (L10nKey::SidebarHoverDocuments, "other") => "{count} 个文档",
         _ => return None,
     };
     Some(res)

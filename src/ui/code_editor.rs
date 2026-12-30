@@ -1374,6 +1374,19 @@ impl HittyApp {
             .map(|file| (file.input.entity_id(), file.path.clone()))
     }
 
+    pub(crate) fn set_sidebar_card_occlusion_bounds(
+        &self,
+        #[cfg_attr(not(windows), allow(unused_variables))] bounds: Option<
+            gpui::Bounds<gpui::Pixels>,
+        >,
+        #[cfg_attr(not(windows), allow(unused_variables))] cx: &gpui::App,
+    ) {
+        #[cfg(windows)]
+        if let Some(html) = &self.editor.html {
+            html.read(cx).set_extra_tooltip_bounds(bounds, cx);
+        }
+    }
+
     #[cfg(any(windows, target_os = "macos"))]
     pub(crate) fn editor_needs_html_preview_sync(&self) -> bool {
         self.editor.html.is_some()

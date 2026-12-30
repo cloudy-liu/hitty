@@ -87,7 +87,13 @@ These controls leave terminal text and the top tab bar unchanged.
     input requests, or turn completion update the session's activity time.
     A new activity clears the label. After one minute of quiet the label appears
     as `1m` and ages through minutes, hours, days, and then a date after a week.
-    Hover the title or branch to see the compact activity label in the hover card.
+    Hover a session row to open a read-only overview card beside the sidebar
+    with the full title, activity time, project, branch and diff counts,
+    remote host or disconnect warning when applicable, agent or shell, status,
+    split or document count, working directory, and latest agent message or
+    prompt. Moving directly between rows switches the card without delay, and
+    moving outside the sidebar, clicking, scrolling, dragging, or hovering the
+    close button dismisses it immediately.
     A narrow sidebar leaves longer dates in the hover card.
     Hovering replaces the activity time with a close button. If the row shows
     an agent status, its icon stays visible beside the button.
