@@ -791,7 +791,13 @@ impl HittyApp {
                             )
                             // Already elided to the measured budget. A second
                             // truncation can clip even short names like "main".
-                            .child(div().flex_shrink_0().whitespace_nowrap().child(shown));
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("sidebar-branch-{i}"))
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .child(shown),
+                            );
                     }
                     if g.added > 0 || g.removed > 0 {
                         let mut counts = h_flex()
@@ -800,6 +806,7 @@ impl HittyApp {
                             .flex_shrink_0()
                             .items_center()
                             .gap(px(meta_gap))
+                            .ml(gpui::auto())
                             .when_some(git_cwd, |counts, (host, cwd)| {
                                 // A click target inside a click target: the row
                                 // highlights as a whole, which says nothing
@@ -3373,7 +3380,11 @@ mod tests {
                     == Some(StatusIndicator::Blocked)
             });
             if ready {
-                break;
+                app.update(&mut vcx, |_, cx| cx.notify());
+                vcx.run_until_parked();
+                if vcx.debug_bounds("sidebar-group-dots-0").is_some() {
+                    break;
+                }
             }
             assert!(
                 std::time::Instant::now() < deadline,
@@ -3486,6 +3497,171 @@ mod tests {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("sidebar-group-chevron-0").is_none());
         assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+    }
+
+    #[gpui::test]
+    fn sidebar_diff_counts_align_with_the_right_edge_without_clipping_branches(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
+        use crate::daemon::protocol::DaemonMsg;
+        use crate::terminal::git_status::RepoSnapshot;
+        use crate::ui::app::{Tab, test_window::harness};
+        use crate::ui::host_ops::HostId;
+        use crate::ui::pane::{Pane, PaneSlot};
+
+        let (app, mut vcx) = harness(cx);
+        vcx.simulate_resize(size(px(800.), px(600.)));
+        let alpha = p("/w/alpha");
+        let beta = p("/w/beta");
+        let _daemons = app.update_in(&mut vcx, |app, window, cx| {
+            let cfg = cx.global_mut::<Config>();
+            cfg.sidebar_width = 340.;
+            cfg.sidebar_grouping = SidebarGrouping::Repo;
+            cfg.sidebar_project_icons = SidebarProjectIcons::Auto;
+            let git = cx.global_mut::<GitStatusCache>();
+            git.finish_probe(
+                HostId::LOCAL,
+                &alpha,
+                Some(RepoSnapshot {
+                    root: alpha.clone(),
+                    home: alpha.clone(),
+                    branch: "main".into(),
+                    counts: Some((12, 3)),
+                }),
+            );
+            git.finish_probe(
+                HostId::LOCAL,
+                &beta,
+                Some(RepoSnapshot {
+                    root: beta.clone(),
+                    home: beta.clone(),
+                    branch: "feature/sidebar-hover-arrows-alignment".into(),
+                    counts: Some((18, 4)),
+                }),
+            );
+            assert!(git.begin_probe(HostId::LOCAL, &alpha));
+            assert!(git.begin_probe(HostId::LOCAL, &beta));
+            let mut daemons = Vec::new();
+            let mut tabs = Vec::new();
+            for (i, repo) in [alpha.clone(), beta.clone()].into_iter().enumerate() {
+                let (view, mut daemon) =
+                    crate::terminal::view::quiet_test_pane(i as u64 + 1, window, cx);
+                DaemonMsg::Cwd(repo.clone()).encode(&mut daemon).unwrap();
+                DaemonMsg::Agent(Some(CLIAgent::Kimi))
+                    .encode(&mut daemon)
+                    .unwrap();
+                DaemonMsg::AgentStatus(Some(AgentSessionState {
+                    status: AgentStatus::Waiting,
+                    rich: true,
+                    ..Default::default()
+                }))
+                .encode(&mut daemon)
+                .unwrap();
+                let tab = Tab::new(Pane::leaf(PaneSlot::Ready(view)));
+                *tab.sidebar_group.borrow_mut() = Some(repo);
+                tabs.push(tab);
+                daemons.push(daemon);
+            }
+            app.tabs = tabs;
+            app.active = 0;
+            cx.notify();
+            daemons
+        });
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            let state = app.read_with(&vcx, |app, cx| {
+                app.tabs
+                    .iter()
+                    .map(|tab| {
+                        let cwd = tab
+                            .pane
+                            .first_leaf()
+                            .and_then(|leaf| leaf.terminal().map(|v| v.read(cx).cwd()));
+                        let git_cwd = tab.pane.first_leaf().and_then(|leaf| {
+                            leaf.terminal()
+                                .map(|v| v.read(cx).git_status_cwd().map(Path::to_path_buf))
+                        });
+                        let git = tab.git_status(None, cx);
+                        let badge = tab.focused_agent_badge(None, cx).indicator();
+                        (cwd, git_cwd, git, badge)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let cwds_ready = state.iter().all(|(cwd, _, _, badge)| {
+                matches!(cwd, Some(Some(_))) && *badge == Some(StatusIndicator::Blocked)
+            });
+            if cwds_ready {
+                vcx.executor()
+                    .advance_clock(std::time::Duration::from_millis(350));
+                app.update(&mut vcx, |_, cx| cx.notify());
+                vcx.run_until_parked();
+                let missing: Vec<_> = [
+                    "sidebar-diff-0",
+                    "sidebar-diff-1",
+                    "sidebar-status-0",
+                    "sidebar-status-1",
+                    "sidebar-branch-0",
+                    "sidebar-branch-1",
+                ]
+                .into_iter()
+                .filter(|selector| vcx.debug_bounds(selector).is_none())
+                .collect();
+                if missing.is_empty() {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "missing={missing:?} state={state:?}"
+                );
+            } else {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "cwds not ready state={state:?}"
+                );
+            }
+            std::thread::yield_now();
+        }
+
+        // Wide sidebar: counts align directly beneath line 1's status on the right edge.
+        let branch0 = vcx.debug_bounds("sidebar-branch-0").unwrap();
+        let branch1 = vcx.debug_bounds("sidebar-branch-1").unwrap();
+        let diff0 = vcx.debug_bounds("sidebar-diff-0").unwrap();
+        let diff1 = vcx.debug_bounds("sidebar-diff-1").unwrap();
+        let status0 = vcx.debug_bounds("sidebar-status-0").unwrap();
+        let status1 = vcx.debug_bounds("sidebar-status-1").unwrap();
+        assert_eq!(diff0.right(), status0.right());
+        assert_eq!(diff1.right(), status1.right());
+        assert!(diff0.left() > branch0.right() + px(40.));
+        assert!(diff0.left() >= branch0.right());
+        assert!(diff1.left() >= branch1.right());
+
+        // Hovering the row leaves the diff counts anchored in place.
+        vcx.simulate_mouse_move(branch0.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(vcx.debug_bounds("sidebar-diff-0"), Some(diff0));
+        vcx.simulate_mouse_move(point(px(700.), px(400.)), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+
+        // Narrow sidebar: counts stay right-aligned without overlapping either branch.
+        app.update(&mut vcx, |_, cx| {
+            cx.global_mut::<Config>().sidebar_width = 180.;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let narrow_branch0 = vcx.debug_bounds("sidebar-branch-0").unwrap();
+        let narrow_branch1 = vcx.debug_bounds("sidebar-branch-1").unwrap();
+        let narrow_diff0 = vcx.debug_bounds("sidebar-diff-0").unwrap();
+        let narrow_diff1 = vcx.debug_bounds("sidebar-diff-1").unwrap();
+        let narrow_status0 = vcx.debug_bounds("sidebar-status-0").unwrap();
+        let narrow_status1 = vcx.debug_bounds("sidebar-status-1").unwrap();
+        assert_eq!(narrow_diff0.right(), narrow_status0.right());
+        assert_eq!(narrow_diff1.right(), narrow_status1.right());
+        assert!(narrow_branch0.size.width > px(0.));
+        assert!(narrow_diff0.left() >= narrow_branch0.right());
+        assert!(narrow_diff1.left() >= narrow_branch1.right());
     }
 
     #[gpui::test]
