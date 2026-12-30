@@ -474,7 +474,6 @@ impl HittyApp {
 
         let cfg = cx.global::<Config>();
         let icons = cfg.sidebar_project_icons;
-        let show_arrow = cfg.sidebar_group_arrows;
         let is_local = self.can_spawn_locally(cx);
         let sidebar_w = self.sidebar_px(window, cx);
         let rem = window.rem_size().as_f32();
@@ -628,7 +627,7 @@ impl HittyApp {
                 let shown = effective_group_name(cx.global::<Config>(), &sec_key, derived_name);
                 let is_ssh_group = sec_key.as_deref().and_then(ssh_hop_group_target).is_some();
                 let mark = match sec_key.as_deref() {
-                    None => Icon::new(IconName::Inbox)
+                    None if icons == SidebarProjectIcons::Auto => Icon::new(IconName::Inbox)
                         .size(px(ICON_PX))
                         .text_color(muted)
                         .into_any_element(),
@@ -642,8 +641,8 @@ impl HittyApp {
                             cx,
                         )
                     }
-                    Some(_) => Icon::empty()
-                        .path(group_folder_icon(show_arrow, false))
+                    _ => Icon::empty()
+                        .path(group_folder_icon(false))
                         .size(px(ICON_PX))
                         .text_color(muted)
                         .into_any_element(),

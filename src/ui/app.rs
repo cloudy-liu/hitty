@@ -3265,10 +3265,6 @@ impl HittyApp {
         self.update_config(cx, |cfg| cfg.sidebar_grouping = grouping);
     }
 
-    pub(crate) fn set_sidebar_group_arrows(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.update_config(cx, |cfg| cfg.sidebar_group_arrows = on);
-    }
-
     pub(crate) fn set_sidebar_project_icons(
         &mut self,
         icons: crate::core::config::SidebarProjectIcons,

@@ -684,11 +684,6 @@ fn settings_search_entries() -> &'static [SearchEntry] {
         },
         SearchEntry {
             section: WindowTabs,
-            title: SettingsSidebarGroupArrows,
-            keywords: SettingsSidebarGroupArrowsDesc,
-        },
-        SearchEntry {
-            section: WindowTabs,
             title: SettingsSidebarGroupFont,
             keywords: SettingsSidebarGroupFontDesc,
         },
@@ -6767,7 +6762,6 @@ impl HittyApp {
         let sidebar_agent_names = cfg.sidebar_agent_names;
         let show_agent_pane_titles = cfg.show_agent_pane_titles;
         let show_agent_pane_task_titles = cfg.show_agent_pane_task_titles;
-        let sidebar_group_arrows = cfg.sidebar_group_arrows;
         let sidebar_project_icons = cfg.sidebar_project_icons;
         let (group_size, session_size) = super::tab_sidebar::sidebar_title_sizes(cfg);
         let sidebar_grouping_idx = match cfg.sidebar_grouping {
@@ -7014,10 +7008,6 @@ impl HittyApp {
             |c| &mut c.sidebar_session_font_offset,
             session_size,
         );
-        let sidebar_group_arrows_switch = crate::ui::theme::switch("wt-sidebar-group-arrows", cx)
-            .checked(sidebar_group_arrows)
-            .on_click(cx.listener(|this, on: &bool, _w, cx| this.set_sidebar_group_arrows(*on, cx)))
-            .into_any_element();
         let project_icons_switch = crate::ui::theme::switch("wt-sidebar-project-icons", cx)
             .checked(sidebar_project_icons == SidebarProjectIcons::Auto)
             .on_click(cx.listener(|this, on: &bool, _w, cx| {
@@ -7118,12 +7108,6 @@ impl HittyApp {
                 t(L10nKey::SettingsSidebarGrouping),
                 t(L10nKey::SettingsSidebarGroupingDesc),
                 sidebar_grouping_radio,
-                cx,
-            ))
-            .child(self.settings_row(
-                t(L10nKey::SettingsSidebarGroupArrows),
-                t(L10nKey::SettingsSidebarGroupArrowsDesc),
-                sidebar_group_arrows_switch,
                 cx,
             ))
             .child(self.settings_row(

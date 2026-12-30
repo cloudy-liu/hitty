@@ -791,7 +791,13 @@ impl HittyApp {
                             )
                             // Already elided to the measured budget. A second
                             // truncation can clip even short names like "main".
-                            .child(div().flex_shrink_0().whitespace_nowrap().child(shown));
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("sidebar-branch-{i}"))
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .child(shown),
+                            );
                     }
                     if g.added > 0 || g.removed > 0 {
                         let mut counts = h_flex()
@@ -1308,7 +1314,12 @@ impl HittyApp {
                 let header_group = SharedString::from(format!("sidebar-group-head-{group_ix}"));
                 let fg = cx.theme().foreground;
                 let muted = cx.theme().muted_foreground;
-                let accent = cx.theme().info;
+                let folders = icons == SidebarProjectIcons::Folder;
+                let accent = if folders {
+                    cx.theme().primary
+                } else {
+                    cx.theme().info
+                };
                 let hover_bg = gpui::rgb(sf.hover);
                 let base = h_flex()
                     .id(("sidebar-group", group_ix))
@@ -1317,12 +1328,22 @@ impl HittyApp {
                     .w_full()
                     .h(px(28. + group_offset.max(0.)))
                     .items_center()
-                    .px(px(row_metrics::ROW_PAD))
-                    .rounded(px(8.))
+                    .when(folders, |header| {
+                        header
+                            .pl(px(LEADING_ICON_CENTER
+                                - row_metrics::LIST_PAD
+                                - row_metrics::CHEVRON / 2.))
+                            .pr_1p5()
+                            .gap_1()
+                            .rounded_md()
+                    })
+                    .when(!folders, |header| {
+                        header.px(px(row_metrics::ROW_PAD)).rounded(px(8.))
+                    })
                     .cursor_pointer()
                     .text_size(px(group_size))
-                    .text_color(fg)
-                    .hover(move |s| s.bg(hover_bg))
+                    .text_color(if folders && !folded_active { muted } else { fg })
+                    .hover(move |s| s.bg(hover_bg).text_color(fg))
                     .when_some(group_slot.clone(), |header, (surface, slot)| {
                         let slots = drag_slots.clone();
                         crate::ui::reorder::cursor_grab(header).on_drag(DragGroup, {
@@ -1365,34 +1386,61 @@ impl HittyApp {
                     "icons/chevron-down-thin.svg"
                 };
                 let chevron_color = if folded_active { accent } else { muted };
-                let show_arrow = cx.global::<Config>().sidebar_group_arrows;
-                let show_chevron = show_arrow || section.key.is_none();
                 let mark = match section.key.as_deref() {
-                    None => Icon::new(IconName::Inbox)
+                    None if !folders => Icon::new(IconName::Inbox)
                         .size(px(row_metrics::MARK))
                         .into_any_element(),
-                    Some(root) if icons == SidebarProjectIcons::Auto => {
+                    Some(root) if !folders => {
                         // Remote workspace paths and in-pane SSH keys never identify local files.
                         let local_root = (is_local && !is_ssh_group).then_some(root);
                         crate::ui::project_icons::project_icon(local_root, &shown, window, cx)
                     }
-                    Some(_) => Icon::empty()
-                        .path(group_folder_icon(show_arrow, effective_collapsed))
-                        .size(px(row_metrics::MARK))
+                    _ => Icon::empty()
+                        .path(group_folder_icon(effective_collapsed))
+                        .size(px(13.))
                         .into_any_element(),
                 };
-                let chevron = div()
-                    .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
-                    .flex_shrink_0()
-                    .size(px(row_metrics::CHEVRON))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(chevron_color)
-                    .when(!folded_active, |d| {
-                        d.group_hover(header_group.clone(), move |s| s.text_color(fg))
-                    })
-                    .child(Icon::empty().path(chevron_path).size(px(12.)));
+                let header_focus = (!folders).then(|| {
+                    window
+                        .use_keyed_state(
+                            SharedString::from(format!("sidebar-header-focus-{group_key_str}")),
+                            cx,
+                            |_, cx| cx.focus_handle().tab_stop(true),
+                        )
+                        .read(cx)
+                        .clone()
+                });
+                let header_direct_focus = header_focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.is_focused(window));
+                let keyboard_focus = window.last_input_was_keyboard()
+                    && header_focus
+                        .as_ref()
+                        .is_some_and(|focus| focus.contains_focused(window, cx));
+                let chevron = || {
+                    div()
+                        .debug_selector(move || format!("sidebar-group-chevron-{group_ix}"))
+                        .flex_shrink_0()
+                        .size(px(row_metrics::CHEVRON))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(if folded_active { accent } else { fg })
+                        .when(!keyboard_focus, |d| {
+                            d.invisible()
+                                .group_hover(header_group.clone(), |s| s.visible())
+                        })
+                        .child(
+                            div()
+                                .debug_selector(move || {
+                                    format!("sidebar-group-chevron-glyph-{group_ix}")
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(Icon::empty().path(chevron_path).size(px(12.))),
+                        )
+                };
 
                 let status_dots: Option<Div> = if effective_collapsed {
                     let indicators = section.tabs.iter().filter_map(|&ti| {
@@ -1400,12 +1448,22 @@ impl HittyApp {
                             .focused_agent_badge(Some(window), cx)
                             .indicator()
                     });
-                    let dots = folded_statuses(indicators, dark_sidebar);
+                    let dots = folded_statuses(indicators);
                     (!dots.is_empty()).then(|| {
                         let extra = dots.len().saturating_sub(4);
-                        let mut row = h_flex().flex_shrink_0().items_center().gap(px(3.)).ml_1();
+                        let mut row = h_flex()
+                            .debug_selector(move || format!("sidebar-group-dots-{group_ix}"))
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(3.))
+                            .ml_1();
                         for dot in dots.into_iter().take(4) {
-                            row = row.child(div().size(px(6.)).rounded_full().bg(dot.color));
+                            row = row.child(
+                                div()
+                                    .size(px(6.))
+                                    .rounded_full()
+                                    .bg(folded_color(dot, dark_sidebar)),
+                            );
                         }
                         if extra > 0 {
                             row = row.child(
@@ -1443,29 +1501,13 @@ impl HittyApp {
                 let actions_width = action_size * action_count as f32
                     + action_gap * (action_count - 1) as f32
                     + 0.75 * rem;
-                let actions = h_flex()
-                    .id(("sidebar-group-actions", group_ix))
-                    .debug_selector(move || format!("sidebar-group-actions-{group_ix}"))
-                    // Hover can change paint without another layout pass. Keep
-                    // the buttons laid out, clear of the trailing arrow.
-                    .absolute()
-                    .right(px(row_metrics::ROW_PAD
-                        + if show_chevron {
-                            row_metrics::CHEVRON
-                        } else {
-                            0.
-                        }))
-                    .top_0()
-                    .bottom_0()
+                let action_buttons = h_flex()
+                    .h_full()
                     .bg(hover_bg)
                     .px_1p5()
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(action_gap))
-                    .invisible()
-                    .group_hover(header_group.clone(), |s| s.visible())
-                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.stop_propagation())
                     .when(can_pin, |act| {
                         let pin_key = group_key_str.clone();
                         let icon_path = if is_pinned {
@@ -1560,7 +1602,46 @@ impl HittyApp {
                             }),
                     );
 
-                base.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                let hover_backing: gpui::Hsla = hover_bg.into();
+                let mut hover_fade = hover_backing;
+                hover_fade.a = 0.;
+                let actions = h_flex()
+                    .id(("sidebar-group-actions", group_ix))
+                    .debug_selector(move || format!("sidebar-group-actions-{group_ix}"))
+                    // Hover can change paint without another layout pass. Keep
+                    // the buttons laid out, clear of the trailing arrow.
+                    .absolute()
+                    .right(px(if folders {
+                        0.
+                    } else {
+                        row_metrics::ROW_PAD + row_metrics::CHEVRON
+                    }))
+                    .top_0()
+                    .bottom_0()
+                    .flex_shrink_0()
+                    .items_center()
+                    .when(!keyboard_focus, |act| {
+                        act.invisible()
+                            .group_hover(header_group.clone(), |s| s.visible())
+                    })
+                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .when(!folders, |act| {
+                        act.child(div().w(px(12.)).h_full().bg(linear_gradient(
+                            90.,
+                            linear_color_stop(hover_fade, 0.),
+                            linear_color_stop(hover_backing, 1.),
+                        )))
+                    })
+                    .child(action_buttons);
+
+                base.when_some(header_focus, |header, focus| header.track_focus(&focus))
+                    .when(keyboard_focus, |header| header.bg(hover_bg).text_color(fg))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        // Mouse folding should leave keyboard input in the terminal.
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _window, cx| {
                         cx.stop_propagation();
                         if ev.modifiers().alt {
@@ -1570,10 +1651,20 @@ impl HittyApp {
                         }
                     }))
                     .child(
-                        div()
+                        h_flex()
                             .debug_selector(move || format!("sidebar-group-mark-{group_ix}"))
-                            .size(px(row_metrics::MARK))
-                            .mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
+                            .size(px(if folders {
+                                row_metrics::CHEVRON
+                            } else {
+                                row_metrics::MARK
+                            }))
+                            .justify_center()
+                            .when(!folders, |d| {
+                                d.mr(px(row_metrics::GROUP_INDENT - row_metrics::MARK))
+                            })
+                            .when(folders && !folded_active, |d| {
+                                d.group_hover(header_group.clone(), move |s| s.text_color(fg))
+                            })
                             .flex_shrink_0()
                             .text_color(chevron_color)
                             .child(mark),
@@ -1581,7 +1672,9 @@ impl HittyApp {
                     .child(
                         h_flex()
                             .id(("sidebar-summary", group_ix))
-                            .group_hover(header_group, |s| s.pr(px(actions_width)))
+                            .when(folders, |row| {
+                                row.group_hover(header_group.clone(), |s| s.pr(px(actions_width)))
+                            })
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
@@ -1593,12 +1686,6 @@ impl HittyApp {
                                     })
                                     .min_w_0()
                                     .truncate()
-                                    .when(
-                                        folded_active
-                                            && !show_chevron
-                                            && icons != SidebarProjectIcons::Folder,
-                                        |label| label.text_color(accent),
-                                    )
                                     .child(label),
                             )
                             .when(is_ssh_group, |b| {
@@ -1619,6 +1706,9 @@ impl HittyApp {
                             })
                             .child(
                                 div()
+                                    .debug_selector(move || {
+                                        format!("sidebar-group-count-{group_ix}")
+                                    })
                                     .flex_shrink_0()
                                     .text_size(px(0.75 * rem + group_offset))
                                     .text_color(muted)
@@ -1627,7 +1717,17 @@ impl HittyApp {
                             .children(status_dots),
                     )
                     .child(actions)
-                    .when(show_chevron, |header| header.child(chevron))
+                    .when(!folders, |header| header.child(chevron()))
+                    .when(keyboard_focus && header_direct_focus, |header| {
+                        header.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(8.))
+                                .border_1()
+                                .border_color(cx.theme().ring),
+                        )
+                    })
                     .context_menu(move |menu, _window, _cx| {
                         Self::group_header_menu(
                             menu,
@@ -2623,7 +2723,6 @@ impl SidebarStatus {
                 "icons/status/sidebar-done.svg",
                 if dark { 0x34d399 } else { 0x047857 },
             ),
-            StatusIndicator::ReadDone => ("icons/status/sidebar-done.svg", state.rgb(dark)),
             StatusIndicator::Blocked => ("icons/status/sidebar-input.svg", state.rgb(dark)),
             StatusIndicator::Unknown => (state.icon_path(), state.rgb(dark)),
             StatusIndicator::Idle => return None,
@@ -2636,23 +2735,21 @@ impl SidebarStatus {
     }
 }
 
-// Rank only the dots, never the sessions. An input request must not be
-// hidden behind the overflow count by work or unread results.
-fn folded_statuses(
-    indicators: impl Iterator<Item = StatusIndicator>,
-    dark: bool,
-) -> Vec<SidebarStatus> {
+fn folded_color(state: StatusIndicator, dark: bool) -> gpui::Rgba {
+    SidebarStatus::resolve(state, dark)
+        .map(|status| status.color)
+        .unwrap_or_else(|| gpui::rgb(StatusIndicator::Unknown.rgb(dark)))
+}
+
+// Rank only the dots, never the sessions. Keep input requests ahead of overflow.
+fn folded_statuses(indicators: impl Iterator<Item = StatusIndicator>) -> Vec<StatusIndicator> {
     use StatusIndicator::*;
-    let mut dots: Vec<_> = indicators
-        .filter(|state| *state != Unknown)
-        .filter_map(|state| SidebarStatus::resolve(state, dark))
-        .collect();
-    dots.sort_unstable_by_key(|dot| match dot.state {
+    let mut dots: Vec<_> = indicators.collect();
+    dots.sort_unstable_by_key(|dot| match dot {
         Blocked => 0,
         Working => 1,
         Done => 2,
-        ReadDone => 3,
-        Idle | Unknown => 4,
+        Idle | Unknown => 3,
     });
     dots
 }
@@ -2663,11 +2760,8 @@ fn sidebar_status_label_width(available: f32, text: f32, rem: f32) -> Option<f32
     (available >= 5. * rem + row_metrics::GAP + width).then_some(width)
 }
 
-/// Without an arrow the folder carries the fold state.
-pub(super) fn group_folder_icon(show_arrow: bool, collapsed: bool) -> &'static str {
-    if show_arrow {
-        "icons/folder.svg"
-    } else if collapsed {
+pub(super) fn group_folder_icon(collapsed: bool) -> &'static str {
+    if collapsed {
         "icons/folder-closed.svg"
     } else {
         "icons/folder-open.svg"
@@ -3032,7 +3126,7 @@ mod tests {
             (Some(AgentStatus::Working), false, Some("working")),
             (Some(AgentStatus::Waiting), false, Some("input")),
             (Some(AgentStatus::Done), true, Some("done")),
-            (Some(AgentStatus::Done), false, Some("done")),
+            (Some(AgentStatus::Done), false, None),
             (Some(AgentStatus::Idle), false, None),
             (None, false, Some("unknown")),
         ] {
@@ -3053,22 +3147,23 @@ mod tests {
     #[test]
     fn folded_dots_put_waiting_sessions_ahead_of_the_overflow() {
         use StatusIndicator::*;
-        let states = [ReadDone, Working, Done, Working, Blocked, Unknown, Idle];
-        let dots = folded_statuses(states.into_iter(), false);
-        assert_eq!(
-            dots.iter().map(|dot| dot.state).collect::<Vec<_>>(),
-            [Blocked, Working, Working, Done, ReadDone]
-        );
-        assert_eq!(dots[0].color, gpui::rgb(Blocked.rgb(false)));
+        let states = [Working, Done, Working, Done, Blocked, Unknown, Idle];
+        let dots = folded_statuses(states.into_iter());
+        assert_eq!(dots.len(), 7);
+        assert_eq!(dots[..4], [Blocked, Working, Working, Done]);
+        assert_eq!(folded_color(dots[0], false), gpui::rgb(Blocked.rgb(false)));
     }
 
     #[test]
-    fn read_done_keeps_its_icon_and_uses_muted_ink() {
+    fn reading_a_completion_frees_the_row_and_turns_the_folded_dot_gray() {
+        use crate::core::cli_agent::AgentStatus;
         for dark in [false, true] {
-            let unread = SidebarStatus::resolve(StatusIndicator::Done, dark).unwrap();
-            let read = SidebarStatus::resolve(StatusIndicator::ReadDone, dark).unwrap();
-            assert_eq!(unread.path, read.path);
-            assert_ne!(unread.color, read.color);
+            for unread in [true, false, true] {
+                let state = StatusIndicator::of_agent(Some(AgentStatus::Done), unread);
+                assert_eq!(SidebarStatus::resolve(state, dark).is_some(), unread);
+                let neutral = gpui::rgb(StatusIndicator::Unknown.rgb(dark));
+                assert_eq!(folded_color(state, dark) == neutral, !unread);
+            }
         }
     }
 
@@ -3119,19 +3214,10 @@ mod tests {
     }
 
     #[test]
-    fn group_folder_icon_follows_the_display_choices_and_group_state() {
-        assert_eq!(group_folder_icon(true, false), "icons/folder.svg");
-        assert_eq!(group_folder_icon(true, true), "icons/folder.svg");
-        assert_eq!(group_folder_icon(false, false), "icons/folder-open.svg");
-        assert_eq!(group_folder_icon(false, true), "icons/folder-closed.svg");
+    fn folders_show_the_group_state_without_an_arrow() {
+        assert_eq!(group_folder_icon(false), "icons/folder-open.svg");
+        assert_eq!(group_folder_icon(true), "icons/folder-closed.svg");
     }
-
-    const GROUP_ICON_CASES: [(bool, SidebarProjectIcons); 4] = [
-        (true, SidebarProjectIcons::Auto),
-        (false, SidebarProjectIcons::Auto),
-        (true, SidebarProjectIcons::Folder),
-        (false, SidebarProjectIcons::Folder),
-    ];
 
     #[gpui::test]
     fn ssh_group_icons_follow_the_same_settings_as_project_groups(cx: &mut gpui::TestAppContext) {
@@ -3156,10 +3242,9 @@ mod tests {
         });
 
         for collapsed in [false, true] {
-            for (arrows, icons) in GROUP_ICON_CASES {
+            for icons in [SidebarProjectIcons::Auto, SidebarProjectIcons::Folder] {
                 app.update(&mut vcx, |_, cx| {
                     let cfg = cx.global_mut::<Config>();
-                    cfg.sidebar_group_arrows = arrows;
                     cfg.sidebar_project_icons = icons;
                     cfg.sidebar_collapsed_groups = if collapsed {
                         ["/w/project".into(), ssh_key.to_string_lossy().into_owned()]
@@ -3177,12 +3262,12 @@ mod tests {
                 ] {
                     assert_eq!(
                         vcx.debug_bounds(chevron).is_some(),
-                        arrows,
-                        "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
+                        icons == SidebarProjectIcons::Auto,
+                        "group={group}, collapsed={collapsed}, icons={icons:?}"
                     );
                     assert!(
                         vcx.debug_bounds(mark).is_some(),
-                        "group={group}, collapsed={collapsed}, arrows={arrows}, icons={icons:?}"
+                        "group={group}, collapsed={collapsed}, icons={icons:?}"
                     );
                 }
             }
@@ -3246,9 +3331,335 @@ mod tests {
     }
 
     #[gpui::test]
-    fn project_marks_align_with_search_and_arrows_share_the_trailing_edge(
+    fn logo_arrows_reveal_on_hover_and_keyboard_focus_without_shifting_summary(
         cx: &mut gpui::TestAppContext,
     ) {
+        use crate::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
+        use crate::daemon::protocol::DaemonMsg;
+        use crate::ui::app::{Tab, test_window::harness};
+        use crate::ui::pane::{Pane, PaneSlot};
+        use gpui::Focusable;
+
+        let (app, mut vcx) = harness(cx);
+        vcx.simulate_resize(size(px(800.), px(600.)));
+        let project = p("/w/very-long-project-name-for-stability");
+        let project_key = project.to_string_lossy().into_owned();
+        let other = p("/w/other");
+        let _daemon = app.update_in(&mut vcx, |app, window, cx| {
+            let cfg = cx.global_mut::<Config>();
+            cfg.sidebar_width = 180.;
+            cfg.sidebar_grouping = SidebarGrouping::Repo;
+            cfg.sidebar_project_icons = SidebarProjectIcons::Auto;
+            cfg.sidebar_collapsed_groups = [project_key.clone()].into_iter().collect();
+            let (view, mut daemon) = crate::terminal::view::quiet_test_pane(1, window, cx);
+            DaemonMsg::Agent(Some(CLIAgent::Codex))
+                .encode(&mut daemon)
+                .unwrap();
+            DaemonMsg::AgentStatus(Some(AgentSessionState {
+                status: AgentStatus::Waiting,
+                rich: true,
+                ..Default::default()
+            }))
+            .encode(&mut daemon)
+            .unwrap();
+            let first = Tab::new(Pane::leaf(PaneSlot::Ready(view)));
+            *first.sidebar_group.borrow_mut() = Some(project.clone());
+            let second = Tab::new(Pane::Empty);
+            *second.sidebar_group.borrow_mut() = Some(other);
+            app.tabs = vec![first, second];
+            app.active = 1;
+            cx.notify();
+            daemon
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            let ready = app.read_with(&vcx, |app, cx| {
+                app.tabs[0].focused_agent_badge(None, cx).indicator()
+                    == Some(StatusIndicator::Blocked)
+            });
+            if ready {
+                app.update(&mut vcx, |_, cx| cx.notify());
+                vcx.run_until_parked();
+                if vcx.debug_bounds("sidebar-group-dots-0").is_some() {
+                    break;
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waiting for daemon agent status"
+            );
+            std::thread::yield_now();
+        }
+
+        // At rest: chevron slot is reserved, glyph and hover actions are hidden.
+        let rest_arrow = vcx.debug_bounds("sidebar-group-chevron-0").unwrap();
+        let rest_title = vcx.debug_bounds("sidebar-group-title-0").unwrap();
+        let rest_count = vcx.debug_bounds("sidebar-group-count-0").unwrap();
+        let rest_dots = vcx.debug_bounds("sidebar-group-dots-0").unwrap();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_none());
+
+        // Hover over the title: arrow and actions appear with zero layout shift.
+        vcx.simulate_mouse_move(rest_title.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_some());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_some());
+        assert_eq!(vcx.debug_bounds("sidebar-group-title-0"), Some(rest_title));
+        assert_eq!(vcx.debug_bounds("sidebar-group-count-0"), Some(rest_count));
+        assert_eq!(vcx.debug_bounds("sidebar-group-dots-0"), Some(rest_dots));
+        assert_eq!(
+            vcx.debug_bounds("sidebar-group-chevron-0"),
+            Some(rest_arrow)
+        );
+
+        // Moving pointer away hides them again.
+        vcx.simulate_mouse_move(point(px(700.), px(400.)), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_none());
+
+        // Mouse click toggles folding without stealing focus from the previous control.
+        let search_focus =
+            app.read_with(&vcx, |app, cx| app.sidebar_search.read(cx).focus_handle(cx));
+        vcx.update(|window, cx| search_focus.focus(window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_click(rest_title.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(app.read_with(&vcx, |_, cx| {
+            !cx.global::<Config>()
+                .sidebar_collapsed_groups
+                .contains(&project_key)
+        }));
+        vcx.update(|window, _| assert!(search_focus.is_focused(window)));
+
+        // Refold for keyboard-focus stability checks.
+        app.update(&mut vcx, |_, cx| {
+            cx.global_mut::<Config>()
+                .sidebar_collapsed_groups
+                .insert(project_key.clone());
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| search_focus.focus(window, cx));
+        vcx.run_until_parked();
+
+        let mut reached = false;
+        for _ in 0..20 {
+            vcx.simulate_keystrokes("tab");
+            if vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_some() {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "Tab navigation should reach the logo group header");
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_some());
+        assert_eq!(vcx.debug_bounds("sidebar-group-title-0"), Some(rest_title));
+        assert_eq!(vcx.debug_bounds("sidebar-group-count-0"), Some(rest_count));
+        assert_eq!(vcx.debug_bounds("sidebar-group-dots-0"), Some(rest_dots));
+        assert_eq!(
+            vcx.debug_bounds("sidebar-group-chevron-0"),
+            Some(rest_arrow)
+        );
+
+        let space = gpui::Keystroke::parse("space").unwrap();
+        vcx.simulate_event(gpui::KeyDownEvent {
+            keystroke: space.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        vcx.simulate_event(gpui::KeyUpEvent { keystroke: space });
+        assert!(app.read_with(&vcx, |_, cx| {
+            !cx.global::<Config>()
+                .sidebar_collapsed_groups
+                .contains(&project_key)
+        }));
+
+        // Tabbing into the header's action buttons keeps arrow and actions visible.
+        vcx.simulate_keystrokes("tab");
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_some());
+        assert!(vcx.debug_bounds("sidebar-group-pin-0").is_some());
+
+        // Tabbing past the remaining actions hides them again.
+        for _ in 0..3 {
+            vcx.simulate_keystrokes("tab");
+        }
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+
+        // Folder mode never adds a trailing arrow, even on hover.
+        app.update(&mut vcx, |_, cx| {
+            cx.global_mut::<Config>().sidebar_project_icons = SidebarProjectIcons::Folder;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(rest_title.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("sidebar-group-chevron-0").is_none());
+        assert!(vcx.debug_bounds("sidebar-group-chevron-glyph-0").is_none());
+    }
+
+    #[gpui::test]
+    fn sidebar_diff_counts_follow_branch_without_clipping(cx: &mut gpui::TestAppContext) {
+        use crate::core::cli_agent::{AgentSessionState, AgentStatus, CLIAgent};
+        use crate::daemon::protocol::DaemonMsg;
+        use crate::terminal::git_status::RepoSnapshot;
+        use crate::ui::app::{Tab, test_window::harness};
+        use crate::ui::host_ops::HostId;
+        use crate::ui::pane::{Pane, PaneSlot};
+
+        let (app, mut vcx) = harness(cx);
+        vcx.simulate_resize(size(px(800.), px(600.)));
+        let alpha = p("/w/alpha");
+        let beta = p("/w/beta");
+        let _daemons = app.update_in(&mut vcx, |app, window, cx| {
+            let cfg = cx.global_mut::<Config>();
+            cfg.sidebar_width = 340.;
+            cfg.sidebar_grouping = SidebarGrouping::Repo;
+            cfg.sidebar_project_icons = SidebarProjectIcons::Auto;
+            let git = cx.global_mut::<GitStatusCache>();
+            git.finish_probe(
+                HostId::LOCAL,
+                &alpha,
+                Some(RepoSnapshot {
+                    root: alpha.clone(),
+                    home: alpha.clone(),
+                    branch: "main".into(),
+                    counts: Some((12, 3)),
+                }),
+            );
+            git.finish_probe(
+                HostId::LOCAL,
+                &beta,
+                Some(RepoSnapshot {
+                    root: beta.clone(),
+                    home: beta.clone(),
+                    branch: "feature/sidebar-hover-arrows-alignment".into(),
+                    counts: Some((18, 4)),
+                }),
+            );
+            assert!(git.begin_probe(HostId::LOCAL, &alpha));
+            assert!(git.begin_probe(HostId::LOCAL, &beta));
+            let mut daemons = Vec::new();
+            let mut tabs = Vec::new();
+            for (i, repo) in [alpha.clone(), beta.clone()].into_iter().enumerate() {
+                let (view, mut daemon) =
+                    crate::terminal::view::quiet_test_pane(i as u64 + 1, window, cx);
+                DaemonMsg::Cwd(repo.clone()).encode(&mut daemon).unwrap();
+                DaemonMsg::Agent(Some(CLIAgent::Kimi))
+                    .encode(&mut daemon)
+                    .unwrap();
+                DaemonMsg::AgentStatus(Some(AgentSessionState {
+                    status: AgentStatus::Waiting,
+                    rich: true,
+                    ..Default::default()
+                }))
+                .encode(&mut daemon)
+                .unwrap();
+                let tab = Tab::new(Pane::leaf(PaneSlot::Ready(view)));
+                *tab.sidebar_group.borrow_mut() = Some(repo);
+                tabs.push(tab);
+                daemons.push(daemon);
+            }
+            app.tabs = tabs;
+            app.active = 0;
+            cx.notify();
+            daemons
+        });
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            let state = app.read_with(&vcx, |app, cx| {
+                app.tabs
+                    .iter()
+                    .map(|tab| {
+                        let cwd = tab
+                            .pane
+                            .first_leaf()
+                            .and_then(|leaf| leaf.terminal().map(|v| v.read(cx).cwd()));
+                        let git_cwd = tab.pane.first_leaf().and_then(|leaf| {
+                            leaf.terminal()
+                                .map(|v| v.read(cx).git_status_cwd().map(Path::to_path_buf))
+                        });
+                        let git = tab.git_status(None, cx);
+                        let badge = tab.focused_agent_badge(None, cx).indicator();
+                        (cwd, git_cwd, git, badge)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let cwds_ready = state.iter().all(|(cwd, _, _, badge)| {
+                matches!(cwd, Some(Some(_))) && *badge == Some(StatusIndicator::Blocked)
+            });
+            if cwds_ready {
+                vcx.executor()
+                    .advance_clock(std::time::Duration::from_millis(350));
+                app.update(&mut vcx, |_, cx| cx.notify());
+                vcx.run_until_parked();
+                let missing: Vec<_> = [
+                    "sidebar-diff-0",
+                    "sidebar-diff-1",
+                    "sidebar-status-0",
+                    "sidebar-status-1",
+                    "sidebar-branch-0",
+                    "sidebar-branch-1",
+                ]
+                .into_iter()
+                .filter(|selector| vcx.debug_bounds(selector).is_none())
+                .collect();
+                if missing.is_empty() {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "missing={missing:?} state={state:?}"
+                );
+            } else {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "cwds not ready state={state:?}"
+                );
+            }
+            std::thread::yield_now();
+        }
+
+        // Wide sidebar: counts sit directly beside the branch rather than beneath status.
+        let branch0 = vcx.debug_bounds("sidebar-branch-0").unwrap();
+        let branch1 = vcx.debug_bounds("sidebar-branch-1").unwrap();
+        let diff0 = vcx.debug_bounds("sidebar-diff-0").unwrap();
+        let diff1 = vcx.debug_bounds("sidebar-diff-1").unwrap();
+        let status0 = vcx.debug_bounds("sidebar-status-0").unwrap();
+        assert!(diff0.left() >= branch0.right());
+        assert!(diff0.left() <= branch0.right() + px(row_metrics::META_GAP + 2.));
+        assert!(diff0.right() < status0.right() - px(40.));
+        assert!(diff1.left() >= branch1.right());
+        assert!(diff1.left() <= branch1.right() + px(row_metrics::META_GAP + 2.));
+
+        // Hovering the row leaves the diff counts anchored in place.
+        vcx.simulate_mouse_move(branch0.center(), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(vcx.debug_bounds("sidebar-diff-0"), Some(diff0));
+        vcx.simulate_mouse_move(point(px(700.), px(400.)), None, gpui::Modifiers::none());
+        vcx.run_until_parked();
+
+        // Narrow sidebar: counts stay beside the branch without overlapping either branch.
+        app.update(&mut vcx, |_, cx| {
+            cx.global_mut::<Config>().sidebar_width = 180.;
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let narrow_branch0 = vcx.debug_bounds("sidebar-branch-0").unwrap();
+        let narrow_branch1 = vcx.debug_bounds("sidebar-branch-1").unwrap();
+        let narrow_diff0 = vcx.debug_bounds("sidebar-diff-0").unwrap();
+        let narrow_diff1 = vcx.debug_bounds("sidebar-diff-1").unwrap();
+        assert!(narrow_branch0.size.width > px(0.));
+        assert!(narrow_diff0.left() >= narrow_branch0.right());
+        assert!(narrow_diff0.left() <= narrow_branch0.right() + px(row_metrics::META_GAP + 2.));
+        assert!(narrow_diff1.left() >= narrow_branch1.right());
+        assert!(narrow_diff1.left() <= narrow_branch1.right() + px(row_metrics::META_GAP + 2.));
+    }
+
+    #[gpui::test]
+    fn only_logo_mode_has_trailing_arrows(cx: &mut gpui::TestAppContext) {
         use crate::ui::app::{Tab, test_window::harness};
         use crate::ui::pane::Pane;
 
@@ -3263,10 +3674,9 @@ mod tests {
             cx.notify();
         });
 
-        for (arrows, icons) in GROUP_ICON_CASES {
+        for icons in [SidebarProjectIcons::Auto, SidebarProjectIcons::Folder] {
             app.update(&mut vcx, |_, cx| {
                 let cfg = cx.global_mut::<Config>();
-                cfg.sidebar_group_arrows = arrows;
                 cfg.sidebar_project_icons = icons;
                 cx.notify();
             });
@@ -3280,12 +3690,16 @@ mod tests {
                 vcx.debug_bounds("sidebar-search-icon").unwrap().center().x,
                 axis
             );
-            let mark = vcx.debug_bounds("sidebar-group-mark-0");
-            assert_eq!(mark.map(|m| m.center().x), Some(axis));
+            let mark = vcx.debug_bounds("sidebar-group-mark-0").unwrap();
             let project = vcx.debug_bounds("sidebar-group-chevron-0");
             let scratch = vcx.debug_bounds("sidebar-group-chevron-1");
-            assert_eq!(project.is_some(), arrows);
-            assert!(scratch.is_some());
+            assert_eq!(project.is_some(), icons == SidebarProjectIcons::Auto);
+            assert_eq!(mark.center().x, axis);
+            assert_eq!(scratch.is_some(), project.is_some());
+            if icons == SidebarProjectIcons::Folder {
+                assert_eq!(mark.size.width, px(row_metrics::CHEVRON));
+                continue;
+            }
             if let Some(arrow) = project {
                 let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
                 assert!(arrow.center().x > row.center().x);

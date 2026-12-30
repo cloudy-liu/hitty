@@ -41,8 +41,6 @@ struct Options {
     height: f32,
     #[serde(default)]
     dark: bool,
-    #[serde(default)]
-    sidebar_group_arrows: Option<bool>,
     #[serde(default, alias = "sidebar_project_icon_mode")]
     sidebar_project_icons: SidebarProjectIcons,
     #[serde(default)]
@@ -186,9 +184,6 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             }
             if let Some(width) = options.panel_width {
                 config.right_panel_width = width;
-            }
-            if let Some(arrows) = options.sidebar_group_arrows {
-                config.sidebar_group_arrows = arrows;
             }
             config.sidebar_project_icons = options.sidebar_project_icons;
             if let Some(width) = options.sidebar_width {

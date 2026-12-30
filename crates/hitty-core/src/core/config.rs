@@ -246,9 +246,6 @@ pub struct Config {
     pub scm_remote_avatars: bool,
     #[serde(default, deserialize_with = "de_lenient")]
     pub sidebar_grouping: SidebarGrouping,
-    /// Scratch always keeps its arrow.
-    #[serde(default = "default_true")]
-    pub sidebar_group_arrows: bool,
     // v0.5.8 wrote "folder" even for inherited preferences. Start both
     // legacy formats on Auto and persist subsequent choices separately.
     #[serde(
@@ -836,7 +833,6 @@ impl Default for Config {
             scm_graph_expanded: false,
             scm_remote_avatars: true,
             sidebar_grouping: SidebarGrouping::Repo,
-            sidebar_group_arrows: true,
             sidebar_project_icons: SidebarProjectIcons::Auto,
             sidebar_group_font_offset: 0,
             sidebar_session_font_offset: 0,
@@ -1797,9 +1793,9 @@ mod tests {
                 .unwrap();
                 let saved = serde_json::to_value(&config).unwrap();
                 assert_eq!(saved["sidebar_project_icon_mode"], mode);
+                assert!(saved.get("sidebar_group_arrows").is_none());
                 let restored: Config = serde_json::from_value(saved).unwrap();
                 assert_eq!(restored.sidebar_project_icons, config.sidebar_project_icons);
-                assert_eq!(restored.sidebar_group_arrows, arrows);
                 assert_eq!(restored.font_size, 19.0);
             }
         }

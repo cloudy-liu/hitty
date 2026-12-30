@@ -527,8 +527,6 @@ l10n_keys! {
     SettingsTabBarPositionDesc,
     SettingsSidebarGrouping,
     SettingsSidebarGroupingDesc,
-    SettingsSidebarGroupArrows,
-    SettingsSidebarGroupArrowsDesc,
     SettingsSidebarGroupFont,
     SettingsSidebarGroupFontDesc,
     SettingsSidebarSessionFont,

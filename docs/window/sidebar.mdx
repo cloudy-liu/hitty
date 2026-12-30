@@ -33,9 +33,9 @@ remote files. A name with no letters or numbers gets a folder icon.
 Existing projects also use automatic icons on upgrade. Version 0.5.8 saved
 the same value for inherited and manually selected folders. If you prefer
 folders, turn **Use project icons** off once after upgrading. Hitty remembers
-that choice across restarts. With arrows off,
-the folder opens and closes with the group. Both styles keep project
-and session titles aligned.
+that choice across restarts. Project logos and initials show a fold arrow
+on the right when hovered or focused with the keyboard. In folder mode the folder opens and closes with the group,
+so there is no separate arrow.
 
 To give a local project a logo, put a `logo.svg` or `logo.png` file up to
 512 KiB in the project root. Hitty checks the root first, followed by
@@ -44,9 +44,7 @@ To give a local project a logo, put a `logo.svg` or `logo.png` file up to
 accepts `favicon.ico`. Hitty skips symbolic links.
 
 Click a project heading to expand or collapse it. Hold <kbd>Alt</kbd> and
-click to open just that project. **Show group arrows** controls the arrows
-on the right independently of the icons. Headings still work with arrows off.
-Scratch always keeps its arrow.
+click to open just that project.
 
 ## Sidebar font sizes
 
@@ -64,9 +62,11 @@ These controls leave terminal text and the top tab bar unchanged.
   <Card title="Who is running there" icon="robot">
     Agent sessions show a rotating blue dashed ring while working, a red
     question mark when input is needed, and a green circled check for an unread
-    result. The check turns grey-green when read. A grey dot means the status
-    is unknown. Idle sessions leave room for the activity time. Folded projects show up to four dots and put input
-    requests first. Turn off **Show
+    result. Reading the result clears the check. A grey dot beside the
+    session title means the status is unknown. Idle and viewed sessions
+    show the time since the last activity after one minute. Folded projects
+    show up to four dots, with input requests first and grey dots for
+    idle, viewed or unknown states. Turn off **Show
     agent status text in sidebar** to use the avatar badge instead. See
     [status](/agents/status#the-status-symbol).
   </Card>

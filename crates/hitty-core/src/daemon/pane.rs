@@ -643,8 +643,13 @@ fn apply_common_command_setup(
     // command; the pane-specific variables below (and the configured overrides
     // they carry) are applied afterwards and still win.
     #[cfg(windows)]
-    for (k, v) in crate::daemon::windows_env::refreshed_pane_environment(extra_env) {
-        cmd.env(k, v);
+    {
+        // CommandBuilder already copied the launcher's environment. Remove
+        // its NO_COLOR before restoring registry and configured preferences.
+        cmd.env_remove("NO_COLOR");
+        for (k, v) in crate::daemon::windows_env::refreshed_pane_environment(extra_env) {
+            cmd.env(k, v);
+        }
     }
 
     let dark = crate::core::machine::appearance().dark;
