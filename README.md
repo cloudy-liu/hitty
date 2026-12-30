@@ -19,10 +19,17 @@ Persistent sessions, agent status, project files, and remote work in one native 
 
 </div>
 
-Hitty keeps your shells, coding agents, and project context together. Run an agent,
-inspect its changes, read a document, and work on a remote machine without leaving
-your workspace. A background server keeps terminal sessions running when the
-window closes.
+Run several coding agents side by side. The left sidebar shows which session needs
+a reply and which branch it’s on. Open the diff or a project file beside the
+terminal. Close the window and your sessions keep running.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hitty/workspace-dark.png" />
+  <img src="assets/screenshots/hitty/workspace-light.png" alt="Hitty groups sessions by project. Review permissions needs input, Implement file tabs is working, and Read the results is done. The Markdown preview and Outline share the workspace." width="100%" />
+</picture>
+
+*In this Windows example, the red question mark beside **Review permissions**
+shows where to reply. [How we captured these sample sessions](assets/screenshots/hitty/README.md).*
 
 ## Quick start
 
@@ -42,15 +49,23 @@ notarized, so the operating system may block the first launch. Linux archive
 builds need the system libraries listed in the [installation guide](docs/getting-started/installation.mdx).
 Every release includes `checksums.txt`.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hitty/workspace-dark.png" />
-  <img src="assets/screenshots/hitty/workspace-light.png" alt="Hitty workspace with agent status, project groups, document tabs, Markdown preview, and its heading outline" width="100%" />
-</picture>
-
-*Native Windows captures of Hitty. Agent states use controlled sample events;
-no live agent request is made. [Capture details](assets/screenshots/hitty/README.md).*
-
 ## Core capabilities
+
+### Find the session that needs you
+
+Pin a project and fold the others. Local projects can show their own logos.
+To use folders instead, turn off **Settings → Window & Tabs → Use project icons**.
+Each session shows its status beside the title, with the agent and Git branch below.
+
+| In the sidebar | What it means |
+| --- | --- |
+| Red question mark · **Needs input** | The agent needs an answer or permission. |
+| Blue ring · **Working** | The agent is still working. |
+| Green check · **Done** | A result is ready and you haven’t read it yet. |
+| Grey dot | Hitty recognizes the agent but has no status report yet. |
+
+A folded project shows up to four status dots. Requests for input come first,
+so a red dot stays visible even when other sessions are busy.
 
 ### Sessions that outlive the window
 
@@ -60,15 +75,14 @@ Hitty restores saved workspaces and scrollback and can resume supported agent
 conversations when their session IDs are known. A reboot does not keep the
 original shell processes alive.
 
-Organize work with tabs, split panes, project groups, pinned groups, and remembered
-layouts. [Workspaces and panes](docs/getting-started/concepts.mdx) · [Tabs and splits](docs/window/tabs-and-splits.mdx)
+Hitty remembers your [workspace layout](docs/getting-started/concepts.mdx)
+across [tabs and splits](docs/window/tabs-and-splits.mdx).
 
-### Know which agent needs you
+### Follow agents across panes
 
-Recognize coding agents including Claude Code, Codex, Gemini, Cursor, and OpenCode.
-Per-pane status distinguishes working, waiting for input, idle, and unread results.
-Desktop notifications, tray attention, and sounds help you notice completed work
-without watching every terminal.
+Hitty recognizes Claude Code, Codex, Gemini, Cursor, OpenCode, and other agents.
+Desktop notifications, tray indicators, and sounds let you follow their progress
+while you work elsewhere.
 
 Agent panes show their name above the terminal. Enable task titles in
 Settings → Window & Tabs to add the task name supplied by the agent. Desktop
@@ -92,19 +106,24 @@ Choose the shell, arguments, fonts, theme, and shortcuts that fit your workflow.
 ### Read, edit, and review beside your terminal
 
 Keep several files open in document tabs, with separate edits and preview modes.
-Markdown preview includes Mermaid diagrams, zoom and pan, code copying, front
-matter, and custom reading themes. Local HTML previews use WebView2 on Windows
-and WKWebView on macOS; Linux uses the source view.
+Markdown preview supports Mermaid diagrams, code copying, front matter, and
+custom reading themes. Double-click a standalone Markdown image to zoom in,
+then drag to pan. Local HTML previews use WebView2 on Windows and WKWebView
+on macOS. Reports over 4 MiB open in preview only. Linux opens HTML as source
+up to the 4 MiB editor limit.
 
-Browse files, search source, review Git changes in split or unified diffs, inspect
+Drag one or more local files from **Files** into a browser or editor to copy
+them. Hover over a file or folder to see its full name.
+Search source, review Git changes in split or unified diffs, inspect
 commit history, and manage worktrees. Expand a document to fill the workspace and
 restore it when you return to the terminal.
 
 The right panel keeps Info, Outline, Git, and Files beside the terminal and your
 documents. Outline lists a document's headings, an agent conversation's turns, or
 recorded shell commands, and jumps to the one you pick. With the panel open, a
-Markdown preview that has two or more headings shows its outline on its own; the
-view you chose returns when the document closes.
+Markdown preview with at least two headings automatically shows its outline.
+The current section is highlighted as you scroll. Closing the document restores
+your previous panel view.
 [Markdown themes](docs/customization/markdown-themes.mdx) · [Git review](docs/git/source-control.mdx) · [Right panel](docs/window/side-panel.mdx)
 
 <table>
