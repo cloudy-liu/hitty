@@ -22,8 +22,9 @@ pub fn launch(path: Option<&Path>) -> Result<()> {
 }
 
 /// The bundled `hitty-app` this CLI belongs to: `HITTY_APP`, then the file next
-/// to this executable, then `PATH`. `gui` launches it; hook diagnosis needs the
-/// same path because that is the executable a hook command names.
+/// to this executable, then `PATH`. `gui` launches it; hook diagnosis resolves
+/// local hook targets from the same path (selecting sibling `hitty.exe` for
+/// Antigravity on Windows).
 pub fn find_executable() -> Result<PathBuf> {
     if let Some(explicit) = std::env::var_os("HITTY_APP") {
         let path = PathBuf::from(explicit);

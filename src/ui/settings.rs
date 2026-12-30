@@ -648,6 +648,11 @@ fn settings_search_entries() -> &'static [SearchEntry] {
             keywords: SettingsSearchCodeBuddyKeywords,
         },
         SearchEntry {
+            section: Agents,
+            title: SettingsAgentAntigravity,
+            keywords: SettingsSearchAntigravityKeywords,
+        },
+        SearchEntry {
             section: WindowTabs,
             title: SettingsStartupWindow,
             keywords: SettingsSearchStartupWindowKeywords,

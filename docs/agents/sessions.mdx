@@ -79,9 +79,12 @@ conversation, it keeps the previous ID until it can check again. A crash
 before the agent exposes a unique ID can still leave the previous ID or no ID
 on disk.
 
-Copilot CLI, Gemini, Qwen Code, Cursor, Antigravity (`agy`), Amp, Auggie, Hermes
-and Vibe have resume commands but no built-in hitty hooks to capture new
-conversation ids. Recognising their process
+Antigravity's hitty hooks report its `conversationId` on session start and
+turn activity, so once hooks are installed new conversations resume too.
+
+Copilot CLI, Gemini, Qwen Code, Cursor, Amp, Auggie, Hermes and Vibe have
+resume commands but no built-in hitty hooks to capture new conversation ids.
+Recognising their process
 alone is not enough to identify a conversation. An id already reported to hitty
 is preserved across restarts.
 
