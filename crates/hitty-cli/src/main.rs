@@ -18,6 +18,7 @@ mod testbed;
 use clap::Parser;
 
 fn main() -> std::process::ExitCode {
+    hitty_core::preview::initialize();
     #[cfg(windows)]
     hitty_core::daemon::codex_launch::run_if_launcher();
     if hitty_core::core::agent_hooks::try_run_from_args_os() {

@@ -14,6 +14,11 @@ name = "hitty-app"
 path = "src/main.rs"
 
 [[bin]]
+name = "Hitty-Preview"
+path = "src/bin/preview-launcher.rs"
+required-features = ["portable-preview"]
+
+[[bin]]
 name = "hitty-updater"
 path = "src/bin/hitty-updater.rs"
 required-features = ["updater"]
@@ -295,6 +300,7 @@ workspace = true
 
 [features]
 default = []
+portable-preview = ["hitty-core/portable-preview"]
 updater = ["dep:async_zip"]
 markdown-visual-tests = ["gpui_platform/test-support"]
 

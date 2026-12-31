@@ -122,10 +122,15 @@ impl TraySnapshot {
         if parts.is_empty() {
             crate::ui::app::DISPLAY_NAME.to_string()
         } else {
-            crate::ui::i18n::t_fmt(
+            let label = crate::ui::i18n::t_fmt(
                 L10nKey::TrayTooltipAgents,
                 &[("parts", &parts.join(t(L10nKey::TrayAgentSep)))],
-            )
+            );
+            if hitty_core::preview::ENABLED {
+                format!("Preview | {label}")
+            } else {
+                label
+            }
         }
     }
 }

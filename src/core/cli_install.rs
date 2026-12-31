@@ -102,6 +102,14 @@ pub fn install(enabled: bool) -> Outcome {
 }
 
 fn install_inner(enabled: bool) -> Outcome {
+    if hitty_core::preview::ENABLED {
+        if let Some(cli) = bundled_cli()
+            && let Some(dir) = cli.parent()
+        {
+            prepend_to_process_path(dir);
+        }
+        return Outcome::Disabled;
+    }
     if !enabled {
         return Outcome::Disabled;
     }
