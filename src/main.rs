@@ -520,6 +520,7 @@ fn set_dock_icon_for_bare_binary() {
 }
 
 fn main() {
+    hitty_core::preview::initialize();
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if args.first().and_then(|s| s.to_str()) == Some("agent-state-output") {
         let ok = args
@@ -614,6 +615,9 @@ fn main() {
     // no console to report a failure on and Inno does not surface exit codes:
     // the log is the only place the reason can survive.
     if let Some(register) = explorer_menu_action_from(&args) {
+        if hitty_core::preview::ENABLED {
+            std::process::exit(1);
+        }
         let result = if register {
             // The verb labels are localized, and this process stops at the
             // `return` below — it never reaches the `set_locale` on the GUI
@@ -682,13 +686,15 @@ fn main() {
     // it, and before everything below, so there is no daemon to strand and no
     // window to flash. On success the updater takes over and this process is
     // done; on failure it has already discarded the plan and we start normally.
-    if crate::core::update::apply_pending_at_launch() {
+    if !hitty_core::preview::ENABLED && crate::core::update::apply_pending_at_launch() {
         return;
     }
     // If this launch *is* the relaunch an updater just performed, its outcome
     // file is waiting; fold it into the update state before the first window
     // reads it. Also covers the recovery relaunch after a failed install.
-    crate::core::update::absorb_update_outcome_at_launch();
+    if !hitty_core::preview::ENABLED {
+        crate::core::update::absorb_update_outcome_at_launch();
+    }
 
     let (config, config_outcome) = crate::core::config::Config::load_with_outcome();
     let gui_language = config.gui_language.clone();

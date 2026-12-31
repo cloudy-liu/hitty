@@ -229,6 +229,7 @@ tokio = { version = "1", features = ["test-util", "macros", "rt"] }
 # vanishes the moment anyone narrows to `-p hitty-core`.
 [features]
 default = []
+portable-preview = []
 # Reading an agent's status off its screen (`core::screen_status`). The window
 # and the CLI turn it on; `hitty-server` never looks at a screen, and stays
 # free of the terminal emulator and regex engine the reading needs.

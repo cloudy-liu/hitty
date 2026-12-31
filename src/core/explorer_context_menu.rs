@@ -114,6 +114,9 @@ pub fn unregister() -> Result<()> {
 /// Best-effort by design: a failure here costs a log line, never a language
 /// change the user asked for.
 pub fn refresh_labels() {
+    if hitty_core::preview::ENABLED {
+        return;
+    }
     if let Err(error) = platform_refresh_labels() {
         log::warn!("could not restate the Explorer context-menu labels: {error}");
     }

@@ -196,6 +196,9 @@ pub struct UpdateStatus {
 impl Global for UpdateStatus {}
 
 pub fn spawn_check(cx: &mut App) {
+    if hitty_core::preview::ENABLED {
+        return;
+    }
     // Before hydration and before the config gate: an interrupted portable
     // replacement has to surface whether or not checking is on, and it is
     // recorded as a failure so `hydrate_from_disk` below carries it into the
@@ -231,6 +234,9 @@ pub fn spawn_check(cx: &mut App) {
 }
 
 pub fn spawn_check_forced(cx: &mut App) {
+    if hitty_core::preview::ENABLED {
+        return;
+    }
     spawn_check_inner(true, cx);
 }
 

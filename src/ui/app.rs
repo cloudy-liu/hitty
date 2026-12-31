@@ -273,7 +273,11 @@ const ISSUES_URL: &str = "https://github.com/cloudy-liu/hitty/issues/new";
 /// What the window title and the About page call the app. The fork keeps every
 /// identifier upstream ships — binaries, config directories, the installed AUMID — and
 /// marks itself only where people read the name.
-pub(crate) const DISPLAY_NAME: &str = "Hitty";
+pub(crate) const DISPLAY_NAME: &str = if hitty_core::preview::ENABLED {
+    "Hitty Preview"
+} else {
+    "Hitty"
+};
 
 pub(crate) const CONTENT_INSET: f32 = 12.;
 
@@ -3485,6 +3489,11 @@ impl HittyApp {
             .filter(|w| crate::ui::machine_mirror::pane_count(cx, w).unwrap_or(0) > 0)
             .and_then(|w| crate::ui::machine_mirror::display_name(cx, w))
             .unwrap_or_else(|| DISPLAY_NAME.to_string());
+        let title = if hitty_core::preview::ENABLED && title != DISPLAY_NAME {
+            format!("{DISPLAY_NAME} | {title}")
+        } else {
+            title
+        };
         if *self.window_title.borrow() == title {
             return;
         }

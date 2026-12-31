@@ -37,6 +37,9 @@ pub(crate) const AUMID: &str = "com.github.hitty";
 const DEV_AUMID: &str = "com.github.hitty.dev";
 
 pub(crate) fn taskbar_app_id(exe: &Path) -> &'static str {
+    if hitty_core::preview::ENABLED {
+        return "com.github.hitty.preview";
+    }
     if is_build_output(exe) {
         DEV_AUMID
     } else {
@@ -88,6 +91,9 @@ fn setup() -> Branding {
         // executable instead of the installed shortcut's cached icon. Toasts
         // still use the registered AUMID below; no dev shortcut is written.
         let _ = SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(process_id));
+    }
+    if hitty_core::preview::ENABLED {
+        return Branding::Unavailable;
     }
     match decide() {
         Ok(Decision::Branded) => Branding::Ready,

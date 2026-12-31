@@ -1099,6 +1099,9 @@ pub enum HookOutcome {
 }
 
 pub fn install_hooks(target: &HookTarget, agent: HookAgent) -> anyhow::Result<HookOutcome> {
+    if crate::preview::ENABLED {
+        anyhow::bail!("Global hook changes are disabled in Hitty Preview");
+    }
     let path = agent.target_path(target);
     match agent.strategy() {
         HookStrategy::AgyNamedGroup => {
@@ -1132,6 +1135,9 @@ pub fn install_hooks(target: &HookTarget, agent: HookAgent) -> anyhow::Result<Ho
 }
 
 pub fn uninstall_hooks(target: &HookTarget, agent: HookAgent) -> anyhow::Result<HookOutcome> {
+    if crate::preview::ENABLED {
+        anyhow::bail!("Global hook changes are disabled in Hitty Preview");
+    }
     let path = agent.target_path(target);
     match agent.strategy() {
         HookStrategy::AgyNamedGroup => agy_hooks_uninstall(target, &path),
@@ -1142,6 +1148,9 @@ pub fn uninstall_hooks(target: &HookTarget, agent: HookAgent) -> anyhow::Result<
 }
 
 pub fn refresh_hooks(target: &HookTarget) -> usize {
+    if crate::preview::ENABLED {
+        return 0;
+    }
     let mut refreshed = 0;
     for agent in HookAgent::ALL {
         if hooks_state(target, agent) != HooksState::Outdated {
