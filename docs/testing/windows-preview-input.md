@@ -23,7 +23,19 @@ line once, both after Shift+Enter and after pasting CRLF-separated text.
 The test checks files after a subsequent command finishes, then checks
 the terminal for the Chinese text echoed by the shell.
 
+A foreground Python console program enables Kitty disambiguation and
+bracketed paste. It must receive the exact sequence for Shift+Enter,
+one delimited paste and a final printable sentinel before the shell
+regains control. This checks application-visible VT input on Windows.
+
+On an idle desktop, add --native-ime to test an installed Simplified
+Chinese Pinyin IME. This temporarily focuses the verified fixture and
+sends physical scan codes. Leave the keyboard alone during the test.
+The check records marked text, confirms the first candidate with Space
+and checks the submitted Chinese command output. It requires the first
+candidate for zhongwen to be 中文. The default path uses no physical keys.
+
 Inspect `summary.json`, `native-events.json` and the PrintWindow captures
 under each engine directory. They may contain local paths. Review them
-before sharing. These checks drive GPUI input events. They do not cover
-physical key layouts, IME composition or third-party Agent shortcuts.
+before sharing. One installed IME and a controlled VT probe do not
+cover other layouts or third-party Agent shortcuts.

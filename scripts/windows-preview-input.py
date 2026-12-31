@@ -9,6 +9,7 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import zipfile
 
@@ -71,6 +72,24 @@ def check_input(driver, project):
     driver.checkpoint("03-submitted")
 
 
+def check_protocol(driver, project):
+    shutil.copy2(ROOT / "scripts/windows-preview-vt-probe.py", project / "vt-probe.py")
+    seq = driver.pane()["prompt_seq"]
+    driver.request("text", f'"{sys.executable}" -I vt-probe.py')
+    driver.request("key", "enter")
+    driver.wait(lambda: "PREVIEW_VT_READY" in driver.pane()["screen"], "foreground VT probe")
+    driver.request("key", "shift-enter")
+    driver.request("paste", "ABC")
+    driver.request("text", "!")
+    record = project / "vt-input.bin"
+    driver.wait(lambda: record.exists() and driver.pane()["at_prompt"]
+                and driver.pane()["prompt_seq"] > seq, "VT probe exit", seconds=25)
+    payload = record.read_bytes()
+    if payload != b"\x1b[13;2u\x1b[200~ABC\x1b[201~!":
+        raise AssertionError(f"Unexpected foreground input: {payload!r}")
+    return payload.hex()
+
+
 def exercise(args, engine, root):
     output = args.output / engine
     output.mkdir(parents=True, exist_ok=False)
@@ -104,12 +123,19 @@ def exercise(args, engine, root):
     }
     driver = gui.Driver(app, cli, root, output, env)
     result = {"engine": engine, "archive": build, "instrumented_app": gui.build_record(app),
-              "cmder_hashes": sources, "ime": "not exercised by Unicode paste"}
+              "cmder_hashes": sources, "ime": "not requested"}
     try:
         driver.start(project)
         check_input(driver, project)
+        result["vt_input_hex"] = check_protocol(driver, project)
+        if args.native_ime:
+            ime_spec = importlib.util.spec_from_file_location("ime", ROOT / "scripts/herdr-gui-ime.py")
+            ime = importlib.util.module_from_spec(ime_spec)
+            ime_spec.loader.exec_module(ime)
+            result["ime"] = ime.run(driver, move_pointer=False)
         result.update(status="passed", checks=["Shift+Enter holds the draft", "Ctrl+C cancels",
-                      "Enter submits each line exactly once", "CRLF paste", "Chinese paste"])
+                      "Enter submits each line exactly once", "CRLF paste", "Chinese paste",
+                      "Kitty Shift+Enter", "bracketed paste"])
     except Exception as error:
         result.update(status="failed", error=str(error))
         for name in ("native.log", "result.json"):
@@ -126,7 +152,11 @@ def main():
     for flag in ("archive", "app", "cmder", "output"):
         parser.add_argument(f"--{flag}", type=Path, required=True)
     parser.add_argument("--engine", choices=["native", "herdr-core"])
+    parser.add_argument("--native-ime", action="store_true",
+                        help="Use the installed Chinese IME in the focused test window")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("Run without -O so driver ownership checks remain enabled")
     (ROOT / "target").mkdir(exist_ok=True)
     for engine in [args.engine] if args.engine else ["native", "herdr-core"]:
         with tempfile.TemporaryDirectory(prefix="preview-input-", dir=ROOT / "target") as temp:
