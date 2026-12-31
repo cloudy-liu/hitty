@@ -83,7 +83,7 @@ class Responses(http.server.BaseHTTPRequestHandler):
         self.respond("text/event-stream", payload)
 
 
-def capture_scenes(binary, codex, output, scratch, port):
+def capture_scenes(binary, codex, output, scratch, port, no_color_launcher=False):
     profile, project, codex_home, temp = (scratch / name for name in ("hitty", "project", "codex", "temp"))
     for path in (profile, project, codex_home, temp):
         path.mkdir()
@@ -100,6 +100,8 @@ def capture_scenes(binary, codex, output, scratch, port):
     )}
     for key in ("NO_COLOR", "FORCE_COLOR", "COLORFGBG", "TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"):
         env.pop(key, None)
+    if no_color_launcher:
+        env.update(NO_COLOR="1", TERM="dumb", COLORTERM="")
     env.update(HITTY_CONFIG_DIR=str(profile), HITTY_DATA_DIR=str(profile / "data"), **pane_env)
     config = dict(theme_follow_system=False, theme_legible_palette=True, gui_language="en",
                   check_for_updates=False, auto_download_updates=False, show_tray_icon=False,
@@ -211,6 +213,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scratch-dir", type=Path, default=Path(tempfile.gettempdir()))
     parser.add_argument("--assert-colors", action="store_true")
+    parser.add_argument("--no-color-launcher", action="store_true",
+                        help="Start Hitty from a non-interactive launcher that disables color")
     parser.add_argument("--baseline-dir", type=Path, help="also preserve all fresh light and dark fills")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -219,7 +223,8 @@ def main():
         try:
             with tempfile.TemporaryDirectory(prefix="hitty-theme-", dir=args.scratch_dir) as scratch:
                 records = capture_scenes(args.bin_dir.resolve(strict=True), args.codex_bin.resolve(strict=True),
-                                         args.output.resolve(), Path(scratch), server.server_port)
+                                         args.output.resolve(), Path(scratch), server.server_port,
+                                         args.no_color_launcher)
         finally:
             server.shutdown()
     for first, returned in [("open-light", "roundtrip-light"), ("fresh-dark", "roundtrip-dark")]:
@@ -234,6 +239,7 @@ def main():
     report = dict(binary_sha256=hashlib.sha256((args.bin_dir / "hitty-app.exe").read_bytes()).hexdigest(),
                   codex=subprocess.check_output([str(args.codex_bin), "--version"], text=True).strip(),
                   themes=list(THEMES), logical_viewport=[1200, 800], forced_color=False,
+                  no_color_launcher=args.no_color_launcher,
                   dark_matches_new_session=dark_matched, light_matches_new_session=light_matched,
                   native_fills_preserved=native_preserved,
                   roundtrip_pixels_unchanged=True, captures=records)

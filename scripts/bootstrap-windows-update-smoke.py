@@ -27,6 +27,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--old-version', required=True)
     parser.add_argument('--new-version', required=True)
+    parser.add_argument('--check-pane-colors', choices=('clean', 'launcher'),
+                        help='Check restored and new panes after a normal or NO_COLOR GUI restart')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Windows packages require Windows')
@@ -48,6 +50,9 @@ def main():
     (install / 'user-note.txt').write_text('preserve this unmanaged file', encoding='utf-8')
     env = {k:v for k,v in os.environ.items() if k != 'HITTY' and not k.startswith('HITTY_')}
     env.update(HITTY_CONFIG_DIR=str(config), HITTY_DATA_DIR=str(config))
+    if args.check_pane_colors:
+        for key in ('NO_COLOR', 'TERM', 'COLORTERM'):
+            env.pop(key, None)
 
     def cli(*command, check=True):
         result = subprocess.run([str(install / 'hitty.exe'), *command], env=env,
@@ -64,6 +69,17 @@ def main():
     def output_contains(pane, marker):
         result = cli('capture', '%' + str(pane), '--plain', check=False)
         return result.stdout if result.returncode == 0 and marker in result.stdout else None
+
+    def check_color(pane, label):
+        # Split the marker so the command echo cannot satisfy the check.
+        cli('send', '%'+str(pane),
+            f"Write-Output (([int](!$env:NO_COLOR)).ToString() + ':' + $env:COLORTERM + ':{label}_' + 'COLOR')",
+            '--enter')
+        marker = ':' + label + '_COLOR'
+        text = wait_for(lambda: output_contains(pane, marker), label+' color probe')
+        ok = '1:truecolor' + marker in text
+        print(label, 'color enabled:', ok, flush=True)
+        return ok
 
     def snapshot(pid, name):
         script = Path(__file__).resolve().parent / 'capture-native-window.ps1'
@@ -89,8 +105,11 @@ Where-Object { $_.ExecutablePath -eq $env:HITTY_ACCEPTANCE_APP }
         data = json.loads(result.stdout)
         return data if isinstance(data,list) else [data]
 
-    app = subprocess.Popen([str(install/'hitty-app.exe'),'--config-dir',str(config)],
-                           cwd=config,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+    def launch():
+        return subprocess.Popen([str(install/'hitty-app.exe'),'--config-dir',str(config)],
+                                cwd=config,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+
+    app = launch()
     try:
         assert cli('--version').stdout.strip() == 'hitty ' + args.old_version
         pane = wait_for(pane_list, 'old package initial pane')[0]
@@ -98,6 +117,16 @@ Where-Object { $_.ExecutablePath -eq $env:HITTY_ACCEPTANCE_APP }
         cli('ws','rename',str(pane['workspace']),'Hitty update acceptance')
         cli('send','%'+str(pane['pane']),"Write-Output ('UPDATE_' + 'BEFORE_OK')",'--enter')
         wait_for(lambda: output_contains(pane['pane'],'UPDATE_BEFORE_OK'),'old package output')
+        if args.check_pane_colors:
+            # A long-lived daemon can predate the GUI that starts the update.
+            # Only the new GUI and its updater inherit the launcher's environment.
+            app.terminate()
+            app.wait(timeout=15)
+            if args.check_pane_colors == 'launcher':
+                env.update(NO_COLOR='1', TERM='dumb', COLORTERM='')
+            app = launch()
+            wait_for(lambda: output_contains(pane['pane'],'UPDATE_BEFORE_OK'), 'original pane')
+            assert check_color(pane['pane'], 'BEFORE')
         snapshot(app.pid,'before-update.png')
         checksum = hashlib.sha256(args.new_zip.read_bytes()).hexdigest()
         checksums=root/'checksums.txt'
@@ -133,9 +162,22 @@ Where-Object { $_.ExecutablePath -eq $env:HITTY_ACCEPTANCE_APP }
         gui=wait_for(lambda: next((p for p in installed_processes() if '--daemon' not in p['CommandLine']),None),
                      'updater relaunched GUI')
         snapshot(gui['ProcessId'],'after-update.png')
+        if args.check_pane_colors:
+            restored_ok = check_color(match['pane'], 'RESTORED')
+            cli('tab','new',str(match['workspace']),'--cwd',str(config))
+            previous = {p['pane'] for p in restored}
+            fresh = wait_for(lambda: next((p for p in pane_list() or [] if p['pane'] not in previous), None),
+                             'new pane after upgrade')
+            wait_for(lambda: cli('capture','%'+str(fresh['pane']),'--plain',check=False).stdout.strip(),
+                     'fresh shell prompt')
+            fresh_ok = check_color(fresh['pane'], 'NEW')
+            assert restored_ok and fresh_ok, 'launcher disabled color after update'
         report=dict(old_version=args.old_version,new_version=args.new_version,package_sha256=checksum,
                     checksum_rejection='passed',update='passed',gui_relaunch='passed',
                     workspace_restoration='passed',custom_settings='passed',unmanaged_file='passed',outcome=result)
+        if args.check_pane_colors:
+            report.update(color_environment=args.check_pane_colors, restored_color=restored_ok,
+                          new_pane_color=fresh_ok)
         (root/'result.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8',newline='\n')
         print(json.dumps(report),flush=True)
     finally:

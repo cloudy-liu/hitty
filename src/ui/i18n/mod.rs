@@ -551,10 +551,12 @@ l10n_keys! {
     SettingsTabBarPositionDesc,
     SettingsSidebarGrouping,
     SettingsSidebarGroupingDesc,
-    SettingsSidebarGroupArrows,
-    SettingsSidebarGroupArrowsDesc,
-    SettingsSidebarGroupFolders,
-    SettingsSidebarGroupFoldersDesc,
+    SettingsSidebarGroupFont,
+    SettingsSidebarGroupFontDesc,
+    SettingsSidebarSessionFont,
+    SettingsSidebarSessionFontDesc,
+    SettingsSidebarProjectIcons,
+    SettingsSidebarProjectIconsDesc,
     SettingsDiffPreviewFromCounts,
     SettingsDiffPreviewFromCountsDesc,
     SettingsSidebarAgentStatusText,
@@ -693,6 +695,7 @@ l10n_keys! {
     SettingsAgentQoderCLI,
     SettingsAgentCodeBuddy,
     SettingsAgentQoderCn,
+    SettingsAgentAntigravity,
     SettingsSearchAppHttpProxyKeywords,
     SettingsSearchAboutKeywords,
     SettingsSearchAutoDownloadKeywords,
@@ -704,6 +707,7 @@ l10n_keys! {
     SettingsSearchBlurKeywords,
     SettingsSearchBoldFontKeywords,
     SettingsSearchClaudeCodeKeywords,
+    SettingsSearchAntigravityKeywords,
     SettingsSearchCodexKeywords,
     SettingsSearchCommandLineToolKeywords,
     SettingsSearchCommandLineToolTitle,
@@ -1167,6 +1171,10 @@ l10n_keys! {
     SidebarCollapseOthers,
     SidebarCollapseAll,
     SidebarExpandAll,
+    SidebarHoverSshDisconnected,
+    SidebarHoverWorktree,
+    SidebarHoverPanes,
+    SidebarHoverDocuments,
     TabContextCloseTab,
     TabContextCloseTabsBelow,
     TabContextMarkUnread,
@@ -1557,6 +1565,12 @@ pub fn set_locale(gui_language: &str) {
     CURRENT.store(index, Ordering::Relaxed);
 }
 
+pub fn current_locale() -> &'static str {
+    SUPPORTED_LANGUAGES
+        .get(current_locale_index())
+        .map_or(default_language_code(), |lang| lang.code)
+}
+
 pub fn t(key: L10nKey) -> &'static str {
     translate(current_locale_index(), key)
 }
@@ -1705,6 +1719,7 @@ mod tests {
             L10nKey::SettingsAgentQoderCLI,
             L10nKey::SettingsAgentCodeBuddy,
             L10nKey::SettingsAgentQoderCn,
+            L10nKey::SettingsAgentAntigravity,
             // Windows names its backdrop materials, and Japanese Windows keeps
             // those names in Latin script — so does this list. Chinese does
             // translate them (云母 / 亚克力), which is what Microsoft's own
@@ -1834,6 +1849,8 @@ mod tests {
             L10nKey::HomeTimeWeeksAgo,
             L10nKey::HomeTimeMonthsAgo,
             L10nKey::FileDeleteConfirmTitle,
+            L10nKey::SidebarHoverPanes,
+            L10nKey::SidebarHoverDocuments,
         ];
         for key in plural_keys {
             for branch in ["zero", "one", "other"] {

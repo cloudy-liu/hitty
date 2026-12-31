@@ -19,8 +19,9 @@ struct State {
     view: WeakEntity<gpui_wry::WebView>,
     page: Bounds<Pixels>,
     tooltip: Option<Bounds<Pixels>>,
+    extra: Option<Bounds<Pixels>>,
     scale: f32,
-    applied: Option<([i32; 2], [i32; 4])>,
+    applied: Option<([i32; 2], smallvec::SmallVec<[[i32; 4]; 2]>)>,
     #[cfg(feature = "markdown-visual-tests")]
     disabled: bool,
 }
@@ -31,6 +32,7 @@ impl Tooltips {
             view: view.downgrade(),
             page: Bounds::default(),
             tooltip: None,
+            extra: None,
             scale: window.scale_factor(),
             applied: None,
             #[cfg(feature = "markdown-visual-tests")]
@@ -58,11 +60,21 @@ impl Tooltips {
         state.apply(cx);
     }
 
+    pub(super) fn set_extra(&self, bounds: Option<Bounds<Pixels>>, cx: &App) {
+        let mut state = self.state.borrow_mut();
+        if state.extra == bounds {
+            return;
+        }
+        state.extra = bounds;
+        state.apply(cx);
+    }
+
     #[cfg(feature = "markdown-visual-tests")]
     pub(super) fn footprint(&self) -> Option<Bounds<Pixels>> {
         let state = self.state.borrow();
         state
             .tooltip
+            .or(state.extra)
             .map(|tooltip| state.page.intersect(&tooltip))
             .filter(|bounds| !bounds.is_empty())
     }
@@ -81,10 +93,13 @@ impl State {
             (self.page.size.width.as_f32() * self.scale).round() as i32,
             (self.page.size.height.as_f32() * self.scale).round() as i32,
         ];
-        let desired = self
-            .tooltip
-            .and_then(|tooltip| native_clip(self.page, tooltip, self.scale))
-            .map(|clip| (size, clip));
+        let mut clips = smallvec::SmallVec::<[[i32; 4]; 2]>::new();
+        for rect in [self.tooltip, self.extra].into_iter().flatten() {
+            if let Some(clip) = native_clip(self.page, rect, self.scale) {
+                clips.push(clip);
+            }
+        }
+        let desired = (!clips.is_empty()).then_some((size, clips));
         #[cfg(feature = "markdown-visual-tests")]
         let desired = if self.disabled { None } else { desired };
         if desired == self.applied {
@@ -101,20 +116,22 @@ impl State {
             if controller.ParentWindow(&mut hwnd).is_err() {
                 return;
             }
-            let region = if let Some(([width, height], [left, top, right, bottom])) = desired {
-                let region = CreateRectRgn(0, 0, width, height);
+            let region = if let Some(([width, height], clips)) = &desired {
+                let region = CreateRectRgn(0, 0, *width, *height);
                 if region.is_null() {
                     return;
                 }
-                let cut = CreateRectRgn(left, top, right, bottom);
-                if cut.is_null() || CombineRgn(region, region, cut, RGN_DIFF) == 0 {
-                    if !cut.is_null() {
-                        DeleteObject(cut);
+                for &[left, top, right, bottom] in clips {
+                    let cut = CreateRectRgn(left, top, right, bottom);
+                    if cut.is_null() || CombineRgn(region, region, cut, RGN_DIFF) == 0 {
+                        if !cut.is_null() {
+                            DeleteObject(cut);
+                        }
+                        DeleteObject(region);
+                        return;
                     }
-                    DeleteObject(region);
-                    return;
+                    DeleteObject(cut);
                 }
-                DeleteObject(cut);
                 region
             } else {
                 std::ptr::null_mut()

@@ -5,14 +5,14 @@ description: "A terminal workspace for coding agents: persistent sessions, proje
 mode: "wide"
 ---
 
-Hitty brings shells, coding agents, project files, and remote machines into one
-native workspace. Keep work running when the window closes, see which agent needs
-you, and review its changes beside the terminal.
+Run coding agents in local and remote terminals. Use the left sidebar to find
+the session that needs a reply, then review its changes beside the terminal.
+Your sessions keep running when you close the window.
 
-<Frame caption="Native Hitty workspace with controlled sample Agent states">
+<Frame caption="In this sample workspace, the red question mark beside Review permissions marks a request for input.">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcSet="/images/hitty-workspace-dark.png" />
-    <img src="/images/hitty-workspace-light.png" alt="Hitty with project groups, agent status, file tabs, and Markdown preview" />
+    <img src="/images/hitty-workspace-light.png" alt="Hitty groups sessions by project and shows status beside each title, with the agent icon and Git branch below. Outline highlights the current Markdown section." />
   </picture>
 </Frame>
 
@@ -31,17 +31,17 @@ you, and review its changes beside the terminal.
     Close and reopen the window to reattach to running shells. Restore saved
     workspaces, scrollback, and supported Agent conversations after a restart.
   </Card>
-  <Card title="Agent awareness" icon="robot" href="/agents/overview">
-    Per-pane identity, working and input states, notifications, and conversation
-    resume when the Agent's session ID is known.
+  <Card title="Agent status" icon="robot" href="/agents/status">
+    Look for a red question mark when an agent needs input, a blue ring while
+    it works, or a green check for an unread result. Folded projects show red dots first.
   </Card>
   <Card title="Your preferred shell" icon="terminal" href="/reference/shell-integration">
     PowerShell, bash, zsh, fish, and Windows CMD/Clink, with prompt editing,
     history suggestions, and completion. Custom Cmder startup commands work too.
   </Card>
   <Card title="Read and edit" icon="file" href="/window/side-panel">
-    File tabs, source editing, Markdown and Mermaid previews, and local HTML
-    preview on Windows and macOS, alongside your terminal.
+    Follow the current Markdown section in Outline, zoom in on images and
+    drag local files into other apps. Preview local HTML on Windows and macOS.
   </Card>
   <Card title="SSH and WSL" icon="server" href="/remote/workspaces">
     Saved connections, SFTP, forwarding, and remote workspaces where terminal,

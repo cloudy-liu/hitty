@@ -620,13 +620,17 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsSidebarGroupingDesc => {
             "按 git 仓库给侧栏标签页分组。仓库外的标签页归到“草稿”，选“按仓库或文件夹”时则按工作目录分。仅左侧栏。"
         }
-        L10nKey::SettingsSidebarGroupArrows => "显示分组箭头",
-        L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "控制项目和草稿分组的展开、折叠箭头。关闭后仍可点击分组标题；仅显示文件夹图标时，草稿分组保留箭头。"
+        L10nKey::SettingsSidebarGroupFont => "侧栏项目字号",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "显示项目名称的字号（像素）。会话数量的字号随之调整。"
         }
-        L10nKey::SettingsSidebarGroupFolders => "显示项目文件夹图标",
-        L10nKey::SettingsSidebarGroupFoldersDesc => {
-            "在项目分组标题显示文件夹图标。关闭箭头时，文件夹图标表示展开或折叠状态。"
+        L10nKey::SettingsSidebarSessionFont => "侧栏会话字号",
+        L10nKey::SettingsSidebarSessionFontDesc => {
+            "显示会话标题的字号（像素）。分支、时间和状态文字随之调整。"
+        }
+        L10nKey::SettingsSidebarProjectIcons => "使用项目图标",
+        L10nKey::SettingsSidebarProjectIconsDesc => {
+            "显示项目 Logo 或彩色首字母。鼠标悬停或键盘聚焦分组时，右侧显示箭头。关闭后，用文件夹开合表示状态。"
         }
         L10nKey::SettingsDiffPreviewFromCounts => "从侧栏计数打开 diff 预览",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -634,7 +638,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "在侧栏显示 Agent 状态文本",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "在侧栏标签页第二行显示 IDLE、RUN、INPUT、DONE 状态标签。关闭时仅通过头像角标指示状态。"
+            "在会话标题旁显示运行中、需要输入和未读的完成提醒。查看后对勾消失，距最近活动满一分钟时显示时间。标题旁的灰点表示状态未知，折叠分组中的灰点也表示空闲或已读。关闭后使用头像角标。"
         }
         L10nKey::SettingsSidebarAgentNames => "在侧栏显示 Agent 名称",
         L10nKey::SettingsSidebarAgentNamesDesc => "在侧栏标签页的第二行显示 Agent 名称。",
@@ -820,6 +824,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsAgentQoderCLI => "Qoder",
         L10nKey::SettingsAgentCodeBuddy => "CodeBuddy",
         L10nKey::SettingsAgentQoderCn => "Qoder CN",
+        L10nKey::SettingsAgentAntigravity => "Antigravity",
         L10nKey::SettingsSearchAboutKeywords => {
             "关于 版本 许可证 致谢 构建 更新 检查 github about version license credits update"
         }
@@ -942,6 +947,9 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSearchKimiCodeKeywords => {
             "Kimi Code 月之暗面 agent 集成 钩子 安装 kimi code moonshot agent integration hooks install"
+        }
+        L10nKey::SettingsSearchAntigravityKeywords => {
+            "Antigravity agent 集成 钩子 安装 agy 状态 antigravity integration hooks install"
         }
         L10nKey::SettingsSearchQoderCLIKeywords => "Qoder agent 集成 钩子 安装 qoder qodercli",
         L10nKey::SettingsSearchCodeBuddyKeywords => {
@@ -1905,6 +1913,10 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SidebarCollapseOthers => "折叠其他",
         L10nKey::SidebarCollapseAll => "全部折叠",
         L10nKey::SidebarExpandAll => "全部展开",
+        L10nKey::SidebarHoverSshDisconnected => "SSH 连接已断开",
+        L10nKey::SidebarHoverWorktree => "工作树",
+        L10nKey::SidebarHoverPanes => "{count} 个分屏",
+        L10nKey::SidebarHoverDocuments => "{count} 个文档",
         L10nKey::TabContextCloseTab => "关闭标签页",
         L10nKey::TabContextCloseTabsBelow => "关闭下方标签页",
         L10nKey::AppAgentHooksOpFailed => "失败：{error}",
@@ -2028,6 +2040,10 @@ pub fn translate_variant_zh(key: L10nKey, branch: &'static str) -> Option<&'stat
         (L10nKey::WindowDeleteShells, "other") => {
             "{count} 个正在运行的 shell 将会被终止，布局也将被清除。"
         }
+        (L10nKey::SidebarHoverPanes, "one") => "1 个分屏",
+        (L10nKey::SidebarHoverPanes, "other") => "{count} 个分屏",
+        (L10nKey::SidebarHoverDocuments, "one") => "1 个文档",
+        (L10nKey::SidebarHoverDocuments, "other") => "{count} 个文档",
         _ => return None,
     };
     Some(res)

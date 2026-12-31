@@ -711,13 +711,17 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsSidebarGroupingDesc => {
             "サイドバータブを git リポジトリごとにまとめます。リポジトリ外のタブはスクラッチに、「リポジトリ／フォルダ別」なら作業ディレクトリごとに。左サイドバーのみ"
         }
-        L10nKey::SettingsSidebarGroupArrows => "グループの矢印を表示",
-        L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "プロジェクトとスクラッチの展開・折りたたみ矢印を表示します。非表示でも見出しはクリックでき、フォルダのみ表示のときスクラッチは矢印を残します。"
+        L10nKey::SettingsSidebarGroupFont => "サイドバーのプロジェクト文字サイズ",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "プロジェクト名の文字サイズ（ピクセル）。セッション数の文字サイズも連動します。"
         }
-        L10nKey::SettingsSidebarGroupFolders => "プロジェクトのフォルダアイコンを表示",
-        L10nKey::SettingsSidebarGroupFoldersDesc => {
-            "プロジェクトの見出しにフォルダを表示します。矢印を非表示にすると、フォルダが展開状態を示します。"
+        L10nKey::SettingsSidebarSessionFont => "サイドバーのセッション文字サイズ",
+        L10nKey::SettingsSidebarSessionFontDesc => {
+            "セッション名の文字サイズ（ピクセル）。ブランチ、時刻、状態の文字サイズも連動します。"
+        }
+        L10nKey::SettingsSidebarProjectIcons => "プロジェクトアイコンを使用",
+        L10nKey::SettingsSidebarProjectIconsDesc => {
+            "ロゴまたは頭文字を表示します。グループにポインターを合わせるか、キーボードでフォーカスすると右に矢印が表示されます。オフにするとフォルダーの開閉で状態を示します。"
         }
         L10nKey::SettingsDiffPreviewFromCounts => "サイドバーのカウントから Diff プレビューを開く",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -725,7 +729,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSidebarAgentStatusText => "サイドバーにエージェント状態テキストを表示",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "タブの2行目に IDLE、RUN、INPUT、DONE の状態タグを表示します。オフにするとアバターのバッジのみで表示されます。"
+            "セッション名の横に実行中、入力待ち、未読の完了通知を表示します。結果を確認するとチェックが消え、最後の操作から1分以上経つと経過時間が表示されます。タイトル横の灰色の点は状態不明を示し、折りたたんだグループでは待機中や既読も示します。オフにするとアバターのバッジで示します。"
         }
         L10nKey::SettingsSidebarAgentNames => "サイドバーにエージェント名を表示",
         L10nKey::SettingsSidebarAgentNamesDesc => {
@@ -933,6 +937,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsAgentQoderCLI => "Qoder",
         L10nKey::SettingsAgentCodeBuddy => "CodeBuddy",
         L10nKey::SettingsAgentQoderCn => "Qoder CN",
+        L10nKey::SettingsAgentAntigravity => "Antigravity",
         L10nKey::SettingsSearchAboutKeywords => {
             "バージョン ライセンス クレジット ビルド 更新 確認 github about version license credits update check"
         }
@@ -1057,6 +1062,9 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         }
         L10nKey::SettingsSearchKimiCodeKeywords => {
             "エージェント 統合 フック インストール kimi code moonshot agent integration hooks install"
+        }
+        L10nKey::SettingsSearchAntigravityKeywords => {
+            "エージェント 統合 フック インストール agy antigravity agent integration hooks install"
         }
         L10nKey::SettingsSearchQoderCLIKeywords => {
             "エージェント 統合 フック インストール qoder qodercli agent integration hooks install"
@@ -2098,6 +2106,10 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
         L10nKey::SidebarCollapseOthers => "他を折りたたむ",
         L10nKey::SidebarCollapseAll => "すべて折りたたむ",
         L10nKey::SidebarExpandAll => "すべて展開",
+        L10nKey::SidebarHoverSshDisconnected => "SSH 接続が切断されました",
+        L10nKey::SidebarHoverWorktree => "ワークツリー",
+        L10nKey::SidebarHoverPanes => "{count} ペイン",
+        L10nKey::SidebarHoverDocuments => "{count} ドキュメント",
         L10nKey::TabContextCloseTab => "タブを閉じる",
         L10nKey::TabContextCloseTabsBelow => "下のタブを閉じる",
         L10nKey::AppAgentHooksOpFailed => "失敗: {error}",
@@ -2245,6 +2257,10 @@ pub fn translate_variant_ja(key: L10nKey, branch: &'static str) -> Option<&'stat
         (L10nKey::WindowDeleteShells, "other") => {
             "{count} 個の実行中シェルが終了し、レイアウトが消去されます"
         }
+        (L10nKey::SidebarHoverPanes, "one") => "1 ペイン",
+        (L10nKey::SidebarHoverPanes, "other") => "{count} ペイン",
+        (L10nKey::SidebarHoverDocuments, "one") => "1 ドキュメント",
+        (L10nKey::SidebarHoverDocuments, "other") => "{count} ドキュメント",
         _ => return None,
     };
     Some(res)

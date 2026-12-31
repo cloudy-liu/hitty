@@ -12,6 +12,38 @@
   `hitty prompt`, and inspect the target pane without resending the task.
   Permission prompts stay with the user (cloudy-liu/hitty#46).
 
+## v0.5.11 - 2026-12-31
+
+- Keep Antigravity sessions marked Working while Swarm workers or background commands are still running (cloudy-liu/hitty#110).
+- Preserve Windows terminal colors after updates and show activity times again after you read a result (cloudy-liu/hitty#109).
+- Make sidebar projects easier to fold and keep agent status dots visible on collapsed projects (cloudy-liu/hitty#109).
+
+See the [release notes](docs/releases/hitty-v0.5.11.md) for scope and limitations.
+
+## v0.5.10 - 2026-12-30
+
+- Hover over a sidebar session to preview its branch, recent activity and agent message without switching sessions (cloudy-liu/hitty#107).
+- Show project icons by default, keep completed turns visible and adjust project and session font sizes independently (cloudy-liu/hitty#104).
+- Keep the workspace visible behind Settings and remove the duplicate pin icon on pinned projects (cloudy-liu/hitty#105, cloudy-liu/hitty#106).
+- Update the English and Chinese guides to show the current workspace and sidebar status indicators (cloudy-liu/hitty#103).
+
+See the [release notes](docs/releases/hitty-v0.5.10.md) for scope and limitations.
+
+## v0.5.9 - 2026-12-29
+
+- Keep Windows tray commands responsive and prevent blank close-tab warnings during long sessions (cloudy-liu/hitty#100).
+- Preserve Shift+Enter in Codex when reconnecting to a Windows pane after heavy terminal output (cloudy-liu/hitty#101).
+
+See the [release notes](docs/releases/hitty-v0.5.9.md) for scope and limitations.
+
+## v0.5.8 - 2026-12-28
+
+- Recognize projects by their icons and spot sessions that need input, even when a project is folded (cloudy-liu/hitty#98).
+- Restore local Codex and Qoder conversations more reliably after an unexpected restart (cloudy-liu/hitty#96).
+- Keep Codex activity and conversation history in the correct pane when clients share a server (cloudy-liu/hitty#97).
+
+See the [release notes](docs/releases/hitty-v0.5.8.md) for scope and limitations.
+
 ## v0.5.7 - 2026-12-19
 
 - Drag local files from **Files** into desktop apps and hover over a file or folder to read its full name (cloudy-liu/hitty#93, cloudy-liu/hitty#92).

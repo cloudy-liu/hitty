@@ -35,6 +35,7 @@ pub mod ssh;
 mod startup_query;
 mod terminal_activity;
 pub mod transport;
+pub mod win32_input;
 
 pub(crate) const DETECTED_SHELL_ENV: &str = "HITTY_DETECTED_SHELL";
 

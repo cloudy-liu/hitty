@@ -657,8 +657,13 @@ fn apply_common_command_setup(
     // command; the pane-specific variables below (and the configured overrides
     // they carry) are applied afterwards and still win.
     #[cfg(windows)]
-    for (k, v) in crate::daemon::windows_env::refreshed_pane_environment(extra_env) {
-        cmd.env(k, v);
+    {
+        // CommandBuilder already copied the launcher's environment. Remove
+        // its NO_COLOR before restoring registry and configured preferences.
+        cmd.env_remove("NO_COLOR");
+        for (k, v) in crate::daemon::windows_env::refreshed_pane_environment(extra_env) {
+            cmd.env(k, v);
+        }
     }
 
     let dark = crate::core::machine::appearance().dark;
@@ -1482,7 +1487,9 @@ pub fn retitle(title: &str) -> Vec<u8> {
 /// matter of taste — see that constant.
 pub fn restore_preamble(banner: Option<&str>) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"\x1b[?1049l\x1b[?25h\x1b[?7h\x1b[0m");
+    // The previous shell's ConPTY handshake may still be in disk history.
+    // Let the new PTY negotiate its own keyboard mode.
+    out.extend_from_slice(b"\x1b[?1049l\x1b[?25h\x1b[?7h\x1b[0m\x1b[?9001l");
     if let Some(banner) = banner.map(str::trim).filter(|b| !b.is_empty()) {
         out.extend_from_slice(b"\r\n\x1b[2m\xe2\x94\x80\xe2\x94\x80 ");
         // A newline inside the banner would be a client writing multiple lines
@@ -3767,6 +3774,9 @@ fn pty_size(size: WinSize) -> PtySize {
 }
 
 struct ReplayRing {
+    // ConPTY usually negotiates just once, long before the oldest retained byte.
+    win32_scan: crate::daemon::win32_input::Win32InputModeScanner,
+    win32_mode: Option<bool>,
     segments: VecDeque<RingSegment>,
     len: usize,
     /// Bytes ever appended, never reset — the mark the scrollback writer uses to
@@ -3790,9 +3800,10 @@ impl RingSegment {
         }
     }
 
-    fn to_vec(&self) -> Vec<u8> {
+    fn to_vec_with_prefix(&self, prefix: &[u8]) -> Vec<u8> {
         let (a, b) = self.bytes.as_slices();
-        let mut out = Vec::with_capacity(self.bytes.len());
+        let mut out = Vec::with_capacity(prefix.len() + self.bytes.len());
+        out.extend_from_slice(prefix);
         out.extend_from_slice(a);
         out.extend_from_slice(b);
         out
@@ -3802,6 +3813,8 @@ impl RingSegment {
 impl ReplayRing {
     fn new(size: WinSize) -> Self {
         Self {
+            win32_scan: Default::default(),
+            win32_mode: None,
             segments: VecDeque::from([RingSegment::empty(size)]),
             len: 0,
             appended: 0,
@@ -3850,7 +3863,7 @@ impl ReplayRing {
             .filter(|seg| !seg.bytes.is_empty())
             .map(|seg| crate::daemon::scrollback::Segment {
                 size: seg.size,
-                bytes: seg.to_vec(),
+                bytes: seg.to_vec_with_prefix(&[]),
             })
             .collect()
     }
@@ -3879,6 +3892,7 @@ impl ReplayRing {
     }
 
     fn append(&mut self, bytes: &[u8]) {
+        self.win32_scan.feed(bytes, |on| self.win32_mode = Some(on));
         self.appended = self.appended.saturating_add(bytes.len() as u64);
         if bytes.len() >= RING_CAP {
             let size = self.tail().size;
@@ -3907,10 +3921,26 @@ impl ReplayRing {
         }
     }
 
+    // Only live output negotiates the current PTY's mode. Never infer it
+    // from a previous shell's disk scrollback. Prefix the first snapshot so
+    // even an older viewer can recover it without disturbing a partial tail.
+    fn replay_prefix(&self) -> &'static [u8] {
+        if self.appended <= RING_CAP as u64 {
+            return b"";
+        }
+        match self.win32_mode {
+            Some(true) => b"\x1b[?9001h",
+            Some(false) => b"\x1b[?9001l",
+            None => b"",
+        }
+    }
+
     fn replay(&self, subscriber: &Sender<DaemonMsg>) {
+        let mut prefix = self.replay_prefix();
         for seg in &self.segments {
             let _ = subscriber.send(DaemonMsg::Size(seg.size));
-            let _ = subscriber.send(DaemonMsg::Snapshot(seg.to_vec()));
+            let _ = subscriber.send(DaemonMsg::Snapshot(seg.to_vec_with_prefix(prefix)));
+            prefix = b"";
         }
     }
 
@@ -3918,7 +3948,7 @@ impl ReplayRing {
     fn flatten(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.len);
         for seg in &self.segments {
-            out.extend(seg.to_vec());
+            out.extend(&seg.bytes);
         }
         out
     }
@@ -3982,7 +4012,7 @@ fn observe_subscriber(
     // the first budget check would read zero while a full scrollback is already
     // sitting there unread — an observer that never drains would be allowed a
     // ring plus a full budget before anyone noticed.
-    gate.add(st.ring.len);
+    gate.add(st.ring.len + st.ring.replay_prefix().len());
     st.observers.push(Observer {
         id: st.observer_seq,
         tx: observer,
@@ -4386,6 +4416,18 @@ fn accepts_agent_event(
     if st.agent.is_some() && !same_agent {
         return incoming.is_some();
     }
+    if st.agent == Some(CLIAgent::Antigravity)
+        && different
+        && st
+            .agent_session
+            .as_ref()
+            .is_some_and(|s| matches!(s.status, AgentStatus::Working | AgentStatus::Waiting))
+    {
+        // A subagent or swarm worker starts with its own conversationId while
+        // the main turn is active; letting it claim the pane would clobber
+        // session_id, reset status to Idle, and drop subsequent main events.
+        return false;
+    }
     if st.agent != Some(CLIAgent::Codex) || active.is_none() || incoming == active {
         return true;
     }
@@ -4609,6 +4651,24 @@ pub fn codex_report_target(
     eligible.next().is_none().then_some(owner.pane)
 }
 
+fn redundant_agy_event(st: &PaneState, event: &crate::core::cli_agent::AgentEvent) -> bool {
+    use crate::core::cli_agent::{AgentEventKind, AgentStatus, CLIAgent};
+    event.agent == Some(CLIAgent::Antigravity)
+        && st.agent == event.agent
+        && event.session_id.is_some()
+        && st.agent_session.as_ref().is_some_and(|s| {
+            s.rich
+                && s.session_id == event.session_id
+                && matches!(
+                    (s.status, event.kind),
+                    (
+                        AgentStatus::Working,
+                        AgentEventKind::PromptSubmit | AgentEventKind::ToolComplete
+                    ) | (AgentStatus::Done, AgentEventKind::Stop)
+                )
+        })
+}
+
 fn apply_socket_agent_event(
     st: &mut PaneState,
     body: &str,
@@ -4627,6 +4687,11 @@ fn apply_socket_agent_event(
     }
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
+    // A SwarmWait wake starts another invocation 0 within the same user turn.
+    // Acknowledge repeats before recording another prompt in the outline.
+    if redundant_agy_event(st, &event) {
+        return Ok(());
+    }
     if !apply_agent_events(st, vec![event], None, origin)
         .rejected
         .is_empty()
@@ -6838,6 +6903,52 @@ mod tests {
         assert_eq!(&ring.flatten()[RING_CAP - 4..], b"TAIL");
     }
 
+    fn replayed_win32_mode(ring: &ReplayRing) -> Option<bool> {
+        let (tx, rx) = mpsc::channel();
+        ring.replay(&tx);
+        let mut scanner = crate::daemon::win32_input::Win32InputModeScanner::default();
+        let mut mode = None;
+        for msg in rx.try_iter() {
+            if let DaemonMsg::Snapshot(bytes) = msg {
+                scanner.feed(&bytes, |on| mode = Some(on));
+            }
+        }
+        mode
+    }
+
+    #[test]
+    fn restored_history_cannot_negotiate_for_the_new_shell() {
+        let size = ws(80, 24);
+        let mut old = ReplayRing::new(size);
+        old.append(b"\x1b[?9001h");
+        let mut restored = ReplayRing::seeded(old.snapshot(), size);
+        restored.append(&restore_preamble(None));
+        assert_eq!(replayed_win32_mode(&restored), Some(false));
+        restored.append(b"\x1b[?9001h");
+        assert_eq!(replayed_win32_mode(&restored), Some(true));
+    }
+
+    #[test]
+    fn ring_replays_win32_mode_after_handshake_eviction() {
+        let mut ring = ReplayRing::new(ws(80, 24));
+        ring.append(b"\x1b[?1004;90");
+        ring.resize(ws(100, 24));
+        ring.append(b"01h");
+        assert_eq!(replayed_win32_mode(&ring), Some(true));
+
+        let output = vec![b'x'; RING_CAP];
+        for chunk in output.chunks(65536) {
+            ring.append(chunk);
+        }
+        assert_eq!(ring.flatten(), output);
+        assert_eq!(replayed_win32_mode(&ring), Some(true));
+
+        ring.append(b"\x1b[?9001l");
+        ring.append(&output);
+        assert_eq!(replayed_win32_mode(&ring), Some(false));
+        assert_eq!(ring.len, RING_CAP);
+    }
+
     #[test]
     fn ring_resize_splits_replay_into_geometry_segments() {
         let mut ring = ReplayRing::new(ws(100, 24));
@@ -7098,7 +7209,7 @@ mod tests {
         let head = ring.segments.front().unwrap();
         assert_eq!(head.size, ws(111, 24));
         assert!(
-            String::from_utf8(head.to_vec())
+            String::from_utf8(head.to_vec_with_prefix(&[]))
                 .unwrap()
                 .ends_with("seg11 ")
         );
@@ -9240,6 +9351,86 @@ mod tests {
             Some(old),
             "a new shell command may intentionally resume the same id"
         );
+    }
+
+    #[test]
+    fn antigravity_subagent_session_start_does_not_hijack_active_turn() {
+        use crate::core::cli_agent::{AgentEvent, AgentEventKind, AgentStatus, CLIAgent};
+
+        let event = |kind, id: &str| AgentEvent {
+            agent: Some(CLIAgent::Antigravity),
+            kind,
+            session_id: Some(id.into()),
+            message: None,
+            cwd: None,
+            prompt: None,
+            source: None,
+            reply: None,
+            turn_id: None,
+            reply_error: None,
+        };
+        let mut st = test_state(true);
+        apply_agent_signals(
+            &mut st,
+            vec![
+                event(AgentEventKind::SessionStart, "conv-main"),
+                event(AgentEventKind::PromptSubmit, "conv-main"),
+            ],
+            None,
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("conv-main")
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().status,
+            AgentStatus::Working
+        );
+
+        for kind in [AgentEventKind::PromptSubmit, AgentEventKind::ToolComplete] {
+            assert!(redundant_agy_event(&st, &event(kind, "conv-main")));
+        }
+        assert!(!redundant_agy_event(
+            &st,
+            &event(AgentEventKind::Stop, "conv-main")
+        ));
+
+        let rejected = apply_agent_signals(
+            &mut st,
+            vec![
+                event(AgentEventKind::SessionStart, "conv-sub"),
+                event(AgentEventKind::PromptSubmit, "conv-sub"),
+                event(AgentEventKind::Stop, "conv-sub"),
+            ],
+            None,
+        );
+        assert_eq!(rejected.rejected, vec![0, 1, 2]);
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("conv-main")
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().status,
+            AgentStatus::Working
+        );
+
+        apply_agent_signals(
+            &mut st,
+            vec![event(AgentEventKind::Stop, "conv-main")],
+            None,
+        );
+        assert_eq!(st.agent_session.as_ref().unwrap().status, AgentStatus::Done);
+
+        apply_agent_signals(
+            &mut st,
+            vec![event(AgentEventKind::SessionStart, "conv-next")],
+            None,
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("conv-next")
+        );
+        assert_eq!(st.agent_session.as_ref().unwrap().status, AgentStatus::Idle);
     }
 
     #[test]

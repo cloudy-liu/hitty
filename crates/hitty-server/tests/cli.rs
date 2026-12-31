@@ -147,6 +147,42 @@ fn agent_hook_is_quiet_and_succeeds() {
 }
 
 #[test]
+fn antigravity_agent_hook_always_answers_protojson() {
+    for with_hitty_env in [false, true] {
+        // Use an unrecognized event when exercising the missing-daemon tty
+        // fallback so any OSC sent to /dev/tty or CONOUT$ cannot mutate the
+        // host Hitty pane running `cargo test`.
+        let event = if with_hitty_env { "probe" } else { "stop" };
+        let mut cmd = Command::new(EXE);
+        cmd.args(["agent-hook", "antigravity", event])
+            .stdin(Stdio::piped())
+            .env_remove("HITTY");
+        if with_hitty_env {
+            cmd.env("HITTY", "stdout-test")
+                .env(
+                    "HITTY_CONFIG_DIR",
+                    std::env::temp_dir().join("no-such-daemon"),
+                )
+                .env("HITTY_PANE", "999999");
+        }
+        let mut child = cmd.stdout(Stdio::piped()).spawn().unwrap();
+        use std::io::Write as _;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(br#"{"conversationId":"c-1","fullyIdle":true}"#)
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "agent-hook exited {:?}", out.status);
+        assert_eq!(
+            out.stdout, b"{}\n",
+            "Antigravity parses stdout as protojson"
+        );
+    }
+}
+
+#[test]
 fn agent_hook_without_arguments_still_succeeds() {
     let out = Command::new(EXE)
         .arg("agent-hook")

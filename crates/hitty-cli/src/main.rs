@@ -20,6 +20,9 @@ use clap::Parser;
 fn main() -> std::process::ExitCode {
     #[cfg(windows)]
     hitty_core::daemon::codex_launch::run_if_launcher();
+    if hitty_core::core::agent_hooks::try_run_from_args_os() {
+        return std::process::ExitCode::SUCCESS;
+    }
     // Before the first byte goes out, and before clap can print a usage error.
     stdio::end_pipelines_quietly();
     let cli = cli::Cli::parse();

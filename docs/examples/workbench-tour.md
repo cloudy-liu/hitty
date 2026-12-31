@@ -1,7 +1,7 @@
-# Your workspace, in one window
+# A tour of Hitty
 
-Keep your agents, project files, and review documents together.
-Close the window and your terminal sessions keep running.
+Find the agent that needs a reply, check its branch, and review the changes.
+Your terminal sessions keep running when you close the window.
 
 ## Read, edit, and preview
 
@@ -19,18 +19,18 @@ flowchart LR
 > [!TIP]
 > Pin your current project and fold the others. Your sessions stay open.
 
-## Know which agent needs you
+## Read the sidebar
 
-| Tag | Meaning |
+| Sidebar | Meaning |
 | --- | --- |
-| `idle` | Waiting for your next prompt |
-| `run` | Working on a turn |
-| `input` | Needs a reply or permission |
-| `done` | Finished, with an unread result |
+| Red question mark | Needs a reply or permission |
+| Blue ring | Working on a turn |
+| Green check | Finished, with an unread result |
+| Grey dot | No status report yet |
 
-Unknown states have no tag. Reading a finished result changes `done` to `idle`.
+Fold a project to see its status dots. A red dot comes first when any agent needs input.
 
-## Keep your preferred appearance
+## Choose your theme
 
 - Source syntax uses GitHub Light or Atom One Dark over the app's background.
 - Source font, size, and line height are independent of terminal typography.

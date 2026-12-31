@@ -15,8 +15,8 @@ screen the way [herdr](https://herdr.dev) does.
 
 | Agent | |
 |---|---|
-| Claude Code · Codex · OpenCode · Pi · Grok Build · Oh My Pi · Droid · Goose · Kimi Code · Qoder · Qoder CN · CodeBuddy | Hooks available |
-| Copilot CLI · Gemini · Qwen Code · Amp · Cursor · Hermes · Antigravity | No hook installer; status comes from the screen by default |
+| Claude Code · Codex · OpenCode · Pi · Grok Build · Oh My Pi · Droid · Goose · Kimi Code · Qoder · Qoder CN · CodeBuddy · Antigravity | Hooks available |
+| Copilot CLI · Gemini · Qwen Code · Amp · Cursor · Hermes | No hook installer; status comes from the screen by default |
 | Aider · Auggie · Vibe | Detected and labelled, but no status channel yet |
 
 Installing writes into that agent's own configuration directory. Once installed
@@ -25,13 +25,32 @@ becomes **Reinstall** — or **Update**, against an **Outdated** state, when hit
 ships a newer hook.
 
 <Note>
-  The hooks only do anything inside hitty. Running the same agent in another
-  terminal is unaffected.
+  Globally installed hooks may also run in other terminals. Outside Hitty,
+  they exit without reporting status. Antigravity still receives its empty JSON reply.
 </Note>
 
 Cursor Agent also imports compatible hooks from Claude settings. If hitty's
 Claude hooks are installed, Cursor's native hook payload keeps those events
 attributed to Cursor. It has no separate hook install button.
+
+Antigravity's hooks are written as the `"hitty"` named group in
+`~/.gemini/config/hooks.json` (`SessionStart`, `PreInvocation`, `Stop`), leaving
+other named groups such as `herdr` or `win-island` untouched. Keep custom
+handlers in a separate group. Hitty skips mixed groups on refresh and uninstall.
+Antigravity has no permission hook event and no separate `SessionEnd` event, so its dialogs
+are still read from the screen. Hitty ignores worker hooks whose
+`conversationId` differs from `rootConversationId`. When the coordinator
+pauses for workers, `Stop` with `fullyIdle: false` keeps the tab **Working**.
+A wake-up during that turn does not add another prompt to the outline.
+The coordinator must report `fullyIdle: true` to finish the turn. Until then,
+background work keeps the session Working even after an interruption.
+Canceled and failed turns return to idle without a Done notification. A Stop without a conversation ID or a boolean `fullyIdle` cannot
+confirm completion. Shared `agy server` mode
+across multiple panes is not routed separately; Hitty supports the default
+embedded mode. On Windows, the commands in the `"hitty"` group run through the
+console `hitty.exe` beside `hitty-app.exe` so Antigravity receives its `{}`
+protojson reply on stdout; on other machines they run the same `agent-hook`
+entry point used by other agents.
 
 Hooks are installed per machine. Once a second
 [machine](/remote/workspaces) is linked, a row of chips appears above the table
@@ -41,8 +60,8 @@ screen.
 
 ## Reading the screen
 
-Hooks only report what an agent chooses to announce. Codex's hooks, for one,
-never mention a permission prompt, and Cursor and Antigravity have no hooks to
+Hooks only report what an agent chooses to announce. Codex's and Antigravity's
+hooks never mention a permission prompt, and Cursor has no separate hitty hook
 install. So hitty also reads the bottom of each agent's pane with
 [herdr's detection manifests](https://herdr.dev/docs/agents/): per-agent rules
 that recognise a spinner, an approval prompt or an idle input box.
@@ -50,8 +69,11 @@ that recognise a spinner, an approval prompt or an idle input box.
 The window also reads the agent's current terminal title and OSC 9;4 progress
 reports. Antigravity's live spinner can contain a thought summary, and its
 permission, question and project-trust dialogs are recognized as waiting for
-input. Background task counts alone do not keep Antigravity or Grok marked
-as working after the foreground turn returns to its prompt.
+input (these screen rules win over its hooks). Without hooks, a visible Swarm
+worker row together with a nonzero subagent count in the prompt footer also indicates work. Antigravity's
+background task counts alone do not keep it — or Grok — marked as working
+after the foreground turn returns to its prompt; with hooks installed, its
+`Stop` hook's `fullyIdle` flag decides when background work has actually finished.
 
 Claude Code, Codex, Gemini, Amp, OpenCode, Copilot CLI, Cursor, Droid, Pi,
 Hermes, Antigravity, Grok Build, Qwen Code, Kimi Code and Qoder have
@@ -70,45 +92,35 @@ take the same reading with the same rules when they run. `hitty agents` and
 
 ## The status symbol
 
-Every tab chip and sidebar row carries herdr's status symbol, in herdr's
-colours:
+The sidebar shows one status on the right of the session title. The label
+uses your interface language. Narrow rows keep the icon when the full label
+would crowd the title.
 
-| Symbol | Meaning |
+| Sidebar | Meaning |
 |---|---|
-| **×** red | Blocked — a permission prompt, a question |
-| **◐** yellow | Working |
-| **✓** teal | Done with this turn, and you have not looked yet |
-| **○** green | Idle — waiting for your next prompt |
-| **·** grey | Status unknown — no hooks installed, and nothing on screen names a state |
+| **Working** · blue dashed ring | The agent is working. The ring rotates once every three seconds. |
+| **Input** · red question mark | The agent needs an answer or permission. |
+| **Done** · green circled check | The result is unread. |
+| Grey dot | Hitty recognizes the agent but has no status report yet. Hover the session for details. |
+| Activity time, when available | The agent is idle or the result has been read. The time appears after one minute of inactivity. |
 
-A finished turn keeps its check until you look at the pane, then reads as idle.
+When you hover a session, its status icon stays beside the close button.
+If space is tight, the text label gives way to the title. A folded project
+shows up to four dots, with input requests first, then working sessions,
+then unread results. Grey dots come last for idle agents, viewed results
+and unknown states. A `+N` count covers remaining agent sessions. Expanding the project preserves the session order.
 
-The yellow working half-circle rotates clockwise once per second, in twelve
-steps, in both the sidebar and the top tab bar. Its background, the agent logo
-and the `run` text stay still. Other states keep their static symbols.
+Turn off **Settings → Window & Tabs → Show agent status text in sidebar**
+(`sidebar_agent_status_text: false`) to use the small avatar badges also
+shown on the top tab bar. These badges use a red cross for blocked, a yellow
+spinner for working, a teal check for unread results, a green ring for idle or viewed results and a grey
+dot for unknown. The avatar spinner turns once per second.
 
 Working badges share one refresh clock per window. Filtering them out,
 collapsing the sidebar or scrolling them out of view stops animation refreshes;
 showing them again resumes rotation. An unfocused visible window still animates.
 The current UI framework does not expose the system's reduced-motion preference,
 so this animation does not yet follow that preference.
-
-A sidebar row also shows a compact rounded tag at the start of its second line,
-using the same state colour with a stronger fill. Semibold text
-uses deeper ink in light themes. The labels stay lowercase and in
-English whatever the interface language:
-
-| Tag | Meaning |
-|---|---|
-| **idle** | Waiting for your next prompt, or a finished result you have read |
-| **run** | Working on a turn |
-| **input** | Needs your reply or permission |
-| **done** | Finished this turn, with an unread result |
-
-A gap separates the tag from the branch or working directory. Unknown status
-adds no tag; the tab avatar keeps its grey status symbol and hover explanation.
-Turn tags off with **Settings → Window & Tabs → Show agent status text in sidebar**
-(`sidebar_agent_status_text: false`) to keep only the avatar's status symbol.
 
 The hooks' three turn states are what `hitty agents` reports as `working` /
 `waiting` / `done`, and what [`hitty wait`](/agents/orchestration) blocks on.

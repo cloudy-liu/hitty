@@ -13,6 +13,7 @@ mod daemon;
 mod document_visual;
 #[cfg(feature = "markdown-visual-tests")]
 mod markdown_visual;
+mod project_icon_loader;
 #[cfg(feature = "markdown-visual-tests")]
 mod ssh_tab_visual;
 mod terminal;

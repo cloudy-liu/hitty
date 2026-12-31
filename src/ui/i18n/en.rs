@@ -695,13 +695,17 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SettingsSidebarGroupingDesc => {
             "Group sidebar tabs by git repository. Tabs outside a repo collect under Scratch, or under their working directory with \"By repo or folder\". Left sidebar only."
         }
-        L10nKey::SettingsSidebarGroupArrows => "Show group arrows",
-        L10nKey::SettingsSidebarGroupArrowsDesc => {
-            "Show expand and collapse arrows for project and Scratch groups. Group titles stay clickable when arrows are hidden; Scratch keeps its arrow in folder-only mode."
+        L10nKey::SettingsSidebarGroupFont => "Sidebar project font size",
+        L10nKey::SettingsSidebarGroupFontDesc => {
+            "Project name size in pixels. Session counts scale with it."
         }
-        L10nKey::SettingsSidebarGroupFolders => "Show project folder icons",
-        L10nKey::SettingsSidebarGroupFoldersDesc => {
-            "Show folders on project group titles. When arrows are hidden, the folder indicates whether the group is open."
+        L10nKey::SettingsSidebarSessionFont => "Sidebar session font size",
+        L10nKey::SettingsSidebarSessionFontDesc => {
+            "Session title size in pixels. Branches, times and status labels scale with it."
+        }
+        L10nKey::SettingsSidebarProjectIcons => "Use project icons",
+        L10nKey::SettingsSidebarProjectIconsDesc => {
+            "Show logos or initials. Hover over a group or focus it with the keyboard to see its arrow. Turn off to use open and closed folders."
         }
         L10nKey::SettingsDiffPreviewFromCounts => "Open diff preview from sidebar counts",
         L10nKey::SettingsDiffPreviewFromCountsDesc => {
@@ -709,7 +713,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         }
         L10nKey::SettingsSidebarAgentStatusText => "Show agent status text in sidebar",
         L10nKey::SettingsSidebarAgentStatusTextDesc => {
-            "Display IDLE, RUN, INPUT, and DONE tags in tab rows. Off shows status only through the avatar badge."
+            "Show working, input and unread completion states beside session titles. Reading a result clears the check. Activity times appear after one minute of inactivity. A grey dot by a title means unknown status. In folded groups it also covers idle agents and read results. Turn off to use avatar badges."
         }
         L10nKey::SettingsSidebarAgentNames => "Show agent names in the sidebar",
         L10nKey::SettingsSidebarAgentNamesDesc => {
@@ -915,6 +919,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SettingsAgentQoderCLI => "Qoder",
         L10nKey::SettingsAgentCodeBuddy => "CodeBuddy",
         L10nKey::SettingsAgentQoderCn => "Qoder CN",
+        L10nKey::SettingsAgentAntigravity => "Antigravity",
         L10nKey::SettingsSearchAboutKeywords => "version license credits build update check github",
         L10nKey::SettingsSearchAppHttpProxyKeywords => {
             "proxy http https socks socks5 clash v2ray network download update"
@@ -931,6 +936,9 @@ pub fn translate_en(key: L10nKey) -> &'static str {
             "transparency translucent frosted vibrancy window background"
         }
         L10nKey::SettingsSearchBoldFontKeywords => "typeface weight",
+        L10nKey::SettingsSearchAntigravityKeywords => {
+            "agent integration hooks install antigravity agy status working done"
+        }
         L10nKey::SettingsSearchClaudeCodeKeywords => {
             "agent integration hooks install uninstall status rich session working waiting tab bar sidebar badge claude"
         }
@@ -1987,7 +1995,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::TrayNotifications => "Notifications",
         L10nKey::TrayAgentNeedsInput => "needs input",
         L10nKey::AgentStatusWorking => "Working",
-        L10nKey::AgentStatusWaiting => "Needs input",
+        L10nKey::AgentStatusWaiting => "Input",
         L10nKey::AgentStatusError => "Error",
         L10nKey::AgentStatusDone => "Done",
         L10nKey::AgentStatusIdle => "Idle",
@@ -2020,6 +2028,10 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SidebarCollapseOthers => "Collapse Others",
         L10nKey::SidebarCollapseAll => "Collapse All",
         L10nKey::SidebarExpandAll => "Expand All",
+        L10nKey::SidebarHoverSshDisconnected => "SSH connection disconnected",
+        L10nKey::SidebarHoverWorktree => "Worktree",
+        L10nKey::SidebarHoverPanes => "{count} panes",
+        L10nKey::SidebarHoverDocuments => "{count} documents",
         L10nKey::TabContextCloseTab => "Close Tab",
         L10nKey::TabContextCloseTabsBelow => "Close Tabs Below",
         L10nKey::AppAgentHooksOpFailed => "Failed: {error}",
@@ -2174,6 +2186,10 @@ pub fn translate_variant_en(key: L10nKey, branch: &'static str) -> Option<&'stat
         (L10nKey::WindowDeleteShells, "other") => {
             "{count} running shells will be ended and the layout forgotten."
         }
+        (L10nKey::SidebarHoverPanes, "one") => "1 pane",
+        (L10nKey::SidebarHoverPanes, "other") => "{count} panes",
+        (L10nKey::SidebarHoverDocuments, "one") => "1 document",
+        (L10nKey::SidebarHoverDocuments, "other") => "{count} documents",
         _ => return None,
     };
     Some(res)

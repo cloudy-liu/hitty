@@ -23,14 +23,51 @@ tab in Scratch; *By repo or folder* groups those tabs under their working
 directory instead — for agents running in plain folders — leaving Scratch to
 tabs whose shell has not reported a directory yet.
 
+## Project icons and folding
+
+**Settings → Window & Tabs → Use project icons** is on by default.
+Hitty shows a local logo when available and colored initials otherwise,
+such as **NK** for `notion-kit`. Remote groups use initials without reading
+remote files. A name with no letters or numbers gets a folder icon.
+
+Existing projects also use automatic icons on upgrade. Version 0.5.8 saved
+the same value for inherited and manually selected folders. If you prefer
+folders, turn **Use project icons** off once after upgrading. Hitty remembers
+that choice across restarts. Project logos and initials show a fold arrow
+on the right when hovered or focused with the keyboard. In folder mode the folder opens and closes with the group,
+so there is no separate arrow.
+
+To give a local project a logo, put a `logo.svg` or `logo.png` file up to
+512 KiB in the project root. Hitty checks the root first, followed by
+`public`, `app`, `src/app`, and `assets`. In each directory it looks for
+`logo`, `app-icon`, `icon`, then `favicon`, trying SVG before PNG. It also
+accepts `favicon.ico`. Hitty skips symbolic links.
+
+Click a project heading to expand or collapse it. Hold <kbd>Alt</kbd> and
+click to open just that project.
+
+## Sidebar font sizes
+
+In **Settings → Window & Tabs**, adjust **Sidebar project font size** for
+group names and counts, or **Sidebar session font size** for titles,
+branches, times and status labels. Each control shows the title size rounded
+to the nearest pixel. At the default interface size, both start at 13 px.
+Click **+** to increase a title to 14 px. **Reset** restores the default
+for that row. Session titles follow the interface font size.
+These controls leave terminal text and the top tab bar unchanged.
+
 ## What a row tells you
 
 <CardGroup cols={2}>
   <Card title="Who is running there" icon="robot">
-    A brand avatar when a coding agent is in the tab, plus herdr's status
-    symbol: × blocked, ◐ working, ✓ done, ○ idle, · unknown. The row's second
-    line starts with a compact `idle`, `run`, `input`, or `done` tag, followed
-    by the branch or directory. Unknown status has no tag. See
+    Agent sessions show a rotating blue dashed ring while working, a red
+    question mark when input is needed, and a green circled check for an unread
+    result. Reading the result clears the check. A grey dot beside the
+    session title means the status is unknown. Idle and viewed sessions
+    show the time since the last activity after one minute. Folded projects
+    show up to four dots, with input requests first and grey dots for
+    idle, viewed or unknown states. Turn off **Show
+    agent status text in sidebar** to use the avatar badge instead. See
     [status](/agents/status#the-status-symbol).
   </Card>
   <Card title="Where it is" icon="code-branch">
@@ -41,18 +78,25 @@ tabs whose shell has not reported a directory yet.
     [diff overlay](/git/diffs).
   </Card>
   <Card title="Whether you have looked" icon="circle-dot">
-    A finished turn you have not looked at yet keeps its ✓ until you open the
-    tab. Agent tabs also carry *Mark as Unread* in the right-click menu, once
-    there is a finished turn to mark.
+    A turn that finishes in the focused pane gets a muted ✓ immediately.
+    Opening a background result dims its ✓. Right-click the tab and choose
+    *Mark as Unread* to highlight a finished turn again.
   </Card>
   <Card title="When the session last had activity" icon="clock">
     Terminal input, new agent output, and agent events such as tool completion,
     input requests, or turn completion update the session's activity time.
     A new activity clears the label. After one minute of quiet the label appears
     as `1m` and ages through minutes, hours, days, and then a date after a week.
-    Hover the title or branch to see the compact activity label in the hover card.
+    Hover a session row to open a read-only overview card beside the sidebar
+    with the full title, activity time, project, branch and diff counts,
+    remote host or disconnect warning when applicable, agent or shell, status,
+    split or document count, working directory, and latest agent message or
+    prompt. Moving directly between rows switches the card without delay, and
+    moving outside the sidebar, clicking, scrolling, dragging, or hovering the
+    close button dismisses it immediately.
     A narrow sidebar leaves longer dates in the hover card.
-    The close button takes the time's place while the row is hovered.
+    Hovering replaces the activity time with a close button. If the row shows
+    an agent status, its icon stays visible beside the button.
   </Card>
 </CardGroup>
 

@@ -305,6 +305,10 @@ impl SshPromptState {
         }
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        self.model.is_some() || !self.banners.is_empty()
+    }
+
     fn clear(&mut self) {
         self.pane = None;
         self.pane_id = None;

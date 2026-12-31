@@ -992,6 +992,7 @@ pub struct HittyApp {
     /// the sidebar — and takes no part in the reading.
     pub(crate) strip_slots: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     pub(crate) sidebar_slots: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    pub(crate) sidebar_hover_card: crate::ui::sidebar_hover_card::SidebarHoverCardState,
     pub(crate) sidebar_activity_refresh: RefCell<Option<(i64, gpui::Task<()>)>>,
     /// Off-thread `stat` results for empty sidebar groups so render
     /// never touches the filesystem on the UI thread.
@@ -1616,6 +1617,7 @@ impl HittyApp {
             pane_detach: Cell::new(None),
             strip_slots: Rc::new(RefCell::new(Vec::new())),
             sidebar_slots: Rc::new(RefCell::new(Vec::new())),
+            sidebar_hover_card: crate::ui::sidebar_hover_card::SidebarHoverCardState::default(),
             sidebar_activity_refresh: RefCell::new(None),
             sidebar_dir_cache: RefCell::new(std::collections::HashMap::new()),
             sidebar_dir_probes: RefCell::new(Default::default()),
@@ -3264,12 +3266,12 @@ impl HittyApp {
         self.update_config(cx, |cfg| cfg.sidebar_grouping = grouping);
     }
 
-    pub(crate) fn set_sidebar_group_arrows(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.update_config(cx, |cfg| cfg.sidebar_group_arrows = on);
-    }
-
-    pub(crate) fn set_sidebar_group_folders(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.update_config(cx, |cfg| cfg.sidebar_group_folders = on);
+    pub(crate) fn set_sidebar_project_icons(
+        &mut self,
+        icons: crate::core::config::SidebarProjectIcons,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_config(cx, |cfg| cfg.sidebar_project_icons = icons);
     }
 
     pub(crate) fn set_sidebar_diff_preview(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -8141,6 +8143,17 @@ impl ForwardRoute {
     }
 }
 
+impl HittyApp {
+    pub(crate) fn sidebar_hover_card_blocked(&self) -> bool {
+        self.settings.is_some()
+            || self.palette.is_some()
+            || self.switcher.is_some()
+            || self.connect.is_some()
+            || self.ssh_prompt.is_open()
+            || self.worktree_prompt.is_some()
+    }
+}
+
 impl Render for HittyApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -8500,7 +8513,6 @@ impl Render for HittyApp {
 
         let window_bg = crate::ui::theme::workspace_background(cx);
         let bg_image = window_background_image_layer(cx);
-        let settings_bg = crate::ui::theme::overlay_background(cx);
 
         // Keep the existing chrome above filled documents, and outside macOS's
         // terminal-only title bar when docked, at one window-relative position.
@@ -8532,13 +8544,20 @@ impl Render for HittyApp {
             div()
                 .absolute()
                 .inset_0()
-                .occlude()
-                // Opaque on purpose: the settings panel must never let the
-                // workspace translucency (window opacity / backdrop material)
-                // show through, even at window edges during a resize. The
-                // preset's gradient fill is preserved, just with alpha 1;
-                // `render_settings` repaints the theme image over it.
-                .bg(settings_bg)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .id("settings-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .bg(cx.theme().background.opacity(0.72))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_settings_checked(window, cx)
+                        })),
+                )
                 .child(self.render_settings(window, cx))
         });
 
@@ -8874,6 +8893,9 @@ impl Render for HittyApp {
                 // neither of the boxes the rest of the drag feedback is drawn
                 // in.
                 .when_some(detach_caret, |this, caret| this.child(caret))
+                .when_some(self.render_sidebar_hover_card(window, cx), |this, card| {
+                    this.child(card)
+                })
                 .when_some(settings_overlay, |this, overlay| this.child(overlay))
                 // Window-level, like the switcher and the palette: the prompt
                 // blocks the whole app, so its scrim has to reach the title bar
@@ -11469,6 +11491,31 @@ mod run_badge_gpui_tests {
                 .read(cx)
                 .agent_result_unread()
         }));
+    }
+
+    #[gpui::test]
+    fn hovering_a_session_leaves_its_status_clear_of_the_close_button(cx: &mut TestAppContext) {
+        let (app, mut vcx, _streams) = working_window(cx, 1);
+        vcx.simulate_resize(gpui::size(gpui::px(800.), gpui::px(600.)));
+        for width in [350., 180.] {
+            vcx.simulate_mouse_move(
+                gpui::point(gpui::px(500.), gpui::px(50.)),
+                None,
+                Default::default(),
+            );
+            app.update(&mut vcx, |app, cx| {
+                app.sidebar_width.set(width);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            let row = vcx.debug_bounds("sidebar-tab-row-0").unwrap();
+            let before = vcx.debug_bounds("sidebar-status-0").unwrap();
+            vcx.simulate_mouse_move(row.center(), None, Default::default());
+            vcx.run_until_parked();
+            let hovered = vcx.debug_bounds("sidebar-status-0").unwrap();
+            assert!(hovered.size.width > gpui::px(0.));
+            assert!(hovered.right() <= before.right() - gpui::px(crate::ui::tab_strip::MIN_TARGET));
+        }
     }
 
     #[gpui::test]

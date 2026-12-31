@@ -1161,7 +1161,7 @@ impl RemoteTerminal {
                 // own (or invalidate) this link's freshly restored progress.
                 let mut progress_agent = None;
                 let mut output_outline = OutputOutline::new(turns.clone(), commands.clone());
-                let mut win32_scan = crate::terminal::win32_input::Win32InputModeScanner::new();
+                let mut win32_scan = crate::daemon::win32_input::Win32InputModeScanner::default();
                 let mut pending: Vec<u8> = buffered;
                 // Kitty-graphics decode runs on its own thread with newest-frame
                 // coalescing (issue #213): inflating a full-window browser frame
@@ -1342,9 +1342,8 @@ impl RemoteTerminal {
                             DaemonMsg::Snapshot(bytes) => {
                                 flush_batch!();
                                 output_outline.reset();
-                                // Parse state only — the latch is sticky, because
-                                // a later snapshot often omits the 9001 handshake.
-                                win32_scan.reset();
+                                // Consecutive geometry segments can split a 9001
+                                // sequence. Each new reader already starts fresh.
                                 proxy.replaying.store(true, Ordering::Relaxed);
                                 // A replayed ring is the pane's own history
                                 // coming back, agent events and all, so cut it

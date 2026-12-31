@@ -151,6 +151,11 @@ fn main() {
         ),
     ];
 
+    if let Err(e) = agent_hook_stdout_contract() {
+        eprintln!("agent-hook stdout contract failed: {e:#}");
+        std::process::exit(1);
+    }
+
     let mut failed = 0;
     for (name, test) in tests {
         if std::env::var("HITTY_TEST_FILTER").is_ok_and(|filter| !name.contains(&filter)) {
@@ -171,6 +176,56 @@ fn main() {
         eprintln!("{failed} e2e test(s) failed");
         std::process::exit(1);
     }
+}
+
+fn agent_hook_stdout_contract() -> anyhow::Result<()> {
+    use std::io::Write as _;
+
+    for (agent, event, want_stdout) in [("antigravity", "stop", true), ("claude", "Stop", false)] {
+        for with_hitty_env in [false, true] {
+            // Exercise the missing-daemon tty fallback with an unrecognized event
+            // name so any OSC written to /dev/tty or CONOUT$ is ignored by the
+            // terminal running `cargo test`.
+            let event = if with_hitty_env { "probe" } else { event };
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_hitty"));
+            cmd.args(["agent-hook", agent, event])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .env_remove("HITTY");
+            if with_hitty_env {
+                cmd.env("HITTY", "stdout-test")
+                    .env(
+                        "HITTY_CONFIG_DIR",
+                        std::env::temp_dir().join("hitty-e2e-no-daemon"),
+                    )
+                    .env("HITTY_PANE", "999999");
+            }
+            let mut child = cmd.spawn()?;
+            child
+                .stdin
+                .take()
+                .expect("piped stdin")
+                .write_all(br#"{"conversationId":"c-1","fullyIdle":true}"#)?;
+            let out = child.wait_with_output()?;
+            anyhow::ensure!(out.status.success(), "{agent} exited {:?}", out.status);
+            if want_stdout {
+                anyhow::ensure!(
+                    out.stdout == b"{}\n",
+                    "antigravity stdout must be protojson, got {:?} stderr {:?}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            } else {
+                anyhow::ensure!(
+                    out.stdout.is_empty(),
+                    "{agent} must not write to stdout, got {:?}",
+                    String::from_utf8_lossy(&out.stdout)
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 fn run_paste_aware_fixture() {

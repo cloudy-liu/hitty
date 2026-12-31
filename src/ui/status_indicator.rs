@@ -40,8 +40,8 @@ impl StatusIndicator {
     /// `None` when neither has said anything) and whether its last result is
     /// unread.
     ///
-    /// Herdr keeps a finished turn on "done" only until you look at it, then
-    /// calls the agent idle again — so a read `Done` is `Idle` here.
+    /// Once viewed, a result uses the idle presentation so the sidebar can
+    /// show its last activity without changing the underlying agent status.
     pub fn of_agent(status: Option<AgentStatus>, unread: bool) -> StatusIndicator {
         match status {
             None => StatusIndicator::Unknown,
@@ -103,19 +103,6 @@ impl StatusIndicator {
     /// for, for a mark that has to bring its own.
     pub const DARK_SURFACE: u32 = 0x1E1E2E;
 
-    /// The short lowercase tag before a sidebar row's branch or working directory.
-    /// Missing status has no text; the tab avatar still carries its neutral mark.
-    pub fn sidebar_tag(self) -> Option<&'static str> {
-        Some(match self {
-            StatusIndicator::Blocked => "input",
-            StatusIndicator::Working => "run",
-            StatusIndicator::Done => "done",
-            StatusIndicator::Idle => "idle",
-            StatusIndicator::Error => "error",
-            StatusIndicator::Unknown => return None,
-        })
-    }
-
     /// The words behind the symbol, for a tooltip.
     pub fn label(self) -> &'static str {
         t(match self {
@@ -169,6 +156,14 @@ mod tests {
                 StatusIndicator::Working
             );
         }
+    }
+
+    #[test]
+    fn waiting_english_label_is_compact_input() {
+        assert_eq!(
+            (crate::ui::i18n::SUPPORTED_LANGUAGES[0].translate_fn)(L10nKey::AgentStatusWaiting),
+            Some("Input")
+        );
     }
 
     #[test]
@@ -231,25 +226,6 @@ mod tests {
         assert!(
             tail[4] >= 40,
             "the end of the tail is too faint to see: {tail:?}"
-        );
-    }
-
-    #[test]
-    fn the_sidebar_omits_unknown_text_but_shows_short_lowercase_tags() {
-        let tags: Vec<_> = StatusIndicator::ALL
-            .iter()
-            .map(|s| s.sidebar_tag())
-            .collect();
-        assert_eq!(
-            tags,
-            [
-                Some("input"),
-                Some("run"),
-                Some("done"),
-                Some("idle"),
-                Some("error"),
-                None
-            ]
         );
     }
 }
