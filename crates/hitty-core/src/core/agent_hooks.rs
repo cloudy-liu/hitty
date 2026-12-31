@@ -163,38 +163,34 @@ fn hook_body(agent: &str, event: &str, input: &str) -> Option<String> {
     // A truncated or malformed Stop is never proof of completion.
     let payload: serde_json::Value =
         serde_json::from_str(crate::core::config::strip_bom(input)).ok()?;
-    let id = payload
-        .get("conversationId")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty());
-    if let Some(root) = payload
-        .get("rootConversationId")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        && Some(root) != id
-    {
-        // Workers have their own Stop(true). Only the coordinator owns the pane.
+    let event = agy_event(event, &payload)?;
+    Some(encode_hook_body(agent, event, &payload))
+}
+
+fn agy_event<'a>(event: &'a str, payload: &serde_json::Value) -> Option<&'a str> {
+    // Workers have their own Stop(true). Only the coordinator owns the pane.
+    let id = payload["conversationId"].as_str()?.trim();
+    let root = payload["rootConversationId"].as_str().unwrap_or("").trim();
+    if id.is_empty() || (!root.is_empty() && root != id) {
         return None;
     }
-    let event = match event {
+
+    let interrupted = matches!(
+        payload["terminationReason"].as_str(),
+        Some("ERROR" | "USER_CANCELED")
+    );
+    Some(match event {
         "prompt-submit" if payload["invocationNum"].as_u64().is_some_and(|n| n > 0) => {
             "tool-complete"
         }
-        "stop" => match payload.get("fullyIdle")?.as_bool()? {
+        "stop" => match payload["fullyIdle"].as_bool()? {
             false => "tool-complete",
-            true if matches!(
-                payload["terminationReason"].as_str(),
-                Some("ERROR" | "USER_CANCELED")
-            ) =>
-            {
-                // Return to the same session's idle state without a completion notification.
-                "session-start"
-            }
+            // Reset to idle without a completion notification.
+            true if interrupted => "session-start",
             true => "stop",
         },
         _ => event,
-    };
-    Some(encode_hook_body(agent, event, &payload))
+    })
 }
 
 #[cfg(test)]
@@ -1222,7 +1218,7 @@ const AGY_HOOK_TIMEOUT_SECS: u32 = 5;
 ///
 /// `PreInvocation` maps to `prompt-submit` when `invocationNum == 0` (or
 /// absent) and to `tool-complete` for follow-up model calls inside a turn;
-/// `Stop` is routed through `effective_event` by `fullyIdle`.
+/// `Stop` is routed through `agy_event` by `fullyIdle`.
 const AGY_HOOK_EVENTS: &[(&str, &str)] = &[
     ("SessionStart", "session-start"),
     ("PreInvocation", "prompt-submit"),
@@ -1245,15 +1241,31 @@ fn agy_hooks_spec(target: &HookTarget) -> serde_json::Value {
     serde_json::Value::Object(spec)
 }
 
-fn agy_group_is_ours(group: &serde_json::Value, marker: &str) -> bool {
-    group
-        .as_object()
-        .into_iter()
-        .flat_map(|obj| obj.values())
-        .filter_map(|entries| entries.as_array())
-        .flatten()
-        .filter_map(|handler| handler.get("command").and_then(|c| c.as_str()))
-        .any(|command| command.contains(marker))
+// Refresh and uninstall replace a whole group. Never claim a mixed group.
+fn agy_group_is_ours(group: &serde_json::Value) -> bool {
+    let Some(fields) = group.as_object() else {
+        return false;
+    };
+    let marker = HookAgent::Antigravity.marker();
+    let mut found = false;
+    for (name, value) in fields {
+        if name == "enabled" {
+            continue;
+        }
+        let Some(handlers) = value.as_array() else {
+            return false;
+        };
+        for handler in handlers {
+            if !handler["command"]
+                .as_str()
+                .is_some_and(|cmd| cmd.contains(&marker))
+            {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
 }
 
 fn read_agy_hooks_root(
@@ -1291,7 +1303,7 @@ fn agy_hooks_state(target: &HookTarget, path: &Path) -> HooksState {
     };
     if existing == &agy_hooks_spec(target) {
         HooksState::Installed
-    } else if agy_group_is_ours(existing, &HookAgent::Antigravity.marker()) {
+    } else if agy_group_is_ours(existing) {
         HooksState::Outdated
     } else {
         HooksState::NotInstalled
@@ -1303,7 +1315,7 @@ fn agy_hooks_install(target: &HookTarget, path: &Path) -> anyhow::Result<()> {
     let obj = root.as_object_mut().unwrap();
     if obj
         .get(AGY_HOOKS_KEY)
-        .is_some_and(|existing| !agy_group_is_ours(existing, &HookAgent::Antigravity.marker()))
+        .is_some_and(|existing| !agy_group_is_ours(existing))
     {
         return Err(anyhow::anyhow!(
             "\"{AGY_HOOKS_KEY}\" in {} is not a hitty hook group; not touching it",
@@ -1318,11 +1330,9 @@ fn agy_hooks_uninstall(target: &HookTarget, path: &Path) -> anyhow::Result<HookO
     let Some(mut root) = read_agy_hooks_root(target, path)? else {
         return Ok(HookOutcome::NothingInstalled);
     };
-    let marker = HookAgent::Antigravity.marker();
     let obj = root.as_object_mut().unwrap();
-    match obj.get(AGY_HOOKS_KEY) {
-        Some(group) if agy_group_is_ours(group, &marker) => {}
-        _ => return Ok(HookOutcome::NoHittyHooks),
+    if !obj.get(AGY_HOOKS_KEY).is_some_and(agy_group_is_ours) {
+        return Ok(HookOutcome::NoHittyHooks);
     }
     obj.remove(AGY_HOOKS_KEY);
     target.write(path, serde_json::to_string_pretty(&root)?.as_bytes())?;
@@ -1983,7 +1993,9 @@ mod tests {
 
         for input in [
             r#"{"conversationId":"conv-1"}"#,
-            r#"{"fullyIdle":"true"}"#,
+            r#"{"conversationId":"conv-1","fullyIdle":"true"}"#,
+            r#"{"fullyIdle":true}"#,
+            r#"{"conversationId":" ","fullyIdle":true}"#,
             "{",
         ] {
             assert!(hook_body("antigravity", "stop", input).is_none());
@@ -2095,6 +2107,21 @@ mod tests {
             uninstall_hooks(&target, HookAgent::Antigravity).unwrap(),
             HookOutcome::NoHittyHooks
         );
+
+        let mut mixed = root.clone();
+        mixed[AGY_HOOKS_KEY]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"command":"echo mine"}));
+        let bytes = serde_json::to_vec(&mixed).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(refresh_hooks(&target), 0);
+        assert!(install_hooks(&target, HookAgent::Antigravity).is_err());
+        assert_eq!(
+            uninstall_hooks(&target, HookAgent::Antigravity).unwrap(),
+            HookOutcome::NoHittyHooks
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
         // A user group that also happens to be named "hitty" but holds no hitty
         // command is neither reported nor overwritten nor deleted.

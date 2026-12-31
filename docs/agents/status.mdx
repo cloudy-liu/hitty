@@ -35,15 +35,17 @@ attributed to Cursor. It has no separate hook install button.
 
 Antigravity's hooks are written as the `"hitty"` named group in
 `~/.gemini/config/hooks.json` (`SessionStart`, `PreInvocation`, `Stop`), leaving
-other named groups such as `herdr` or `win-island` untouched. Antigravity has
-no permission hook event and no separate `SessionEnd` event, so its dialogs
+other named groups such as `herdr` or `win-island` untouched. Keep custom
+handlers in a separate group. Hitty skips mixed groups on refresh and uninstall.
+Antigravity has no permission hook event and no separate `SessionEnd` event, so its dialogs
 are still read from the screen. Hitty ignores worker hooks whose
 `conversationId` differs from `rootConversationId`. When the coordinator
 pauses for workers, `Stop` with `fullyIdle: false` keeps the tab **Working**.
 A wake-up during that turn does not add another prompt to the outline.
-The coordinator must report `fullyIdle: true` to finish the turn. A cancellation
-or error returns the session to idle. An incomplete Stop cannot confirm
-completion. Shared `agy server` mode
+The coordinator must report `fullyIdle: true` to finish the turn. Until then,
+background work keeps the session Working even after an interruption.
+Canceled and failed turns return to idle without a Done notification. A Stop without a conversation ID or a boolean `fullyIdle` cannot
+confirm completion. Shared `agy server` mode
 across multiple panes is not routed separately; Hitty supports the default
 embedded mode. On Windows, the commands in the `"hitty"` group run through the
 console `hitty.exe` beside `hitty-app.exe` so Antigravity receives its `{}`

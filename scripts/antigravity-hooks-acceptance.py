@@ -52,6 +52,18 @@ def parse_args():
     return parser.parse_args()
 
 
+def working_until_idle(samples):
+    started = False
+    for sample in samples:
+        if True in sample["stops_fullyIdle"]:
+            return started
+        if sample["hook"] == "working":
+            started = True
+        elif started or False in sample["stops_fullyIdle"]:
+            return False
+    return False
+
+
 def main():
     args = parse_args()
     repo = Path(__file__).resolve().parents[1]
@@ -374,6 +386,7 @@ def main():
         fully_idle_stop_ts = None
         last_stop_ts = None
         bg_shot = None
+        quiet_hooks = True
         end = time.monotonic() + (300 if args.swarm else 180)
         while time.monotonic() < end:
             now = time.time()
@@ -399,7 +412,9 @@ def main():
                 "stops_fullyIdle": [s["payload"].get("fullyIdle") for s in stops],
             })
             if args.swarm:
-                footer = capture_plain(pane_id)[-420:]
+                screen = capture_plain(pane_id)
+                quiet_hooks = quiet_hooks and bool(screen) and "hitty://" not in screen and "{}" not in screen
+                footer = screen[-420:]
                 capture_running = "1 subagent" in footer and "? for shortcuts" in footer
             else:
                 capture_running = non_idle_stop_ts is not None and now - non_idle_stop_ts < 20
@@ -462,13 +477,12 @@ def main():
         if args.swarm:
             checks["swarm_worker_at_prompt"] = bool(result.get("bg_running"))
             final_screen = capture_plain(pane_id)
-            checks["swarm_result"] = "46" in final_screen.rpartition("FINAL SUM")[2] and "FINAL SUM" in final_screen
-            checks["quiet_hooks"] = "hitty://" not in final_screen and "{}" not in final_screen
+            _, marker, answer = final_screen.rpartition("FINAL SUM")
+            checks["swarm_result"] = bool(marker) and "46" in answer
+            checks["quiet_hooks"] = quiet_hooks and "hitty://" not in final_screen and "{}" not in final_screen
             if args.hooks == "installed":
-                checks["working_until_idle"] = all(
-                    s["hook"] == "working" for s in samples
-                    if s["stops_fullyIdle"] and s["stops_fullyIdle"][-1] is False
-                )
+                # Ignore the warm-up result until the first Working sample.
+                checks["working_until_idle"] = working_until_idle(samples)
                 checks["swarm_done"] = (bg["final_hook"] or {}).get("status") == "done"
         if args.expect_missing:
             checks["baseline_reports_premature_turn_finished"] = len(premature_after) > 0
