@@ -1278,6 +1278,8 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
             "このターンは代替画面に描かれたため、スクロールバックに残っていません"
         }
         L10nKey::PanelProcessesSubtitle => "プロセス",
+        L10nKey::PanelProcessesTotalMemoryTooltip => "このペインのプロセスが使用する合計物理メモリ",
+        L10nKey::PanelProcessMemoryTooltip => "このプロセスが使用する物理メモリ",
         L10nKey::PanelPortsSubtitle => "ポート",
         L10nKey::PanelShell => "シェル",
         L10nKey::PanelSsh => "ssh",

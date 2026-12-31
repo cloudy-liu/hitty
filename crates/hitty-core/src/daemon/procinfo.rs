@@ -6,6 +6,9 @@ const MAX_DEPTH: u8 = 6;
 
 const MAX_PROCS: usize = 64;
 
+/// Safety cap for summing memory across descendants beyond `MAX_PROCS`/`MAX_DEPTH`.
+const MAX_TOTAL_PROCS: usize = 4096;
+
 pub fn descends_from(pid: u32, ancestor: u32) -> bool {
     runs_under(pid, ancestor, parent_pid)
 }
@@ -146,13 +149,94 @@ fn parent_pid(pid: u32) -> Option<u32> {
 }
 
 pub fn snapshot(shell_pid: u32, fg_pgid: Option<i32>) -> PaneProcs {
-    let procs = processes(shell_pid, fg_pgid);
+    let table = process_table();
+    #[cfg(windows)]
+    let (procs, total_memory_bytes) = {
+        let memory = crate::daemon::winproc::private_working_sets();
+        walk_with_memory(&table, shell_pid, fg_pgid, |pid| memory.get(&pid).copied())
+    };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let (procs, total_memory_bytes) =
+        walk_with_memory(&table, shell_pid, fg_pgid, process_memory_bytes);
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let (procs, total_memory_bytes) = walk_with_memory(&table, shell_pid, fg_pgid, |_| None);
     let ports = listening_ports(&procs);
-    PaneProcs { procs, ports }
+    PaneProcs {
+        procs,
+        ports,
+        total_memory_bytes,
+    }
 }
 
 pub(super) fn processes(shell_pid: u32, fg_pgid: Option<i32>) -> Vec<ProcEntry> {
     walk(&process_table(), shell_pid, fg_pgid)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_smaps_rollup_pss_bytes(contents: &str) -> Option<u64> {
+    for line in contents.lines() {
+        if let Some(rest) = line.strip_prefix("Pss:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb.saturating_mul(1024));
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_status_rss_anon_bytes(contents: &str) -> Option<u64> {
+    let mut vm_rss = None;
+    for line in contents.lines() {
+        if let Some(rest) = line.strip_prefix("RssAnon:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb.saturating_mul(1024));
+        }
+        if vm_rss.is_none()
+            && let Some(rest) = line.strip_prefix("VmRSS:")
+            && let Ok(kb) = rest.split_whitespace().next().unwrap_or("").parse::<u64>()
+        {
+            vm_rss = Some(kb.saturating_mul(1024));
+        }
+    }
+    vm_rss
+}
+
+#[cfg(target_os = "linux")]
+fn process_memory_bytes(pid: u32) -> Option<u64> {
+    if let Ok(rollup) = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))
+        && let Some(pss) = parse_smaps_rollup_pss_bytes(&rollup)
+    {
+        return Some(pss);
+    }
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    parse_proc_status_rss_anon_bytes(&status)
+}
+
+#[cfg(target_os = "macos")]
+fn process_memory_bytes(pid: u32) -> Option<u64> {
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let ret = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            (&mut info as *mut libc::rusage_info_v2).cast::<libc::rusage_info_t>(),
+        )
+    };
+    if ret == 0 {
+        return Some(info.ri_phys_footprint);
+    }
+    let mut task: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    let ret = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::c_int,
+            libc::PROC_PIDTASKINFO,
+            0,
+            (&mut task as *mut libc::proc_taskinfo).cast::<libc::c_void>(),
+            size,
+        )
+    };
+    (ret == size).then_some(task.pti_resident_size)
 }
 
 #[cfg(windows)]
@@ -198,6 +282,15 @@ struct Row {
 }
 
 fn walk(table: &HashMap<u32, Row>, shell_pid: u32, fg_pgid: Option<i32>) -> Vec<ProcEntry> {
+    walk_with_memory(table, shell_pid, fg_pgid, |_| None).0
+}
+
+fn walk_with_memory(
+    table: &HashMap<u32, Row>,
+    shell_pid: u32,
+    fg_pgid: Option<i32>,
+    mut memory_for: impl FnMut(u32) -> Option<u64>,
+) -> (Vec<ProcEntry>, Option<u64>) {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     for (pid, row) in table {
         children.entry(row.ppid).or_default().push(*pid);
@@ -207,28 +300,42 @@ fn walk(table: &HashMap<u32, Row>, shell_pid: u32, fg_pgid: Option<i32>) -> Vec<
     }
 
     let mut out = Vec::new();
-    let mut stack = vec![(shell_pid, 0u8)];
+    let mut visited = std::collections::HashSet::new();
+    let mut stack = vec![(shell_pid, 0usize)];
+    let mut total_memory = 0u64;
+    let mut any_memory = false;
+
     while let Some((pid, depth)) = stack.pop() {
-        let Some(row) = table.get(&pid) else { continue };
-        if out.len() >= MAX_PROCS {
+        if visited.len() >= MAX_TOTAL_PROCS {
             break;
         }
-        out.push(ProcEntry {
-            pid,
-            name: row.name.clone(),
-            depth,
-            foreground: fg_pgid.is_some_and(|g| g as u32 == row.pgid),
-        });
-        if depth + 1 > MAX_DEPTH {
+        if !visited.insert(pid) {
             continue;
+        }
+        let Some(row) = table.get(&pid) else { continue };
+        let memory_bytes = memory_for(pid);
+        if let Some(bytes) = memory_bytes {
+            total_memory = total_memory.saturating_add(bytes);
+            any_memory = true;
+        }
+        if out.len() < MAX_PROCS && depth <= usize::from(MAX_DEPTH) {
+            out.push(ProcEntry {
+                pid,
+                name: row.name.clone(),
+                depth: depth as u8,
+                foreground: fg_pgid.is_some_and(|g| g as u32 == row.pgid),
+                memory_bytes,
+            });
         }
         if let Some(kids) = children.get(&pid) {
             for kid in kids.iter().rev() {
-                stack.push((*kid, depth + 1));
+                if !visited.contains(kid) {
+                    stack.push((*kid, depth + 1));
+                }
             }
         }
     }
-    out
+    (out, any_memory.then_some(total_memory))
 }
 
 #[cfg(target_os = "macos")]
@@ -548,8 +655,84 @@ mod tests {
         let table: HashMap<u32, Row> = [(100, row(200, "a")), (200, row(100, "b"))]
             .into_iter()
             .collect();
-        let got = walk(&table, 100, None);
-        assert!(got.len() <= MAX_PROCS, "bounded, not infinite");
+        let (got, total) = walk_with_memory(&table, 100, None, |pid| Some(u64::from(pid)));
+        assert_eq!(got.len(), 2, "each node in a cycle is visited once");
+        assert_eq!(total, Some(300), "cycles must not double-count memory");
+    }
+
+    #[test]
+    fn walk_with_memory_sums_beyond_display_caps_and_handles_missing_values() {
+        // Build a chain deeper than MAX_DEPTH and also attach > MAX_PROCS children.
+        let mut table = HashMap::new();
+        table.insert(1, row(0, "shell"));
+        let mut parent = 1;
+        for depth in 1..=(MAX_DEPTH as u32 + 2) {
+            let pid = 10 + depth;
+            table.insert(pid, row(parent, "deep"));
+            parent = pid;
+        }
+        for i in 0..(MAX_PROCS as u32 + 5) {
+            table.insert(1000 + i, row(1, "worker"));
+        }
+
+        let (procs, total) = walk_with_memory(&table, 1, None, |pid| {
+            // Skip one pid to verify partial availability still sums known entries.
+            (pid != 1000).then_some(100)
+        });
+        assert_eq!(procs.len(), MAX_PROCS);
+        assert!(procs.iter().all(|p| p.depth <= MAX_DEPTH));
+        let expected_nodes = table.len() as u64 - 1;
+        assert_eq!(total, Some(expected_nodes * 100));
+
+        let (none_procs, none_total) = walk_with_memory(&table, 1, None, |_| None);
+        assert_eq!(none_procs.len(), MAX_PROCS);
+        assert_eq!(none_total, None);
+    }
+
+    #[test]
+    fn parses_linux_smaps_rollup_and_status_memory_fields() {
+        let rollup = "\
+00400000-7fff0000 ---p 00000000 00:00 0 [rollup]
+Rss:                4096 kB
+Pss:                2048 kB
+Pss_Anon:           1536 kB
+";
+        assert_eq!(parse_smaps_rollup_pss_bytes(rollup), Some(2048 * 1024));
+        assert_eq!(parse_smaps_rollup_pss_bytes("Rss: 4096 kB\n"), None);
+
+        let status_with_anon = "\
+Name:   node
+VmRSS:      10240 kB
+RssAnon:     6144 kB
+";
+        assert_eq!(
+            parse_proc_status_rss_anon_bytes(status_with_anon),
+            Some(6144 * 1024)
+        );
+        let status_rss_only = "\
+Name:   node
+VmRSS:      10240 kB
+";
+        assert_eq!(
+            parse_proc_status_rss_anon_bytes(status_rss_only),
+            Some(10240 * 1024)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn snapshot_current_process_reports_private_working_set() {
+        let snap = snapshot(std::process::id(), None);
+        assert!(!snap.procs.is_empty());
+        let own = snap.procs[0]
+            .memory_bytes
+            .expect("current process should report memory_bytes");
+        assert!(own > 0);
+        assert!(
+            snap.total_memory_bytes.is_some_and(|total| total >= own),
+            "total_memory_bytes ({:?}) must cover current process ({own})",
+            snap.total_memory_bytes
+        );
     }
 
     #[test]

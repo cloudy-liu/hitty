@@ -2886,6 +2886,7 @@ mod tests {
         hitty_core::daemon::protocol::PaneProcs {
             procs: vec![proc_entry(100, "zsh", 0, true)],
             ports: Vec::new(),
+            total_memory_bytes: None,
         }
     }
 
@@ -2897,6 +2898,7 @@ mod tests {
                 proc_entry(101, "cargo", 1, true),
             ],
             ports: Vec::new(),
+            total_memory_bytes: None,
         }
     }
 
@@ -2911,6 +2913,7 @@ mod tests {
             name: name.into(),
             depth,
             foreground,
+            memory_bytes: None,
         }
     }
 

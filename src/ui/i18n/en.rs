@@ -1213,6 +1213,10 @@ pub fn translate_en(key: L10nKey) -> &'static str {
             "This turn was drawn on the alternate screen, so the scrollback never kept it."
         }
         L10nKey::PanelProcessesSubtitle => "Processes",
+        L10nKey::PanelProcessesTotalMemoryTooltip => {
+            "Total physical memory used by processes in this pane"
+        }
+        L10nKey::PanelProcessMemoryTooltip => "Physical memory used by this process",
         L10nKey::PanelPortsSubtitle => "Ports",
         L10nKey::PanelShell => "shell",
         L10nKey::PanelSsh => "ssh",
