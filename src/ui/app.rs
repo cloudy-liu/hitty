@@ -279,6 +279,14 @@ pub(crate) const DISPLAY_NAME: &str = if hitty_core::preview::ENABLED {
     "Hitty"
 };
 
+pub(crate) fn preview_label() -> String {
+    let label = option_env!("HITTY_PREVIEW_LABEL").unwrap_or("Hitty Preview (dev)");
+    format!(
+        "{label} | HC {}",
+        hitty_core::daemon::hc_runtime::INSTALL_VERSION
+    )
+}
+
 pub(crate) const CONTENT_INSET: f32 = 12.;
 
 const TILE_EDGE_GAP: f32 = 5.;
@@ -2083,7 +2091,7 @@ impl HittyApp {
             if !matches!(answer.await, Ok(0)) {
                 return;
             }
-            cx.background_spawn(async { crate::daemon::spawn::stop() })
+            cx.background_spawn(async { hitty_core::preview::stop_sessions() })
                 .await;
             let _ = cx.update(|cx| cx.quit());
         })
@@ -3489,8 +3497,13 @@ impl HittyApp {
             .filter(|w| crate::ui::machine_mirror::pane_count(cx, w).unwrap_or(0) > 0)
             .and_then(|w| crate::ui::machine_mirror::display_name(cx, w))
             .unwrap_or_else(|| DISPLAY_NAME.to_string());
-        let title = if hitty_core::preview::ENABLED && title != DISPLAY_NAME {
-            format!("{DISPLAY_NAME} | {title}")
+        let title = if hitty_core::preview::ENABLED {
+            let label = preview_label();
+            if title == DISPLAY_NAME {
+                label
+            } else {
+                format!("{label} | {title}")
+            }
         } else {
             title
         };

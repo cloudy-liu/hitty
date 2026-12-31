@@ -48,6 +48,9 @@ fn configure() -> std::io::Result<()> {
         fs::write(&temp, expected)?;
         fs::rename(temp, &settings)?;
     }
+    RUNTIME
+        .set((hc.clone(), pipe.clone()))
+        .map_err(|_| io::Error::other("Preview already initialized"))?;
     let inherited = env::var_os("HITTY_CONFIG_DIR");
     crate::core::config::set_config_dir(profile.clone());
     // Called first in each executable, before starting any worker threads.
@@ -73,5 +76,43 @@ fn configure() -> std::io::Result<()> {
         env::set_var("XDG_STATE_HOME", state);
         env::set_var("HC_SOCKET", pipe);
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+static RUNTIME: std::sync::OnceLock<(std::path::PathBuf, String)> = std::sync::OnceLock::new();
+
+/// Explicit Quit only. Closing a window or restarting the daemon keeps the Core.
+pub fn stop_sessions() {
+    crate::daemon::spawn::stop();
+    #[cfg(windows)]
+    if let Some((binary, pipe)) = RUNTIME.get()
+        && let Err(error) = stop_owned_core(binary, pipe)
+    {
+        log::warn!("Preview Core shutdown: {error}");
+    }
+}
+
+#[cfg(windows)]
+fn stop_owned_core(binary: &std::path::Path, pipe: &str) -> anyhow::Result<()> {
+    use crate::core::proc::{hide_console, output_within};
+    use std::{process::Command, time::Duration};
+    let invoke = |action: &str| -> anyhow::Result<serde_json::Value> {
+        let mut cmd = Command::new(binary);
+        cmd.args(["server", action, "--json"])
+            .env("HC_SOCKET", pipe)
+            .env_remove("HC_SESSION")
+            .env_remove("HC_TERMINAL_ID");
+        let out = output_within(hide_console(&mut cmd), Duration::from_secs(5))?;
+        anyhow::ensure!(out.status.success(), "server {action} failed or offline");
+        Ok(serde_json::from_slice(&out.stdout)?)
+    };
+    let status = invoke("status")?;
+    let pid: u32 = serde_json::from_value(status["pid"].clone())?;
+    anyhow::ensure!(
+        crate::daemon::winproc::image_path(pid).as_deref() == Some(binary),
+        "refusing to stop a Core outside this extraction"
+    );
+    anyhow::ensure!(invoke("stop")?["stopped"] == true, "Core did not stop");
     Ok(())
 }

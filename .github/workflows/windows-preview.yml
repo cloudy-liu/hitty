@@ -1,0 +1,51 @@
+name: Windows portable Preview
+
+on:
+  push:
+    branches: [integration/herdr-core]
+  pull_request:
+    branches: [integration/herdr-core]
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Preview number (e.g. 02 or 02.1)
+        default: '02'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-preview-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      PREVIEW: ${{ inputs.preview || '02' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-portable-preview
+      - name: Build and verify the pinned Core
+        id: build
+        run: python scripts/build-windows-preview.py --preview "$env:PREVIEW"
+      - name: Check the ZIP and two independent Preview sessions
+        timeout-minutes: 5
+        run: python scripts/verify-windows-preview.py "target/${{ steps.build.outputs.artifact }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.artifact }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: |
+            target/${{ steps.build.outputs.artifact }}.zip
+            target/${{ steps.build.outputs.artifact }}.zip.sha256
+            target/${{ steps.build.outputs.artifact }}.json

@@ -120,14 +120,18 @@ impl TraySnapshot {
             }
         }
         if parts.is_empty() {
-            crate::ui::app::DISPLAY_NAME.to_string()
+            if hitty_core::preview::ENABLED {
+                crate::ui::app::preview_label()
+            } else {
+                crate::ui::app::DISPLAY_NAME.to_string()
+            }
         } else {
             let label = crate::ui::i18n::t_fmt(
                 L10nKey::TrayTooltipAgents,
                 &[("parts", &parts.join(t(L10nKey::TrayAgentSep)))],
             );
             if hitty_core::preview::ENABLED {
-                format!("Preview | {label}")
+                format!("{} | {label}", crate::ui::app::preview_label())
             } else {
                 label
             }
@@ -417,7 +421,7 @@ fn dispatch(action: TrayAction, cx: &mut App) {
             None if matches!(action, TrayAction::Quit) => {
                 log::warn!("no window to confirm the quit in; stopping the server anyway");
                 cx.spawn(async move |cx| {
-                    cx.background_spawn(async { crate::daemon::spawn::stop() })
+                    cx.background_spawn(async { hitty_core::preview::stop_sessions() })
                         .await;
                     let _ = cx.update(|cx| cx.quit());
                 })

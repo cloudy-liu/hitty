@@ -653,6 +653,10 @@ fn main() {
         // not). Invoked by the Inno PrepareToInstall step and the updater.
         #[cfg(windows)]
         if let Some(dir) = update_install_dir_from(args.iter().cloned()) {
+            // A portable build never prepares an installed copy for replacement.
+            if hitty_core::preview::ENABLED {
+                std::process::exit(1);
+            }
             // Held in the *parent's* name: this helper returns in seconds,
             // but the Setup (or uninstaller) that invoked it keeps replacing
             // files in `dir` until it exits — and a daemon spawned in that
@@ -668,7 +672,7 @@ fn main() {
             }
             return;
         }
-        crate::daemon::spawn::stop();
+        hitty_core::preview::stop_sessions();
         return;
     }
 
