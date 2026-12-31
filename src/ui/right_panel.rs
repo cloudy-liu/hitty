@@ -2320,4 +2320,56 @@ mod tests {
             "dropdown shortcut hint must be display-formatted, got {hint}"
         );
     }
+
+    #[cfg(windows)]
+    #[gpui::test]
+    fn active_info_cwd_normalizes_local_windows_forward_slashes(cx: &mut gpui::TestAppContext) {
+        use crate::core::open_in::OpenLocation;
+        use crate::daemon::protocol::DaemonMsg;
+        use crate::ui::{
+            app::{Tab, test_window},
+            pane::{Pane, PaneSlot},
+        };
+
+        let (app, mut vcx) = test_window::harness(cx);
+        let (view, mut stream) = app.update_in(&mut vcx, |app, window, cx| {
+            let (view, stream) = crate::terminal::view::quiet_test_pane(1, window, cx);
+            app.tabs
+                .push(Tab::new(Pane::leaf(PaneSlot::Ready(view.clone()))));
+            app.active = app.tabs.len() - 1;
+            cx.notify();
+            (view, stream)
+        });
+
+        let reported = std::path::PathBuf::from("D:/gh-prj/hitty/");
+        let expected = std::path::PathBuf::from(r"D:\gh-prj\hitty");
+        DaemonMsg::Cwd(reported.clone())
+            .encode(&mut stream)
+            .unwrap();
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            if view.read_with(&vcx, |v, _| {
+                v.effective_cwd().as_deref() == Some(reported.as_path())
+            }) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "pane did not record reported forward-slash cwd"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let info = app
+            .update_in(&mut vcx, |app, window, cx| app.active_info_cwd(window, cx))
+            .expect("InfoCwd for local pane");
+        assert_eq!(info.copy_text, r"D:\gh-prj\hitty");
+        assert_eq!(info.location, OpenLocation::Local(expected.clone()));
+        assert!(matches!(
+            info.new_tab,
+            Some(super::NewTabTarget::WorkspaceCwd(path)) if path == expected
+        ));
+    }
 }
