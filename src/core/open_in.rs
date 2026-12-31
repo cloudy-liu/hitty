@@ -325,15 +325,92 @@ pub fn launch(
     }
 }
 
+/// Normalize a local path for external editors and the file manager.
+///
+/// On Windows this converts forward slashes to backslashes, strips extended-length
+/// verbatim prefixes (`\\?\C:\...`, `\\?\UNC\...`) while leaving volume GUID paths
+/// intact, and trims redundant trailing backslashes except on drive roots.
+#[cfg(target_os = "windows")]
+pub fn clean_local_path(path: &Path) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+
+    const SLASH: u16 = b'/' as u16;
+    const BACKSLASH: u16 = b'\\' as u16;
+
+    let eq_ascii_icase =
+        |unit: u16, target: u8| u8::try_from(unit).is_ok_and(|b| b.eq_ignore_ascii_case(&target));
+    let is_ascii_alpha = |unit: u16| u8::try_from(unit).is_ok_and(|b| b.is_ascii_alphabetic());
+
+    let mut wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .map(|u| if u == SLASH { BACKSLASH } else { u })
+        .collect();
+
+    if wide.len() >= 8
+        && wide[0] == BACKSLASH
+        && wide[1] == BACKSLASH
+        && wide[2] == b'?' as u16
+        && wide[3] == BACKSLASH
+        && eq_ascii_icase(wide[4], b'U')
+        && eq_ascii_icase(wide[5], b'N')
+        && eq_ascii_icase(wide[6], b'C')
+        && wide[7] == BACKSLASH
+    {
+        let mut unc = vec![BACKSLASH, BACKSLASH];
+        unc.extend_from_slice(&wide[8..]);
+        wide = unc;
+    } else if wide.len() >= 6
+        && wide[0] == BACKSLASH
+        && wide[1] == BACKSLASH
+        && wide[2] == b'?' as u16
+        && wide[3] == BACKSLASH
+        && is_ascii_alpha(wide[4])
+        && wide[5] == b':' as u16
+        && wide.get(6).is_none_or(|&u| u == BACKSLASH)
+    {
+        wide.drain(..4);
+    }
+
+    let is_drive_prefixed = wide.len() >= 3
+        && is_ascii_alpha(wide[0])
+        && wide[1] == b':' as u16
+        && wide[2] == BACKSLASH;
+
+    while wide.last() == Some(&BACKSLASH) {
+        if wide.len() == 1 {
+            break;
+        }
+        if is_drive_prefixed && wide.len() == 3 {
+            break;
+        }
+        if wide.len() <= 2 && wide.starts_with(&[BACKSLASH, BACKSLASH]) {
+            break;
+        }
+        wide.pop();
+    }
+
+    PathBuf::from(OsString::from_wide(&wide))
+}
+
 /// Strip Windows extended-length verbatim prefixes (`\\?\C:\...`, `\\?\UNC\...`)
 /// so external editors and Explorer receive a path they understand.
+#[cfg(not(target_os = "windows"))]
 pub fn clean_local_path(path: &Path) -> PathBuf {
     let raw = path.to_string_lossy();
     if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{unc}"));
     }
     if let Some(rest) = raw.strip_prefix(r"\\?\") {
-        return PathBuf::from(rest);
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes.get(2).is_none_or(|&b| b == b'\\' || b == b'/')
+        {
+            return PathBuf::from(rest);
+        }
     }
     path.to_path_buf()
 }
@@ -450,9 +527,11 @@ pub fn launch_editor(target: &DetectedApp, location: &OpenLocation) -> Result<()
     spawn_detached(&cmd)
 }
 
-fn spawn_detached(launch: &LaunchCommand) -> Result<(), OpenInError> {
+fn detached_command(launch: &LaunchCommand) -> Result<Command, OpenInError> {
     let mut cmd = Command::new(&launch.program);
-    cmd.args(&launch.args);
+    cmd.args(&launch.args)
+        .env_remove("ELECTRON_RUN_AS_NODE")
+        .env_remove("VSCODE_DEV");
 
     #[cfg(target_os = "windows")]
     {
@@ -474,7 +553,50 @@ fn spawn_detached(launch: &LaunchCommand) -> Result<(), OpenInError> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
+    Ok(cmd)
+}
+
+fn spawn_detached(launch: &LaunchCommand) -> Result<(), OpenInError> {
+    let mut cmd = detached_command(launch)?;
     spawn_null_io(&mut cmd, &launch.program)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_explorer_raw_arg(
+    cleaned: &Path,
+    is_dir: bool,
+) -> Result<std::ffi::OsString, OpenInError> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+
+    let raw: Vec<u16> = cleaned.as_os_str().encode_wide().collect();
+    if raw.iter().any(|&u| u == b'"' as u16 || u == 0) {
+        return Err(OpenInError::SpawnFailed {
+            program: PathBuf::from("explorer.exe"),
+            reason: "path contains an invalid character for Windows Explorer".into(),
+        });
+    }
+
+    let is_drive_root = raw.len() == 3
+        && u8::try_from(raw[0]).is_ok_and(|b| b.is_ascii_alphabetic())
+        && raw[1] == b':' as u16
+        && raw[2] == b'\\' as u16;
+
+    let mut out = Vec::with_capacity(raw.len() + 10);
+    if is_dir {
+        if is_drive_root {
+            out.extend_from_slice(&raw);
+        } else {
+            out.push(b'"' as u16);
+            out.extend_from_slice(&raw);
+            out.push(b'"' as u16);
+        }
+    } else {
+        out.extend("/select,\"".encode_utf16());
+        out.extend_from_slice(&raw);
+        out.push(b'"' as u16);
+    }
+    Ok(OsString::from_wide(&out))
 }
 
 /// Open a local directory in the system file manager.
@@ -482,12 +604,17 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), OpenInError> {
     let cleaned = clean_local_path(path);
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = Command::new("explorer.exe");
-        if cleaned.is_dir() {
-            cmd.arg(&cleaned);
-        } else {
-            cmd.arg(format!("/select,{}", cleaned.display()));
+        use std::os::windows::process::CommandExt as _;
+
+        if !cleaned.exists() {
+            return Err(OpenInError::SpawnFailed {
+                program: PathBuf::from("explorer.exe"),
+                reason: format!("path does not exist: {}", cleaned.display()),
+            });
         }
+        let arg = windows_explorer_raw_arg(&cleaned, cleaned.is_dir())?;
+        let mut cmd = Command::new("explorer.exe");
+        cmd.raw_arg(arg);
         spawn_null_io(&mut cmd, Path::new("explorer.exe"))
     }
     #[cfg(target_os = "macos")]
@@ -549,15 +676,33 @@ struct WindowsSearchRoots<'a> {
 }
 
 #[cfg(any(target_os = "windows", test))]
-fn find_windows_editor(
+fn is_qoder_desktop_app(executable: &Path) -> bool {
+    let Some(product_json) = executable
+        .parent()
+        .map(|dir| dir.join("resources").join("product.json"))
+    else {
+        return false;
+    };
+    let Ok(raw) = std::fs::read_to_string(product_json) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    value.get("appId").and_then(|v| v.as_str()) == Some("com.qoder.app")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn find_windows_editor_matching(
     roots: &WindowsSearchRoots<'_>,
     install_dir: &str,
     executable: &str,
     launcher: &str,
+    accept: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
     for dir in roots.path_dirs {
         let candidate = dir.join(executable);
-        if candidate.is_file() {
+        if candidate.is_file() && accept(&candidate) {
             return Some(candidate);
         }
         // The PATH entry may be a bin/ directory or a resources/app/bin/
@@ -568,7 +713,7 @@ fn find_windows_editor(
                 .skip(1)
                 .take(3)
                 .map(|parent| parent.join(executable))
-                .find(|path| path.is_file())
+                .find(|path| path.is_file() && accept(path))
         {
             return Some(candidate);
         }
@@ -577,7 +722,26 @@ fn find_windows_editor(
         .into_iter()
         .flatten()
         .map(|root| root.join(install_dir).join(executable))
-        .find(|path| path.is_file())
+        .find(|path| path.is_file() && accept(path))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn find_windows_editor(
+    roots: &WindowsSearchRoots<'_>,
+    install_dir: &str,
+    executable: &str,
+    launcher: &str,
+) -> Option<PathBuf> {
+    find_windows_editor_matching(roots, install_dir, executable, launcher, |_| true)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn detect_qoder_windows(roots: &WindowsSearchRoots<'_>) -> Option<PathBuf> {
+    // Qoder App (`com.qoder.app`) ignores positional directory arguments and
+    // always opens a new chat; keep detecting Qoder IDE installations.
+    find_windows_editor_matching(roots, "Qoder", "Qoder.exe", "qoder.cmd", |path| {
+        !is_qoder_desktop_app(path)
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -619,7 +783,7 @@ fn detect_one(app: OpenInApp, path_dirs: &[PathBuf]) -> Option<PathBuf> {
             find_windows_editor(&roots, "Windsurf", "Windsurf.exe", "windsurf.cmd")
         }
         OpenInApp::Zed => find_windows_editor(&roots, "Zed", "Zed.exe", "zed.cmd"),
-        OpenInApp::Qoder => find_windows_editor(&roots, "Qoder", "Qoder.exe", "qoder.cmd"),
+        OpenInApp::Qoder => detect_qoder_windows(&roots),
         OpenInApp::SublimeText => find_on_path(path_dirs, &["subl.exe"]).or_else(|| {
             check_files(vec![
                 program_files
@@ -1104,6 +1268,166 @@ mod tests {
             Err(OpenInError::SpawnFailed { program, reason })
                 if program == launcher.executable && reason == "expected a native Windows editor executable"
         ));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_clean_local_path_normalizes_separators_prefixes_and_trailing_slashes() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+
+        for (raw, expected) in [
+            ("D:/gh-prj/hitty", r"D:\gh-prj\hitty"),
+            (r"D:/gh-prj\hitty/src", r"D:\gh-prj\hitty\src"),
+            ("D:/gh-prj/hitty/", r"D:\gh-prj\hitty"),
+            (r"D:\gh-prj\hitty\", r"D:\gh-prj\hitty"),
+            ("D:/", r"D:\"),
+            (r"D:\", r"D:\"),
+            (r"D:\\\", r"D:\"),
+            (r"\\?\D:\My Projects\100% done", r"D:\My Projects\100% done"),
+            ("//?/D:/My Projects/hitty/", r"D:\My Projects\hitty"),
+            (r"\\?\UNC\server\share\dir/", r"\\server\share\dir"),
+            (r"\\?\unc\server\share\", r"\\server\share"),
+            (r"\\wsl$\Ubuntu\home\user", r"\\wsl$\Ubuntu\home\user"),
+            (r"\\?\Volume{test}\file", r"\\?\Volume{test}\file"),
+            (r"\", r"\"),
+        ] {
+            assert_eq!(
+                clean_local_path(Path::new(raw)),
+                PathBuf::from(expected),
+                "raw={raw:?}"
+            );
+        }
+
+        // Preserve unpaired UTF-16 surrogates legal in NTFS paths.
+        let raw_units: Vec<u16> = "C:/a"
+            .encode_utf16()
+            .chain([0xD800])
+            .chain("/b/".encode_utf16())
+            .collect();
+        let expected_units: Vec<u16> = "C:\\a"
+            .encode_utf16()
+            .chain([0xD800])
+            .chain("\\b".encode_utf16())
+            .collect();
+        assert_eq!(
+            clean_local_path(Path::new(&OsString::from_wide(&raw_units)))
+                .as_os_str()
+                .encode_wide()
+                .collect::<Vec<_>>(),
+            expected_units
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_build_launch_command_normalizes_forward_slashes() {
+        let vscode = fake(
+            OpenInApp::VsCode,
+            r"C:\Users\dev\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+        );
+        let cmd = build_launch_command(
+            &vscode,
+            &OpenLocation::Local(PathBuf::from("D:/gh-prj/hitty")),
+        )
+        .unwrap();
+        assert_eq!(cmd.args, vec![r"D:\gh-prj\hitty"]);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_explorer_raw_arg_quotes_spaces_commas_and_rejects_quotes() {
+        for (path, is_dir, expected) in [
+            (r"D:\gh-prj\hitty", true, r#""D:\gh-prj\hitty""#),
+            (r"C:\temp\a b, c", true, r#""C:\temp\a b, c""#),
+            (r"D:\", true, r"D:\"),
+            (r"\\server\share\dir", true, r#""\\server\share\dir""#),
+            (
+                r"C:\temp\a b, c\file.txt",
+                false,
+                r#"/select,"C:\temp\a b, c\file.txt""#,
+            ),
+        ] {
+            assert_eq!(
+                windows_explorer_raw_arg(Path::new(path), is_dir).unwrap(),
+                expected,
+                "path={path:?}, is_dir={is_dir}"
+            );
+        }
+
+        assert!(matches!(
+            windows_explorer_raw_arg(Path::new(r#"D:\bad"path"#), true),
+            Err(OpenInError::SpawnFailed { program, .. }) if program == Path::new("explorer.exe")
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_open_in_file_manager_errors_on_missing_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("does-not-exist");
+        assert!(matches!(
+            open_in_file_manager(&missing),
+            Err(OpenInError::SpawnFailed { program, reason })
+                if program == Path::new("explorer.exe") && reason.contains("does not exist")
+        ));
+    }
+
+    #[test]
+    fn detached_command_removes_electron_node_env_vars() {
+        let exe = if cfg!(target_os = "windows") {
+            r"C:\Apps\Code.exe"
+        } else {
+            "/usr/bin/code"
+        };
+        let launch = LaunchCommand {
+            program: PathBuf::from(exe),
+            args: vec!["/work".into()],
+        };
+        let cmd = detached_command(&launch).unwrap();
+        let envs: std::collections::HashMap<_, _> = cmd.get_envs().collect();
+        assert_eq!(envs.get(OsStr::new("ELECTRON_RUN_AS_NODE")), Some(&None));
+        assert_eq!(envs.get(OsStr::new("VSCODE_DEV")), Some(&None));
+    }
+
+    #[test]
+    fn detect_qoder_windows_skips_desktop_app_and_keeps_ide() {
+        let local_root = tempfile::tempdir().unwrap();
+        let desktop_dir = local_root.path().join("Qoder");
+        std::fs::create_dir_all(desktop_dir.join("resources")).unwrap();
+        std::fs::write(desktop_dir.join("Qoder.exe"), b"").unwrap();
+        std::fs::write(
+            desktop_dir.join("resources").join("product.json"),
+            r#"{"appId":"com.qoder.app","electronApplicationName":"Qoder App"}"#,
+        )
+        .unwrap();
+
+        let only_desktop = WindowsSearchRoots {
+            path_dirs: &[],
+            toolbox_scripts: None,
+            program_files: None,
+            local_programs: Some(local_root.path()),
+        };
+        assert_eq!(detect_qoder_windows(&only_desktop), None);
+
+        let pf_root = tempfile::tempdir().unwrap();
+        let ide_dir = pf_root.path().join("Qoder");
+        std::fs::create_dir_all(ide_dir.join("resources")).unwrap();
+        let ide_exe = ide_dir.join("Qoder.exe");
+        std::fs::write(&ide_exe, b"").unwrap();
+        std::fs::write(
+            ide_dir.join("resources").join("product.json"),
+            r#"{"applicationName":"qoder"}"#,
+        )
+        .unwrap();
+
+        let both = WindowsSearchRoots {
+            path_dirs: &[],
+            toolbox_scripts: None,
+            program_files: Some(pf_root.path()),
+            local_programs: Some(local_root.path()),
+        };
+        assert_eq!(detect_qoder_windows(&both), Some(ide_exe));
     }
 
     #[test]
