@@ -17,7 +17,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
             "Installed: hc {version}. Enabling checks the running shared core."
         }
         L10nKey::SettingsRuntimeMissing => {
-            "Not installed. Download and verify herdr-core 0.1.21 to enable it."
+            "Not installed. Download and verify herdr-core 0.1.23 to enable it."
         }
         L10nKey::SettingsRuntimeIncompatible => {
             "This installation is incompatible. Choose a compatible hc installation, then check again. Hitty will not replace or restart it."

@@ -19,7 +19,7 @@ pub fn translate_ja(key: L10nKey) -> Option<&'static str> {
             "hc {version} をインストール済み。有効化時に実行中の共有 core を確認します。"
         }
         L10nKey::SettingsRuntimeMissing => {
-            "未インストールです。herdr-core 0.1.21 をダウンロードして検証後に有効化します。"
+            "未インストールです。herdr-core 0.1.23 をダウンロードして検証後に有効化します。"
         }
         L10nKey::SettingsRuntimeIncompatible => {
             "現在のインストールは非互換です。互換性のある hc を指定して再確認してください。Hitty は置換や再起動を行いません。"

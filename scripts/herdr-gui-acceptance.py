@@ -49,7 +49,7 @@ def isolated_environment(root, hc):
     state = root / "core-state"
     for directory in (profile, config / "herdr-core", state):
         directory.mkdir(parents=True)
-    # v0.1.21 Paths::from_env reads this config even when Hitty removes HC_*.
+    # v0.1.23 Paths::from_env reads this config even when Hitty removes HC_*.
     # TOML literal strings retain the Windows pipe backslashes verbatim.
     pipe = rf"\\.\pipe\hitty-gui-{uuid.uuid4().hex}.sock"
     (config / "herdr-core/config.toml").write_text(f"socket = '{pipe}'\n", encoding="utf-8")
@@ -59,8 +59,8 @@ def isolated_environment(root, hc):
                                 "XDG_CONFIG_HOME": str(config), "XDG_STATE_HOME": str(state)}
     assert not any(key.upper().startswith("HC_") for key in env)
     write_json(root / "isolation.json", {"pipe": pipe, "config": str(config), "state": str(state),
-                                         "profile": str(profile), "source_tag": "v0.1.21",
-                                         "source_commit": "1b0393f80c35b1dae34f37934d33d0144a8fc8d7"})
+                                         "profile": str(profile), "source_tag": "v0.1.23",
+                                         "source_commit": "d21484342a1431b018f41e753b328ad049983649"})
     return profile, env
 
 
@@ -434,7 +434,7 @@ def online_install(args):
     process = None
     result = {"build": build_record(args.app.resolve()),
               "isolation": json.loads((root / "isolation.json").read_text()), "captures": []}
-    managed = profile / "runtimes/herdr-core/0.1.21/herdr-core.exe"
+    managed = profile / "runtimes/herdr-core/0.1.23/herdr-core.exe"
     try:
         with log.open("wb") as stream:
             process = subprocess.Popen([str(args.app.resolve()), "--config-dir", str(profile),

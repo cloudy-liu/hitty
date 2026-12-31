@@ -16,7 +16,7 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::SettingsRuntimeAvailable => {
             "已安装 hc {version}。启用时将检查正在运行的共享 core。"
         }
-        L10nKey::SettingsRuntimeMissing => "尚未安装。下载并验证 herdr-core 0.1.21 后即可启用。",
+        L10nKey::SettingsRuntimeMissing => "尚未安装。下载并验证 herdr-core 0.1.23 后即可启用。",
         L10nKey::SettingsRuntimeIncompatible => {
             "现有安装不兼容。请指定兼容的 hc 安装后重新检查。Hitty 不会替换或重启它。"
         }

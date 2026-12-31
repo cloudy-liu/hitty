@@ -47,12 +47,12 @@ Search Settings for `hc`, `herdr`, `runtime`, or `install` to reach this control
 
 Settings first checks installed binaries without starting a core. A compatible
 installation offers **Enable herdr-core**. If none is found, **Install and
-enable** downloads the fixed official **0.1.21** distribution, verifies its
+enable** downloads the fixed official **0.1.23** distribution, verifies its
 SHA-256 digest, and installs it in the active Hitty profile. The Windows install
 includes ConPTY and license notices. The macOS install retains the signed
 Herdr Core app bundle and uses its executable.
 
-Enabling requires both the binary and the running core to be **0.1.21 or newer**,
+Enabling requires both the binary and the running core to be **0.1.23 or newer**,
 with the protocol generation and methods Hitty requires. The preference is
 saved only after those checks succeed. An older or incompatible installation
 or shared core is reported without replacing or restarting it. Downloads can
@@ -63,7 +63,7 @@ The selection is a preference, not a claim about every pane's actual engine.
 Existing panes retain their engine; a new pane may report a built-in fallback
 if the selected core cannot serve it. The adapter's **0.1.15** compatibility
 floor remains for existing configurations; the new Settings enable flow uses
-the reviewed **0.1.21** floor. The pane's public identity reports its actual
+the reviewed **0.1.23** floor. The pane's public identity reports its actual
 engine and any fallback reason.
 
 `HITTY_HC_BIN` can point to a specific installation. Settings and pane creation
