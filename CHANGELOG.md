@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.11 - 2026-12-31
+
+- Keep Antigravity sessions marked Working while Swarm workers or background commands are still running (cloudy-liu/hitty#110).
+- Preserve Windows terminal colors after updates and show activity times again after you read a result (cloudy-liu/hitty#109).
+- Make sidebar projects easier to fold and keep agent status dots visible on collapsed projects (cloudy-liu/hitty#109).
+
+See the [release notes](docs/releases/hitty-v0.5.11.md) for scope and limitations.
+
 ## v0.5.10 - 2026-12-30
 
 - Hover over a sidebar session to preview its branch, recent activity and agent message without switching sessions (cloudy-liu/hitty#107).
