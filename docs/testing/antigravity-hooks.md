@@ -11,10 +11,12 @@ Hitty installs the `"hitty"` named group in `~/.gemini/config/hooks.json` with
 (`stop`), leaving other groups (`herdr`, `win-island`) untouched.
 `PreInvocation` maps `invocationNum == 0` (or absent) to `prompt-submit` and
 follow-up calls (`invocationNum > 0`) to `tool-complete`, so mid-turn model
-calls keep Working, lift Waiting, bump activity, and avoid overwriting
+calls keep Working, lift Waiting, and avoid overwriting
 `last_agent_activity` or duplicating outline turns. Only `prompt-submit`
 extracts Antigravity's common `lastUserInput` field. `Stop` with
 `fullyIdle: false` is translated to `tool-complete`, which preserves Working.
+A worker with a distinct `rootConversationId` is filtered before IPC. The daemon
+acknowledges repeated Working events without writing more outline markers.
 While a turn is `Working` or `Waiting`, `SessionStart` events with a different
 `conversationId` (such as a subagent or swarm worker) are rejected so they
 cannot hijack the main session.
@@ -93,14 +95,37 @@ Top row: **Settings → Agents** — After adds the Antigravity row pointing at
 (0 `turn_finished` samples). Bottom row: background command finished — both
 return to the idle/viewed state (`final_hook.status = done` in After).
 
+## Live Swarm verification
+
+Repeat the two commands above with `--swarm` in a separate output directory.
+The test submits one two-worker task after the warm-up turn. One worker reads
+RED immediately and the other waits 25 seconds before reading BLUE. The
+coordinator waits for both and reports 46. Only coordinator Stops count toward
+completion. The screenshots use the same PrintWindow settings as above.
+
+On Windows with AGY 1.6.6, the hookless baseline showed Done while a worker
+was still visible at the returned prompt. In the updated build, all 27 samples
+with that prompt and one subagent showed Working. After the warm-up result
+cleared, the daemon reported Working in 84 consecutive samples starting at
+0.97 s, then Done at 74.84 s with the final coordinator Stop. Neither
+`hitty://` nor `{}` appeared in any of the 86 plain terminal samples.
+The AGY log contained hook loading messages and no hook or protojson errors.
+Sampling times include CLI overhead and vary with model response times.
+
+| Before | After |
+| --- | --- |
+| <a href="images/antigravity-hooks/before-swarm.png"><img width="360" src="images/antigravity-hooks/before-swarm.png" alt="before swarm"></a> | <a href="images/antigravity-hooks/after-swarm.png"><img width="360" src="images/antigravity-hooks/after-swarm.png" alt="after swarm"></a> |
+| <a href="images/antigravity-hooks/before-swarm-finished.png"><img width="360" src="images/antigravity-hooks/before-swarm-finished.png" alt="before swarm-finished"></a> | <a href="images/antigravity-hooks/after-swarm-finished.png"><img width="360" src="images/antigravity-hooks/after-swarm-finished.png" alt="after swarm-finished"></a> |
+
+The first pair shows one remaining worker. The second shows the final sum.
+
 ## Limitations
 
 - Shared `agy server` mode across multiple panes is not routed separately;
   Hitty supports the default embedded mode.
 - Permission-dialog screen override is covered by unit tests rather than live
   capture because the acceptance profile skips tool approvals.
-- Subagent `SessionStart` hijacking prevention is covered by unit tests rather
-  than live `/swarm` capture.
+- Swarm testing uses the embedded server with two workers on Windows.
 - The macOS and Linux matrix legs run on GitHub Actions CI rather than this
   Windows machine.
 

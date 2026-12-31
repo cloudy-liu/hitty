@@ -560,6 +560,9 @@ fn compiled(agent: CLIAgent) -> Option<&'static CompiledManifest> {
                 .inspect_err(|e| log::warn!("{} screen manifest: {e}", agent.slug()))
                 .ok()?;
             let extension_source = match agent {
+                CLIAgent::Antigravity => Some(include_str!(
+                    "../../assets/agent-detection/extensions/antigravity.toml"
+                )),
                 CLIAgent::Claude => Some(include_str!(
                     "../../assets/agent-detection/extensions/claude.toml"
                 )),
@@ -1378,12 +1381,13 @@ mod tests {
 
     #[test]
     fn antigravity_hooks_keep_subagents_working_and_yield_permission_dialogs() {
-        // Screen with a subagent still running below the returned prompt: the
-        // screen manifest alone reads this as idle, and Tracker turns it into
-        // an unbacked Done after its debounce.
-        let subagent_screen = "● Thought for 5s\n● Used SwarmWait\n> \n────────────────\n\
-            ● Swarm(评估) · 8 posts\n● Agent(worker: verifier) running · 2m47s\n\
-            ? for shortcuts   Gemini 4 Neon · 1 subagent\n";
+        let active = "● Agent(worker: Swarm Worker (verifier)) Working · 2m47s\n─────────\n? for shortcuts   Gemini Neon · 1 subagent · /agents\n";
+        assert_eq!(
+            screen(CLIAgent::Antigravity, active).state,
+            ScreenState::Working
+        );
+        // A dismissed panel leaves only the count. The hook still knows the turn is active.
+        let subagent_screen = "> \n──────────\n? for shortcuts   Gemini Neon · 1 subagent\n";
         let mut tracker = Tracker::default();
         tracker.observe(Some(CLIAgent::Antigravity), 1, "agy", "", || {
             "⠋ Thinking\n".into()

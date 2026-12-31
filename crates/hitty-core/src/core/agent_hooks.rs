@@ -39,10 +39,10 @@ pub fn run_agent_hook(agent: &str, event: &str) {
     if !std::io::stdin().is_terminal() {
         let _ = std::io::stdin().take(MAX_STDIN).read_to_string(&mut input);
     }
-    let Some(event) = effective_event(agent, event, &input) else {
+    let Some(body) = hook_body(agent, event, &input) else {
         return;
     };
-    let body = build_hook_body(agent, event, &input);
+
     if let Some(pane) = daemon_pane() {
         let sent =
             crate::client::PaneClient::local().report_agent_event(pane, std::process::id(), &body);
@@ -126,7 +126,11 @@ impl Drop for AntigravityHookStdout {
 }
 
 fn effective_agent(agent: &str, ran_by_grok: bool) -> &str {
-    if ran_by_grok { "grok" } else { agent }
+    if ran_by_grok && agent != "antigravity" {
+        "grok"
+    } else {
+        agent
+    }
 }
 
 fn effective_event<'a>(agent: &str, event: &'a str, stdin_json: &str) -> Option<&'a str> {
@@ -145,35 +149,52 @@ fn effective_event<'a>(agent: &str, event: &'a str, stdin_json: &str) -> Option<
             || (agent == "droid" && stdin_json.contains("permission_prompt"));
         return blocks.then_some("permission-request");
     }
-    // Antigravity's PreInvocation fires before every model call within a turn
-    // (0, 1, 2, ...). Only invocationNum == 0 (or missing) starts or wakes a
-    // turn as prompt-submit; follow-up calls after tools map to tool-complete
-    // so they keep Working, lift Waiting, bump activity, and avoid overwriting
-    // last_agent_activity or duplicating outline turns.
-    if agent == "antigravity" && event == "prompt-submit" {
-        let is_followup =
-            serde_json::from_str::<serde_json::Value>(crate::core::config::strip_bom(stdin_json))
-                .ok()
-                .and_then(|payload| payload.get("invocationNum").and_then(|v| v.as_u64()))
-                .is_some_and(|n| n > 0);
-        if is_followup {
-            return Some("tool-complete");
-        }
-    }
-    // Antigravity's Stop fires when the main execution loop stops, which can
-    // be while background tasks or subagents are still running. Keep the
-    // Working state from PreInvocation until a Stop with fullyIdle != false.
-    if agent == "antigravity" && event == "stop" {
-        let not_idle =
-            serde_json::from_str::<serde_json::Value>(crate::core::config::strip_bom(stdin_json))
-                .ok()
-                .and_then(|payload| payload.get("fullyIdle").and_then(|v| v.as_bool()))
-                == Some(false);
-        if not_idle {
-            return Some("tool-complete");
-        }
-    }
     Some(event)
+}
+
+fn hook_body(agent: &str, event: &str, input: &str) -> Option<String> {
+    if agent != "antigravity" {
+        return Some(build_hook_body(
+            agent,
+            effective_event(agent, event, input)?,
+            input,
+        ));
+    }
+    // A truncated or malformed Stop is never proof of completion.
+    let payload: serde_json::Value =
+        serde_json::from_str(crate::core::config::strip_bom(input)).ok()?;
+    let id = payload
+        .get("conversationId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    if let Some(root) = payload
+        .get("rootConversationId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        && Some(root) != id
+    {
+        // Workers have their own Stop(true). Only the coordinator owns the pane.
+        return None;
+    }
+    let event = match event {
+        "prompt-submit" if payload["invocationNum"].as_u64().is_some_and(|n| n > 0) => {
+            "tool-complete"
+        }
+        "stop" => match payload.get("fullyIdle")?.as_bool()? {
+            false => "tool-complete",
+            true if matches!(
+                payload["terminationReason"].as_str(),
+                Some("ERROR" | "USER_CANCELED")
+            ) =>
+            {
+                // Return to the same session's idle state without a completion notification.
+                "session-start"
+            }
+            true => "stop",
+        },
+        _ => event,
+    };
+    Some(encode_hook_body(agent, event, &payload))
 }
 
 #[cfg(test)]
@@ -192,6 +213,10 @@ fn build_hook_body(agent: &str, event: &str, stdin_json: &str) -> String {
     let payload: serde_json::Value =
         serde_json::from_str(crate::core::config::strip_bom(stdin_json))
             .unwrap_or(serde_json::json!({}));
+    encode_hook_body(agent, event, &payload)
+}
+
+fn encode_hook_body(agent: &str, event: &str, payload: &serde_json::Value) -> String {
     // Cursor imports Claude hook commands but sends its native payload.
     // Environment markers can also be inherited by a genuine Claude child.
     let agent = if agent == "claude"
@@ -1874,8 +1899,8 @@ mod tests {
                 .iter()
                 .find_map(|(name, event)| (*name == hook).then_some(*event))
                 .unwrap_or_else(|| panic!("Antigravity installs no {hook} hook"));
-            let event = effective_event("antigravity", event, input).expect("agy event is kept");
-            let ev = round_trip("antigravity", event, input);
+            let body = hook_body("antigravity", event, input).unwrap();
+            let ev = crate::core::cli_agent::parse_agent_event_body(body.as_bytes()).unwrap();
             assert_eq!(ev.agent, Some(CLIAgent::Antigravity));
             state.apply_event(&ev);
             ev
@@ -1956,14 +1981,27 @@ mod tests {
         assert_eq!(ev.kind, AgentEventKind::PromptSubmit);
         assert_eq!(state.status, AgentStatus::Working);
 
-        // Older Antigravity builds without fullyIdle still finish a turn on Stop.
-        let ev = apply_hook(
-            &mut state,
-            "Stop",
-            r#"{"conversationId":"conv-1","terminationReason":"USER_CANCELED"}"#,
-        );
-        assert_eq!(ev.kind, AgentEventKind::Stop);
-        assert_eq!(state.status, AgentStatus::Done);
+        for input in [
+            r#"{"conversationId":"conv-1"}"#,
+            r#"{"fullyIdle":"true"}"#,
+            "{",
+        ] {
+            assert!(hook_body("antigravity", "stop", input).is_none());
+        }
+        for reason in ["USER_CANCELED", "ERROR"] {
+            let input = serde_json::json!({"conversationId":"conv-1","fullyIdle":true,"terminationReason":reason});
+            apply_hook(&mut state, "Stop", &input.to_string());
+            assert_eq!(state.status, AgentStatus::Idle);
+        }
+    }
+
+    #[test]
+    fn antigravity_workers_never_report_into_the_coordinator_pane() {
+        let worker = r#"{"conversationId":"w","rootConversationId":"main","fullyIdle":true}"#;
+        for &(_, event) in AGY_HOOK_EVENTS {
+            assert!(hook_body("antigravity", event, worker).is_none());
+        }
+        assert_eq!(effective_agent("antigravity", true), "antigravity");
     }
 
     #[test]

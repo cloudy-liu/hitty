@@ -44,6 +44,7 @@ def parse_args():
     parser.add_argument("--bin-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--hooks", choices=("installed", "none"), default="installed")
+    parser.add_argument("--swarm", action="store_true", help="Exercise two real Swarm workers instead of a single background command")
     parser.add_argument("--expect-missing", action="store_true")
     parser.add_argument("--agy-exe", type=Path, default=None)
     parser.add_argument("--scratch-dir", type=Path, default=Path(tempfile.gettempdir()))
@@ -290,7 +291,8 @@ def main():
             raise RuntimeError("no live pane appeared")
         result["pane"] = pane_id
 
-        agy_cmd = f'"{agy_exe}" --no-server --dangerously-skip-permissions --log-file agy.log'
+        flags = "" if args.swarm else "--dangerously-skip-permissions"
+        agy_cmd = f'"{agy_exe}" --no-server {flags} --log-file agy.log'
         result["agy_log_path"] = str(project / "agy.log")
         cli("send", f"%{pane_id}", agy_cmd)
         time.sleep(0.8)
@@ -352,6 +354,16 @@ def main():
             "After it is backgrounded, do NOT call manage_task or poll its status; just reply "
             "with a short message containing BG_STARTED and end your turn."
         )
+        if args.swarm:
+            (project / "sample.txt").write_text("RED=19 BLUE=27 GREEN=35", encoding="utf-8")
+            bg_prompt = (
+                "/swarm Use the actual Swarm tool to start two parallel workers in this empty test "
+                "project. Worker A reads sample.txt and reports RED. Worker B must first run "
+                "powershell -NoProfile -Command Start-Sleep -Seconds 25 once as a foreground command, "
+                "then read sample.txt and report BLUE. No edits, no network. Coordinator must use "
+                "SwarmWait until both finish. Then report their sum as FINAL SUM and stop. No extra "
+                "workers."
+            )
         cli("send", f"%{pane_id}", bg_prompt)
         time.sleep(0.9)
         cli("send", f"%{pane_id}", "--enter")
@@ -362,13 +374,14 @@ def main():
         fully_idle_stop_ts = None
         last_stop_ts = None
         bg_shot = None
-        end = time.monotonic() + 180
+        end = time.monotonic() + (300 if args.swarm else 180)
         while time.monotonic() < end:
             now = time.time()
             hs = hook_status(pane_id)
             stops = [
                 e for e in read_events()[ev_before_bg:]
                 if e["payload"].get("hookEventName") == "Stop"
+                and (not args.swarm or e["payload"].get("rootConversationId") == e["payload"].get("conversationId"))
             ]
             if stops:
                 last_stop_ts = stops[-1]["ts"]
@@ -376,7 +389,7 @@ def main():
                 fi = s["payload"].get("fullyIdle")
                 if fi is False and non_idle_stop_ts is None:
                     non_idle_stop_ts = s["ts"]
-                if fi is not False and non_idle_stop_ts is not None:
+                if fi is True and non_idle_stop_ts is not None:
                     fully_idle_stop_ts = s["ts"]
             last_act = machine_pane(pane_id).get("last_agent_activity")
             samples.append({
@@ -385,7 +398,12 @@ def main():
                 "last_activity_kind": (last_act or {}).get("kind"),
                 "stops_fullyIdle": [s["payload"].get("fullyIdle") for s in stops],
             })
-            if non_idle_stop_ts is not None and bg_shot is None and now - non_idle_stop_ts < 20:
+            if args.swarm:
+                footer = capture_plain(pane_id)[-420:]
+                capture_running = "1 subagent" in footer and "? for shortcuts" in footer
+            else:
+                capture_running = non_idle_stop_ts is not None and now - non_idle_stop_ts < 20
+            if capture_running and bg_shot is None:
                 time.sleep(2.0)
                 bg_shot = screenshot("bg-running", pane_id)
                 result["bg_running"] = {
@@ -441,6 +459,17 @@ def main():
             "background_non_idle_stop_seen": non_idle_stop_ts is not None,
             "background_fully_idle_stop_seen": fully_idle_stop_ts is not None,
         }
+        if args.swarm:
+            checks["swarm_worker_at_prompt"] = bool(result.get("bg_running"))
+            final_screen = capture_plain(pane_id)
+            checks["swarm_result"] = "46" in final_screen.rpartition("FINAL SUM")[2] and "FINAL SUM" in final_screen
+            checks["quiet_hooks"] = "hitty://" not in final_screen and "{}" not in final_screen
+            if args.hooks == "installed":
+                checks["working_until_idle"] = all(
+                    s["hook"] == "working" for s in samples
+                    if s["stops_fullyIdle"] and s["stops_fullyIdle"][-1] is False
+                )
+                checks["swarm_done"] = (bg["final_hook"] or {}).get("status") == "done"
         if args.expect_missing:
             checks["baseline_reports_premature_turn_finished"] = len(premature_after) > 0
         else:

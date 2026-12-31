@@ -25,8 +25,8 @@ becomes **Reinstall** — or **Update**, against an **Outdated** state, when hit
 ships a newer hook.
 
 <Note>
-  The hooks only do anything inside hitty. Running the same agent in another
-  terminal is unaffected.
+  Globally installed hooks may also run in other terminals. Outside Hitty,
+  they exit without reporting status. Antigravity still receives its empty JSON reply.
 </Note>
 
 Cursor Agent also imports compatible hooks from Claude settings. If hitty's
@@ -37,14 +37,13 @@ Antigravity's hooks are written as the `"hitty"` named group in
 `~/.gemini/config/hooks.json` (`SessionStart`, `PreInvocation`, `Stop`), leaving
 other named groups such as `herdr` or `win-island` untouched. Antigravity has
 no permission hook event and no separate `SessionEnd` event, so its dialogs
-are still read from the screen. `PreInvocation` starts or wakes a turn on
-`invocationNum: 0` and records follow-up model calls as ongoing activity.
-`Stop` carries `fullyIdle`: while background tasks or subagents (such as
-`/swarm` workers) are still running, `fullyIdle` is `false` and Hitty keeps the
-session **Working** instead of reporting **Done** early. **Done** is reported
-when a `Stop` arrives with `fullyIdle` not `false`. While a turn is active,
-`SessionStart` events from a different `conversationId` (such as a subagent)
-are ignored so they cannot hijack the main session. Shared `agy server` mode
+are still read from the screen. Hitty ignores worker hooks whose
+`conversationId` differs from `rootConversationId`. When the coordinator
+pauses for workers, `Stop` with `fullyIdle: false` keeps the tab **Working**.
+A wake-up during that turn does not add another prompt to the outline.
+The coordinator must report `fullyIdle: true` to finish the turn. A cancellation
+or error returns the session to idle. An incomplete Stop cannot confirm
+completion. Shared `agy server` mode
 across multiple panes is not routed separately; Hitty supports the default
 embedded mode. On Windows, the commands in the `"hitty"` group run through the
 console `hitty.exe` beside `hitty-app.exe` so Antigravity receives its `{}`
@@ -68,7 +67,8 @@ that recognise a spinner, an approval prompt or an idle input box.
 The window also reads the agent's current terminal title and OSC 9;4 progress
 reports. Antigravity's live spinner can contain a thought summary, and its
 permission, question and project-trust dialogs are recognized as waiting for
-input (these screen rules win over its hooks). Without hooks, Antigravity's
+input (these screen rules win over its hooks). Without hooks, a visible Swarm
+worker row together with a nonzero subagent count in the prompt footer also indicates work. Antigravity's
 background task counts alone do not keep it — or Grok — marked as working
 after the foreground turn returns to its prompt; with hooks installed, its
 `Stop` hook's `fullyIdle` flag decides when background work has actually finished.

@@ -1,0 +1,8 @@
+# Require both the live worker panel and a nonzero count in the prompt footer.
+[[rules]]
+id = "swarm_worker"
+state = "working"
+priority = 105
+region = "bottom_non_empty_lines(8)"
+visible_working = true
+regex = ['(?m)^[ \t]*● Agent\(worker:[^\n]+\n(?:[^\n]*\n){0,5}[ \t]*\? for shortcuts[^\n]*· [1-9][0-9]* subagents?\b']
