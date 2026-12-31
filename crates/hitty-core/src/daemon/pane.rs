@@ -3706,6 +3706,18 @@ fn accepts_agent_event(
     if st.agent.is_some() && !same_agent {
         return incoming.is_some();
     }
+    if st.agent == Some(CLIAgent::Antigravity)
+        && different
+        && st
+            .agent_session
+            .as_ref()
+            .is_some_and(|s| matches!(s.status, AgentStatus::Working | AgentStatus::Waiting))
+    {
+        // A subagent or swarm worker starts with its own conversationId while
+        // the main turn is active; letting it claim the pane would clobber
+        // session_id, reset status to Idle, and drop subsequent main events.
+        return false;
+    }
     if st.agent != Some(CLIAgent::Codex) || active.is_none() || incoming == active {
         return true;
     }
@@ -3906,6 +3918,24 @@ pub fn codex_report_target(
     eligible.next().is_none().then_some(owner.pane)
 }
 
+fn redundant_agy_event(st: &PaneState, event: &crate::core::cli_agent::AgentEvent) -> bool {
+    use crate::core::cli_agent::{AgentEventKind, AgentStatus, CLIAgent};
+    event.agent == Some(CLIAgent::Antigravity)
+        && st.agent == event.agent
+        && event.session_id.is_some()
+        && st.agent_session.as_ref().is_some_and(|s| {
+            s.rich
+                && s.session_id == event.session_id
+                && matches!(
+                    (s.status, event.kind),
+                    (
+                        AgentStatus::Working,
+                        AgentEventKind::PromptSubmit | AgentEventKind::ToolComplete
+                    ) | (AgentStatus::Done, AgentEventKind::Stop)
+                )
+        })
+}
+
 fn apply_socket_agent_event(
     st: &mut PaneState,
     body: &str,
@@ -3924,6 +3954,11 @@ fn apply_socket_agent_event(
     }
     let event = crate::core::cli_agent::parse_agent_event_body(body.as_bytes())
         .ok_or_else(|| "not an agent event".to_string())?;
+    // A SwarmWait wake starts another invocation 0 within the same user turn.
+    // Acknowledge repeats before recording another prompt in the outline.
+    if redundant_agy_event(st, &event) {
+        return Ok(());
+    }
     if !apply_agent_events(st, vec![event], None, origin)
         .rejected
         .is_empty()
@@ -8511,6 +8546,83 @@ mod tests {
             Some(old),
             "a new shell command may intentionally resume the same id"
         );
+    }
+
+    #[test]
+    fn antigravity_subagent_session_start_does_not_hijack_active_turn() {
+        use crate::core::cli_agent::{AgentEvent, AgentEventKind, AgentStatus, CLIAgent};
+
+        let event = |kind, id: &str| AgentEvent {
+            agent: Some(CLIAgent::Antigravity),
+            kind,
+            session_id: Some(id.into()),
+            message: None,
+            cwd: None,
+            prompt: None,
+            source: None,
+        };
+        let mut st = test_state(true);
+        apply_agent_signals(
+            &mut st,
+            vec![
+                event(AgentEventKind::SessionStart, "conv-main"),
+                event(AgentEventKind::PromptSubmit, "conv-main"),
+            ],
+            None,
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("conv-main")
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().status,
+            AgentStatus::Working
+        );
+
+        for kind in [AgentEventKind::PromptSubmit, AgentEventKind::ToolComplete] {
+            assert!(redundant_agy_event(&st, &event(kind, "conv-main")));
+        }
+        assert!(!redundant_agy_event(
+            &st,
+            &event(AgentEventKind::Stop, "conv-main")
+        ));
+
+        let rejected = apply_agent_signals(
+            &mut st,
+            vec![
+                event(AgentEventKind::SessionStart, "conv-sub"),
+                event(AgentEventKind::PromptSubmit, "conv-sub"),
+                event(AgentEventKind::Stop, "conv-sub"),
+            ],
+            None,
+        );
+        assert_eq!(rejected.rejected, vec![0, 1, 2]);
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("conv-main")
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().status,
+            AgentStatus::Working
+        );
+
+        apply_agent_signals(
+            &mut st,
+            vec![event(AgentEventKind::Stop, "conv-main")],
+            None,
+        );
+        assert_eq!(st.agent_session.as_ref().unwrap().status, AgentStatus::Done);
+
+        apply_agent_signals(
+            &mut st,
+            vec![event(AgentEventKind::SessionStart, "conv-next")],
+            None,
+        );
+        assert_eq!(
+            st.agent_session.as_ref().unwrap().session_id.as_deref(),
+            Some("conv-next")
+        );
+        assert_eq!(st.agent_session.as_ref().unwrap().status, AgentStatus::Idle);
     }
 
     #[test]

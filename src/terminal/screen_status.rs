@@ -1,11 +1,11 @@
 //! An agent's status read off its screen, the way herdr reads it.
 //!
 //! The hooks only report what an agent chooses to announce, and some agents
-//! announce nothing. Antigravity and Cursor have no hooks hitty can install,
-//! and Codex's hooks say nothing about a permission prompt. Herdr reads all of
-//! them from the screen instead: each agent has a manifest of rules, a rule is
-//! a set of text matches over one region of the live bottom of the pane, and
-//! the highest-priority rule that matches names the state.
+//! leave gaps. Antigravity and Codex hooks say nothing about a permission
+//! prompt, and Cursor has no hooks hitty can install on its own. Herdr reads
+//! these states from the screen instead: each agent has a manifest of rules,
+//! a rule is a set of text matches over one region of the live bottom of the
+//! pane, and the highest-priority rule that matches names the state.
 //!
 //! The manifests in `assets/agent-detection/` are herdr's own, with hitty's
 //! additions kept in `extensions/` (Apache-2.0; see the README there).
@@ -560,6 +560,9 @@ fn compiled(agent: CLIAgent) -> Option<&'static CompiledManifest> {
                 .inspect_err(|e| log::warn!("{} screen manifest: {e}", agent.slug()))
                 .ok()?;
             let extension_source = match agent {
+                CLIAgent::Antigravity => Some(include_str!(
+                    "../../assets/agent-detection/extensions/antigravity.toml"
+                )),
                 CLIAgent::Claude => Some(include_str!(
                     "../../assets/agent-detection/extensions/claude.toml"
                 )),
@@ -1373,6 +1376,59 @@ mod tests {
             merge(CLIAgent::Claude, Some(&done), evidenced(AgentStatus::Idle)),
             Some(AgentStatus::Done),
             "a turn that ended between two looks at the screen still ended"
+        );
+    }
+
+    #[test]
+    fn antigravity_hooks_keep_subagents_working_and_yield_permission_dialogs() {
+        let active = "● Agent(worker: Swarm Worker (verifier)) Working · 2m47s\n─────────\n? for shortcuts   Gemini Neon · 1 subagent · /agents\n";
+        assert_eq!(
+            screen(CLIAgent::Antigravity, active).state,
+            ScreenState::Working
+        );
+        // A dismissed panel leaves only the count. The hook still knows the turn is active.
+        let subagent_screen = "> \n──────────\n? for shortcuts   Gemini Neon · 1 subagent\n";
+        let mut tracker = Tracker::default();
+        tracker.observe(Some(CLIAgent::Antigravity), 1, "agy", "", || {
+            "⠋ Thinking\n".into()
+        });
+        for seq in 2..=4 {
+            tracker.observe(Some(CLIAgent::Antigravity), seq, "agy", "", || {
+                subagent_screen.into()
+            });
+        }
+        let tracker_reading = tracker.status();
+        assert_eq!(
+            tracker_reading.map(|s| (s.status, s.evidenced)),
+            Some((Some(AgentStatus::Done), false)),
+            "precondition: the screen alone still calls a returned prompt done"
+        );
+
+        let working_hook = session(AgentStatus::Working, true);
+        assert_eq!(
+            merge(CLIAgent::Antigravity, Some(&working_hook), tracker.status()),
+            Some(AgentStatus::Working),
+            "Stop(fullyIdle=false) keeps hook Working over the unbacked screen Done"
+        );
+        assert_eq!(
+            merge(
+                CLIAgent::Antigravity,
+                Some(&working_hook),
+                evidenced(AgentStatus::Waiting)
+            ),
+            Some(AgentStatus::Waiting),
+            "permission and question rules still win because agy hooks lack them"
+        );
+
+        let done_hook = session(AgentStatus::Done, true);
+        assert_eq!(
+            merge(CLIAgent::Antigravity, Some(&done_hook), tracker.status()),
+            Some(AgentStatus::Done),
+            "Stop(fullyIdle=true) reports Done once all background work is done"
+        );
+        assert_eq!(
+            screen(CLIAgent::Antigravity, subagent_screen).state,
+            ScreenState::Idle
         );
     }
 

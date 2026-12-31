@@ -875,6 +875,7 @@ pub fn translate_en(key: L10nKey) -> &'static str {
         L10nKey::SettingsAgentQoderCLI => "Qoder",
         L10nKey::SettingsAgentCodeBuddy => "CodeBuddy",
         L10nKey::SettingsAgentQoderCn => "Qoder CN",
+        L10nKey::SettingsAgentAntigravity => "Antigravity",
         L10nKey::SettingsSearchAboutKeywords => "version license credits build update check github",
         L10nKey::SettingsSearchAppHttpProxyKeywords => {
             "proxy http https socks socks5 clash v2ray network download update"
@@ -891,6 +892,9 @@ pub fn translate_en(key: L10nKey) -> &'static str {
             "transparency translucent frosted vibrancy window background"
         }
         L10nKey::SettingsSearchBoldFontKeywords => "typeface weight",
+        L10nKey::SettingsSearchAntigravityKeywords => {
+            "agent integration hooks install antigravity agy status working done"
+        }
         L10nKey::SettingsSearchClaudeCodeKeywords => {
             "agent integration hooks install uninstall status rich session working waiting tab bar sidebar badge claude"
         }

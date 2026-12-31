@@ -15,8 +15,8 @@ screen the way [herdr](https://herdr.dev) does.
 
 | Agent | |
 |---|---|
-| Claude Code · Codex · OpenCode · Pi · Grok Build · Oh My Pi · Droid · Goose · Kimi Code · Qoder · Qoder CN · CodeBuddy | Hooks available |
-| Copilot CLI · Gemini · Qwen Code · Amp · Cursor · Hermes · Antigravity | No hook installer; status comes from the screen by default |
+| Claude Code · Codex · OpenCode · Pi · Grok Build · Oh My Pi · Droid · Goose · Kimi Code · Qoder · Qoder CN · CodeBuddy · Antigravity | Hooks available |
+| Copilot CLI · Gemini · Qwen Code · Amp · Cursor · Hermes | No hook installer; status comes from the screen by default |
 | Aider · Auggie · Vibe | Detected and labelled, but no status channel yet |
 
 Installing writes into that agent's own configuration directory. Once installed
@@ -25,13 +25,32 @@ becomes **Reinstall** — or **Update**, against an **Outdated** state, when hit
 ships a newer hook.
 
 <Note>
-  The hooks only do anything inside hitty. Running the same agent in another
-  terminal is unaffected.
+  Globally installed hooks may also run in other terminals. Outside Hitty,
+  they exit without reporting status. Antigravity still receives its empty JSON reply.
 </Note>
 
 Cursor Agent also imports compatible hooks from Claude settings. If hitty's
 Claude hooks are installed, Cursor's native hook payload keeps those events
 attributed to Cursor. It has no separate hook install button.
+
+Antigravity's hooks are written as the `"hitty"` named group in
+`~/.gemini/config/hooks.json` (`SessionStart`, `PreInvocation`, `Stop`), leaving
+other named groups such as `herdr` or `win-island` untouched. Keep custom
+handlers in a separate group. Hitty skips mixed groups on refresh and uninstall.
+Antigravity has no permission hook event and no separate `SessionEnd` event, so its dialogs
+are still read from the screen. Hitty ignores worker hooks whose
+`conversationId` differs from `rootConversationId`. When the coordinator
+pauses for workers, `Stop` with `fullyIdle: false` keeps the tab **Working**.
+A wake-up during that turn does not add another prompt to the outline.
+The coordinator must report `fullyIdle: true` to finish the turn. Until then,
+background work keeps the session Working even after an interruption.
+Canceled and failed turns return to idle without a Done notification. A Stop without a conversation ID or a boolean `fullyIdle` cannot
+confirm completion. Shared `agy server` mode
+across multiple panes is not routed separately; Hitty supports the default
+embedded mode. On Windows, the commands in the `"hitty"` group run through the
+console `hitty.exe` beside `hitty-app.exe` so Antigravity receives its `{}`
+protojson reply on stdout; on other machines they run the same `agent-hook`
+entry point used by other agents.
 
 Hooks are installed per machine. Once a second
 [machine](/remote/workspaces) is linked, a row of chips appears above the table
@@ -41,8 +60,8 @@ screen.
 
 ## Reading the screen
 
-Hooks only report what an agent chooses to announce. Codex's hooks, for one,
-never mention a permission prompt, and Cursor and Antigravity have no hooks to
+Hooks only report what an agent chooses to announce. Codex's and Antigravity's
+hooks never mention a permission prompt, and Cursor has no separate hitty hook
 install. So hitty also reads the bottom of each agent's pane with
 [herdr's detection manifests](https://herdr.dev/docs/agents/): per-agent rules
 that recognise a spinner, an approval prompt or an idle input box.
@@ -50,8 +69,11 @@ that recognise a spinner, an approval prompt or an idle input box.
 The window also reads the agent's current terminal title and OSC 9;4 progress
 reports. Antigravity's live spinner can contain a thought summary, and its
 permission, question and project-trust dialogs are recognized as waiting for
-input. Background task counts alone do not keep Antigravity or Grok marked
-as working after the foreground turn returns to its prompt.
+input (these screen rules win over its hooks). Without hooks, a visible Swarm
+worker row together with a nonzero subagent count in the prompt footer also indicates work. Antigravity's
+background task counts alone do not keep it — or Grok — marked as working
+after the foreground turn returns to its prompt; with hooks installed, its
+`Stop` hook's `fullyIdle` flag decides when background work has actually finished.
 
 Claude Code, Codex, Gemini, Amp, OpenCode, Copilot CLI, Cursor, Droid, Pi,
 Hermes, Antigravity, Grok Build, Qwen Code, Kimi Code and Qoder have

@@ -671,6 +671,7 @@ l10n_keys! {
     SettingsAgentQoderCLI,
     SettingsAgentCodeBuddy,
     SettingsAgentQoderCn,
+    SettingsAgentAntigravity,
     SettingsSearchAppHttpProxyKeywords,
     SettingsSearchAboutKeywords,
     SettingsSearchAutoDownloadKeywords,
@@ -682,6 +683,7 @@ l10n_keys! {
     SettingsSearchBlurKeywords,
     SettingsSearchBoldFontKeywords,
     SettingsSearchClaudeCodeKeywords,
+    SettingsSearchAntigravityKeywords,
     SettingsSearchCodexKeywords,
     SettingsSearchCommandLineToolKeywords,
     SettingsSearchCommandLineToolTitle,
@@ -1691,6 +1693,7 @@ mod tests {
             L10nKey::SettingsAgentQoderCLI,
             L10nKey::SettingsAgentCodeBuddy,
             L10nKey::SettingsAgentQoderCn,
+            L10nKey::SettingsAgentAntigravity,
             // Windows names its backdrop materials, and Japanese Windows keeps
             // those names in Latin script — so does this list. Chinese does
             // translate them (云母 / 亚克力), which is what Microsoft's own

@@ -11,20 +11,38 @@ const GROK_HOOK_ENV: &str = "GROK_HOOK_EVENT";
 
 const MAX_STDIN: u64 = 64 * 1024;
 
+pub fn try_run_from_args_os() -> bool {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() != Some(std::ffi::OsStr::new("agent-hook")) {
+        return false;
+    }
+    if let (Some(agent), Some(event)) = (
+        args.next().and_then(|a| a.into_string().ok()),
+        args.next().and_then(|a| a.into_string().ok()),
+    ) {
+        run_agent_hook(&agent, &event);
+    }
+    true
+}
+
 pub fn run_agent_hook(agent: &str, event: &str) {
+    let agent = effective_agent(agent, std::env::var_os(GROK_HOOK_ENV).is_some());
+    // Hold a cloned pipe handle before detach_console() or the controlling-tty
+    // fallback calls FreeConsole/AttachConsole, which resets STD_OUTPUT_HANDLE
+    // and causes Rust std to discard stdout writes as no-ops.
+    let _reply_guard = (agent == "antigravity").then(AntigravityHookStdout::capture);
     detach_console();
     if std::env::var_os(HITTY_ENV_MARKER).is_none() {
         return;
     }
-    let agent = effective_agent(agent, std::env::var_os(GROK_HOOK_ENV).is_some());
     let mut input = String::new();
     if !std::io::stdin().is_terminal() {
         let _ = std::io::stdin().take(MAX_STDIN).read_to_string(&mut input);
     }
-    let Some(event) = effective_event(agent, event, &input) else {
+    let Some(body) = hook_body(agent, event, &input) else {
         return;
     };
-    let body = build_hook_body(agent, event, &input);
+
     if let Some(pane) = daemon_pane() {
         let sent =
             crate::client::PaneClient::local().report_agent_event(pane, std::process::id(), &body);
@@ -54,8 +72,65 @@ fn detach_console() {
 #[cfg(unix)]
 fn detach_console() {}
 
+/// Antigravity parses hook stdout strictly as protojson and logs empty stdout
+/// as a failure. Its global `hooks.json` also loads hooks in non-hitty panes,
+/// so every exit path — including the missing-`HITTY` early return — answers
+/// `{}`, the no-op result for each event hitty installs.
+struct AntigravityHookStdout {
+    #[cfg(windows)]
+    pipe: Option<std::fs::File>,
+    #[cfg(not(windows))]
+    stdout: std::io::Stdout,
+}
+
+impl AntigravityHookStdout {
+    fn capture() -> Self {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsHandle as _;
+            let pipe = (!std::io::stdout().is_terminal())
+                .then(|| {
+                    std::io::stdout()
+                        .as_handle()
+                        .try_clone_to_owned()
+                        .ok()
+                        .map(std::fs::File::from)
+                })
+                .flatten();
+            Self { pipe }
+        }
+        #[cfg(not(windows))]
+        {
+            Self {
+                stdout: std::io::stdout(),
+            }
+        }
+    }
+}
+
+impl Drop for AntigravityHookStdout {
+    fn drop(&mut self) {
+        use std::io::Write as _;
+        #[cfg(windows)]
+        if let Some(pipe) = self.pipe.as_mut() {
+            let _ = pipe.write_all(b"{}\n");
+            let _ = pipe.flush();
+            return;
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = self.stdout.write_all(b"{}\n");
+            let _ = self.stdout.flush();
+        }
+    }
+}
+
 fn effective_agent(agent: &str, ran_by_grok: bool) -> &str {
-    if ran_by_grok { "grok" } else { agent }
+    if ran_by_grok && agent != "antigravity" {
+        "grok"
+    } else {
+        agent
+    }
 }
 
 fn effective_event<'a>(agent: &str, event: &'a str, stdin_json: &str) -> Option<&'a str> {
@@ -77,6 +152,47 @@ fn effective_event<'a>(agent: &str, event: &'a str, stdin_json: &str) -> Option<
     Some(event)
 }
 
+fn hook_body(agent: &str, event: &str, input: &str) -> Option<String> {
+    if agent != "antigravity" {
+        return Some(build_hook_body(
+            agent,
+            effective_event(agent, event, input)?,
+            input,
+        ));
+    }
+    // A truncated or malformed Stop is never proof of completion.
+    let payload: serde_json::Value =
+        serde_json::from_str(crate::core::config::strip_bom(input)).ok()?;
+    let event = agy_event(event, &payload)?;
+    Some(encode_hook_body(agent, event, &payload))
+}
+
+fn agy_event<'a>(event: &'a str, payload: &serde_json::Value) -> Option<&'a str> {
+    // Workers have their own Stop(true). Only the coordinator owns the pane.
+    let id = payload["conversationId"].as_str()?.trim();
+    let root = payload["rootConversationId"].as_str().unwrap_or("").trim();
+    if id.is_empty() || (!root.is_empty() && root != id) {
+        return None;
+    }
+
+    let interrupted = matches!(
+        payload["terminationReason"].as_str(),
+        Some("ERROR" | "USER_CANCELED")
+    );
+    Some(match event {
+        "prompt-submit" if payload["invocationNum"].as_u64().is_some_and(|n| n > 0) => {
+            "tool-complete"
+        }
+        "stop" => match payload["fullyIdle"].as_bool()? {
+            false => "tool-complete",
+            // Reset to idle without a completion notification.
+            true if interrupted => "session-start",
+            true => "stop",
+        },
+        _ => event,
+    })
+}
+
 #[cfg(test)]
 pub(crate) fn build_hook_sequence(agent: &str, event: &str, stdin_json: &str) -> Vec<u8> {
     hook_sequence(&build_hook_body(agent, event, stdin_json))
@@ -93,6 +209,10 @@ fn build_hook_body(agent: &str, event: &str, stdin_json: &str) -> String {
     let payload: serde_json::Value =
         serde_json::from_str(crate::core::config::strip_bom(stdin_json))
             .unwrap_or(serde_json::json!({}));
+    encode_hook_body(agent, event, &payload)
+}
+
+fn encode_hook_body(agent: &str, event: &str, payload: &serde_json::Value) -> String {
     // Cursor imports Claude hook commands but sends its native payload.
     // Environment markers can also be inherited by a genuine Claude child.
     let agent = if agent == "claude"
@@ -112,6 +232,7 @@ fn build_hook_body(agent: &str, event: &str, stdin_json: &str) -> String {
     });
     for (key, alias) in [
         ("session_id", "sessionId"),
+        ("session_id", "conversationId"),
         ("message", "message"),
         ("cwd", "cwd"),
         // Goose spells the working directory its own way.
@@ -127,7 +248,12 @@ fn build_hook_body(agent: &str, event: &str, stdin_json: &str) -> String {
             body[key] = serde_json::Value::String(v.to_string());
         }
     }
-    if let Some(prompt) = ["prompt", "userPrompt", "user_prompt"]
+    let prompt_keys: &[&str] = if event == "prompt-submit" {
+        &["prompt", "userPrompt", "user_prompt", "lastUserInput"]
+    } else {
+        &["prompt", "userPrompt", "user_prompt"]
+    };
+    if let Some(prompt) = prompt_keys
         .iter()
         .find_map(|k| payload.get(*k))
         .and_then(|v| v.as_str())
@@ -338,10 +464,11 @@ pub enum HookAgent {
     QoderCLI,
     CodeBuddy,
     QoderCLICn,
+    Antigravity,
 }
 
 impl HookAgent {
-    pub const ALL: [HookAgent; 12] = [
+    pub const ALL: [HookAgent; 13] = [
         HookAgent::Claude,
         HookAgent::Codex,
         HookAgent::OpenCode,
@@ -354,6 +481,7 @@ impl HookAgent {
         HookAgent::QoderCLI,
         HookAgent::QoderCLICn,
         HookAgent::CodeBuddy,
+        HookAgent::Antigravity,
     ];
 
     /// The hooks behind a detected agent process, if it has any.
@@ -375,6 +503,7 @@ impl HookAgent {
             CLIAgent::QoderCLI => Some(HookAgent::QoderCLI),
             CLIAgent::QoderCLICn => Some(HookAgent::QoderCLICn),
             CLIAgent::CodeBuddy => Some(HookAgent::CodeBuddy),
+            CLIAgent::Antigravity => Some(HookAgent::Antigravity),
             CLIAgent::Copilot
             | CLIAgent::Gemini
             | CLIAgent::Qwen
@@ -383,37 +512,32 @@ impl HookAgent {
             | CLIAgent::Cursor
             | CLIAgent::Auggie
             | CLIAgent::Hermes
-            | CLIAgent::Vibe
-            | CLIAgent::Antigravity => None,
+            | CLIAgent::Vibe => None,
         }
     }
 
-    /// The events this agent's hooks merge into a shared JSON config, if that
-    /// is how it takes them. `None` means the agent owns a generated file
-    /// instead — see [`owned_file_content`].
-    fn hook_map_events(self) -> Option<&'static [(&'static str, &'static str)]> {
+    fn strategy(self) -> HookStrategy {
         match self {
-            HookAgent::Claude => Some(CLAUDE_HOOK_EVENTS),
-            HookAgent::Codex => Some(CODEX_HOOK_EVENTS),
-            HookAgent::Droid => Some(DROID_HOOK_EVENTS),
-            HookAgent::QoderCLI | HookAgent::QoderCLICn => Some(QODER_HOOK_EVENTS),
-            HookAgent::CodeBuddy => Some(CODEBUDDY_HOOK_EVENTS),
+            HookAgent::Claude => HookStrategy::JsonMap(CLAUDE_HOOK_EVENTS),
+            HookAgent::Codex => HookStrategy::JsonMap(CODEX_HOOK_EVENTS),
+            HookAgent::Droid => HookStrategy::JsonMap(DROID_HOOK_EVENTS),
+            HookAgent::QoderCLI | HookAgent::QoderCLICn => HookStrategy::JsonMap(QODER_HOOK_EVENTS),
+            HookAgent::CodeBuddy => HookStrategy::JsonMap(CODEBUDDY_HOOK_EVENTS),
+            HookAgent::Kimi => HookStrategy::Toml(KIMI_HOOK_EVENTS),
+            HookAgent::Antigravity => HookStrategy::AgyNamedGroup,
             HookAgent::OpenCode
             | HookAgent::Pi
             | HookAgent::Grok
             | HookAgent::OhMyPi
-            | HookAgent::Goose
-            | HookAgent::Kimi => None,
+            | HookAgent::Goose => HookStrategy::OwnedFile,
         }
     }
 
-    /// The events this agent's hooks merge into a shared TOML config, if that
-    /// is how it takes them — the third strategy, for the agents whose hooks
-    /// live as `[[hooks]]` entries in a config file the user also hand-edits.
-    fn toml_hook_events(self) -> Option<&'static [(&'static str, &'static str)]> {
-        match self {
-            HookAgent::Kimi => Some(KIMI_HOOK_EVENTS),
-            _ => None,
+    #[cfg(test)]
+    fn hook_map_events(self) -> Option<&'static [(&'static str, &'static str)]> {
+        match self.strategy() {
+            HookStrategy::JsonMap(events) => Some(events),
+            HookStrategy::Toml(_) | HookStrategy::AgyNamedGroup | HookStrategy::OwnedFile => None,
         }
     }
 
@@ -431,6 +555,9 @@ impl HookAgent {
             HookAgent::QoderCLI => "qodercli",
             HookAgent::CodeBuddy => "codebuddy",
             HookAgent::QoderCLICn => "qoderclicn",
+            // Canonical CLIAgent slug ("antigravity"), not the binary alias "agy",
+            // so AgentEvent's agent field parses back to CLIAgent::Antigravity.
+            HookAgent::Antigravity => "antigravity",
         }
     }
 
@@ -448,6 +575,7 @@ impl HookAgent {
             HookAgent::QoderCLI => "Qoder",
             HookAgent::CodeBuddy => "CodeBuddy",
             HookAgent::QoderCLICn => "Qoder CN",
+            HookAgent::Antigravity => "Antigravity",
         }
     }
 
@@ -481,6 +609,7 @@ impl HookAgent {
             HookAgent::QoderCLI => target.qoder_settings_path(),
             HookAgent::QoderCLICn => target.qoder_cn_settings_path(),
             HookAgent::CodeBuddy => target.codebuddy_settings_path(),
+            HookAgent::Antigravity => target.under_home(&[".gemini", "config", "hooks.json"]),
         }
     }
 
@@ -505,8 +634,9 @@ impl<'a> HookTarget<'a> {
     /// Build a local target for a known hitty hook runner.
     ///
     /// Most callers use [`Self::local`]. The standalone CLI is the exception:
-    /// it diagnoses hooks but never executes them, so it supplies the
-    /// `hitty-app` it would launch instead of comparing configs to `hitty`.
+    /// it supplies the bundled `hitty-app` path so local hook diagnosis matches
+    /// the GUI's target (and `hook_exe` still selects sibling `hitty.exe` for
+    /// Antigravity on Windows).
     pub fn local_for_exe(host: &'a dyn Host, exe: PathBuf) -> Option<HookTarget<'a>> {
         Some(HookTarget {
             host,
@@ -612,14 +742,38 @@ impl<'a> HookTarget<'a> {
     }
 
     fn hook_command(&self, agent: HookAgent, event: &str) -> String {
-        if let Some(exe) = self.hook_command_exe() {
-            return format!("{exe} agent-hook {} {event}", agent.slug());
+        let exe = self.hook_exe(agent);
+        if let Some(name) = self.hook_command_exe(&exe) {
+            return format!("{name} agent-hook {} {event}", agent.slug());
         }
-        format!(
-            "\"{}\" agent-hook {} {event}",
-            self.exe.display(),
-            agent.slug()
-        )
+        format!("\"{}\" agent-hook {} {event}", exe.display(), agent.slug())
+    }
+
+    /// Antigravity runs hooks via `cmd /c` on Windows and parses stdout as
+    /// protojson. `cmd` neither waits for a GUI-subsystem `hitty-app.exe` nor
+    /// gives it a usable pipe stdout, so local Antigravity hooks run through
+    /// the console `hitty.exe` beside the app instead.
+    fn hook_exe(&self, agent: HookAgent) -> PathBuf {
+        if agent == HookAgent::Antigravity && self.is_local() && cfg!(windows) {
+            let is_console = self
+                .exe
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| {
+                    n.eq_ignore_ascii_case("hitty.exe")
+                        || n.eq_ignore_ascii_case("hitty-server.exe")
+                });
+            if is_console {
+                return self.exe.clone();
+            }
+            if let Some(dir) = self.exe.parent() {
+                let sibling = dir.join("hitty.exe");
+                if sibling.is_file() {
+                    return sibling;
+                }
+            }
+        }
+        self.exe.clone()
     }
 
     /// A shell-safe executable path for generated hook commands.
@@ -636,13 +790,15 @@ impl<'a> HookTarget<'a> {
     /// Returns `None` when the executable is not resolvable by name from PATH,
     /// or when the first PATH match is a different binary; callers then fall
     /// back to the quoted full path.
-    fn hook_command_exe(&self) -> Option<String> {
+    fn hook_command_exe(&self, exe: &Path) -> Option<String> {
         #[cfg(windows)]
         if self.is_local() {
-            if let Some(name) = path_resolvable_name(&self.exe) {
+            if let Some(name) = path_resolvable_name(exe) {
                 return Some(name);
             }
         }
+        #[cfg(not(windows))]
+        let _ = exe;
         None
     }
 
@@ -671,6 +827,13 @@ impl<'a> HookTarget<'a> {
     }
 }
 
+enum HookStrategy {
+    JsonMap(&'static [(&'static str, &'static str)]),
+    Toml(&'static [(&'static str, &'static str)]),
+    AgyNamedGroup,
+    OwnedFile,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HooksState {
     NotInstalled,
@@ -680,16 +843,17 @@ pub enum HooksState {
 
 pub fn hooks_state(target: &HookTarget, agent: HookAgent) -> HooksState {
     let path = agent.target_path(target);
-    if let Some(events) = agent.toml_hook_events() {
-        return toml_hooks_state(target, &path, agent, events);
+    match agent.strategy() {
+        HookStrategy::AgyNamedGroup => agy_hooks_state(target, &path),
+        HookStrategy::Toml(events) => toml_hooks_state(target, &path, agent, events),
+        HookStrategy::JsonMap(events) => hook_map_state(target, &path, agent, events),
+        HookStrategy::OwnedFile => {
+            let Some(expected) = owned_file_content(target, agent) else {
+                return HooksState::NotInstalled;
+            };
+            owned_file_state(target, &path, &expected, &agent.marker())
+        }
     }
-    if let Some(events) = agent.hook_map_events() {
-        return hook_map_state(target, &path, agent, events);
-    }
-    let Some(expected) = owned_file_content(target, agent) else {
-        return HooksState::NotInstalled;
-    };
-    owned_file_state(target, &path, &expected, &agent.marker())
 }
 
 /// What an install or uninstall actually did.
@@ -716,37 +880,44 @@ pub enum HookOutcome {
 
 pub fn install_hooks(target: &HookTarget, agent: HookAgent) -> anyhow::Result<HookOutcome> {
     let path = agent.target_path(target);
-    if let Some(events) = agent.toml_hook_events() {
-        toml_hooks_install(target, &path, agent, events)?;
-        return Ok(HookOutcome::Installed);
-    }
-    if let Some(events) = agent.hook_map_events() {
-        hook_map_install(target, &path, agent, events)?;
-        if agent != HookAgent::Codex {
-            return Ok(HookOutcome::Installed);
+    match agent.strategy() {
+        HookStrategy::AgyNamedGroup => {
+            agy_hooks_install(target, &path)?;
+            Ok(HookOutcome::Installed)
         }
-        if !target.is_local() {
-            return Ok(HookOutcome::InstalledEnableCodexThere);
+        HookStrategy::Toml(events) => {
+            toml_hooks_install(target, &path, agent, events)?;
+            Ok(HookOutcome::Installed)
         }
-        return Ok(match enable_codex_hooks_feature() {
-            Ok(()) => HookOutcome::Installed,
-            Err(e) => HookOutcome::InstalledCodexEnableFailed(e.to_string()),
-        });
+        HookStrategy::JsonMap(events) => {
+            hook_map_install(target, &path, agent, events)?;
+            if agent != HookAgent::Codex {
+                return Ok(HookOutcome::Installed);
+            }
+            if !target.is_local() {
+                return Ok(HookOutcome::InstalledEnableCodexThere);
+            }
+            Ok(match enable_codex_hooks_feature() {
+                Ok(()) => HookOutcome::Installed,
+                Err(e) => HookOutcome::InstalledCodexEnableFailed(e.to_string()),
+            })
+        }
+        HookStrategy::OwnedFile => {
+            let content = owned_file_content(target, agent)
+                .ok_or_else(|| anyhow::anyhow!("{agent:?} has no owned file"))?;
+            owned_file_install(target, &path, &content, &agent.marker())?;
+            Ok(HookOutcome::Installed)
+        }
     }
-    let content = owned_file_content(target, agent)
-        .ok_or_else(|| anyhow::anyhow!("{agent:?} has no owned file"))?;
-    owned_file_install(target, &path, &content, &agent.marker())?;
-    Ok(HookOutcome::Installed)
 }
 
 pub fn uninstall_hooks(target: &HookTarget, agent: HookAgent) -> anyhow::Result<HookOutcome> {
     let path = agent.target_path(target);
-    if agent.toml_hook_events().is_some() {
-        return toml_hooks_uninstall(target, &path, agent);
-    }
-    match agent.hook_map_events() {
-        Some(_) => hook_map_uninstall(target, &path, agent),
-        None => owned_file_uninstall(target, &path, &agent.marker()),
+    match agent.strategy() {
+        HookStrategy::AgyNamedGroup => agy_hooks_uninstall(target, &path),
+        HookStrategy::Toml(_) => toml_hooks_uninstall(target, &path, agent),
+        HookStrategy::JsonMap(_) => hook_map_uninstall(target, &path, agent),
+        HookStrategy::OwnedFile => owned_file_uninstall(target, &path, &agent.marker()),
     }
 }
 
@@ -1036,6 +1207,138 @@ fn marker_command<'a>(matcher: &'a serde_json::Value, marker: &str) -> Option<&'
         })
 }
 
+const AGY_HOOKS_KEY: &str = "hitty";
+const AGY_HOOK_TIMEOUT_SECS: u32 = 5;
+
+/// Antigravity's `hooks.json` holds top-level named groups rather than a
+/// `hooks` map, and flat handler lists for non-tool events. Only these three
+/// are installed: there is no permission event, and `PreInvocation` covers
+/// every model call (including steps after tools) without adding a hook
+/// process to `PreToolUse`'s critical path.
+///
+/// `PreInvocation` maps to `prompt-submit` when `invocationNum == 0` (or
+/// absent) and to `tool-complete` for follow-up model calls inside a turn;
+/// `Stop` is routed through `agy_event` by `fullyIdle`.
+const AGY_HOOK_EVENTS: &[(&str, &str)] = &[
+    ("SessionStart", "session-start"),
+    ("PreInvocation", "prompt-submit"),
+    ("Stop", "stop"),
+];
+
+fn agy_hooks_spec(target: &HookTarget) -> serde_json::Value {
+    let mut spec = serde_json::Map::new();
+    spec.insert("enabled".to_string(), serde_json::json!(true));
+    for (hook_event, hitty_event) in AGY_HOOK_EVENTS {
+        spec.insert(
+            (*hook_event).to_string(),
+            serde_json::json!([{
+                "type": "command",
+                "command": target.hook_command(HookAgent::Antigravity, hitty_event),
+                "timeout": AGY_HOOK_TIMEOUT_SECS,
+            }]),
+        );
+    }
+    serde_json::Value::Object(spec)
+}
+
+// Refresh and uninstall replace a whole group. Never claim a mixed group.
+fn agy_group_is_ours(group: &serde_json::Value) -> bool {
+    let Some(fields) = group.as_object() else {
+        return false;
+    };
+    let marker = HookAgent::Antigravity.marker();
+    let mut found = false;
+    for (name, value) in fields {
+        if name == "enabled" {
+            continue;
+        }
+        let Some(handlers) = value.as_array() else {
+            return false;
+        };
+        for handler in handlers {
+            if !handler["command"]
+                .as_str()
+                .is_some_and(|cmd| cmd.contains(&marker))
+            {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
+fn read_agy_hooks_root(
+    target: &HookTarget,
+    path: &Path,
+) -> anyhow::Result<Option<serde_json::Value>> {
+    let text = match target.read(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(anyhow::anyhow!("read {}: {e}", path.display())),
+    };
+    let root: serde_json::Value = serde_json::from_str(crate::core::config::strip_bom(&text))
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{} is not valid JSON ({e}); not touching it",
+                path.display()
+            )
+        })?;
+    if !root.is_object() {
+        return Err(anyhow::anyhow!(
+            "{} is not a JSON object; not touching it",
+            path.display()
+        ));
+    }
+    Ok(Some(root))
+}
+
+fn agy_hooks_state(target: &HookTarget, path: &Path) -> HooksState {
+    let root = match read_agy_hooks_root(target, path) {
+        Ok(Some(root)) => root,
+        _ => return HooksState::NotInstalled,
+    };
+    let Some(existing) = root.get(AGY_HOOKS_KEY) else {
+        return HooksState::NotInstalled;
+    };
+    if existing == &agy_hooks_spec(target) {
+        HooksState::Installed
+    } else if agy_group_is_ours(existing) {
+        HooksState::Outdated
+    } else {
+        HooksState::NotInstalled
+    }
+}
+
+fn agy_hooks_install(target: &HookTarget, path: &Path) -> anyhow::Result<()> {
+    let mut root = read_agy_hooks_root(target, path)?.unwrap_or_else(|| serde_json::json!({}));
+    let obj = root.as_object_mut().unwrap();
+    if obj
+        .get(AGY_HOOKS_KEY)
+        .is_some_and(|existing| !agy_group_is_ours(existing))
+    {
+        return Err(anyhow::anyhow!(
+            "\"{AGY_HOOKS_KEY}\" in {} is not a hitty hook group; not touching it",
+            path.display()
+        ));
+    }
+    obj.insert(AGY_HOOKS_KEY.to_string(), agy_hooks_spec(target));
+    target.write(path, serde_json::to_string_pretty(&root)?.as_bytes())
+}
+
+fn agy_hooks_uninstall(target: &HookTarget, path: &Path) -> anyhow::Result<HookOutcome> {
+    let Some(mut root) = read_agy_hooks_root(target, path)? else {
+        return Ok(HookOutcome::NothingInstalled);
+    };
+    let obj = root.as_object_mut().unwrap();
+    if !obj.get(AGY_HOOKS_KEY).is_some_and(agy_group_is_ours) {
+        return Ok(HookOutcome::NoHittyHooks);
+    }
+    obj.remove(AGY_HOOKS_KEY);
+    target.write(path, serde_json::to_string_pretty(&root)?.as_bytes())?;
+    Ok(HookOutcome::Removed)
+}
+
 fn toml_hooks_state(
     target: &HookTarget,
     path: &Path,
@@ -1237,7 +1540,8 @@ fn owned_file_content(target: &HookTarget, agent: HookAgent) -> Option<String> {
         | HookAgent::QoderCLI
         | HookAgent::QoderCLICn
         | HookAgent::CodeBuddy
-        | HookAgent::Kimi => None,
+        | HookAgent::Kimi
+        | HookAgent::Antigravity => None,
     }
 }
 
@@ -1597,6 +1901,312 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_events_stay_working_until_fully_idle() {
+        use crate::core::cli_agent::{AgentEventKind, AgentSessionState, AgentStatus, CLIAgent};
+
+        let apply_hook = |state: &mut AgentSessionState, hook: &str, input: &str| {
+            let event = AGY_HOOK_EVENTS
+                .iter()
+                .find_map(|(name, event)| (*name == hook).then_some(*event))
+                .unwrap_or_else(|| panic!("Antigravity installs no {hook} hook"));
+            let body = hook_body("antigravity", event, input).unwrap();
+            let ev = crate::core::cli_agent::parse_agent_event_body(body.as_bytes()).unwrap();
+            assert_eq!(ev.agent, Some(CLIAgent::Antigravity));
+            state.apply_event(&ev);
+            ev
+        };
+
+        let mut state = AgentSessionState::default();
+        let ev = apply_hook(
+            &mut state,
+            "SessionStart",
+            r#"{"conversationId":"conv-1","cwd":"/repo","hookEventName":"SessionStart","lastUserInput":"stale"}"#,
+        );
+        assert_eq!(ev.kind, AgentEventKind::SessionStart);
+        assert_eq!(ev.prompt, None);
+        assert_eq!(state.status, AgentStatus::Idle);
+        assert_eq!(state.session_id.as_deref(), Some("conv-1"));
+        assert!(state.rich);
+
+        let ev = apply_hook(
+            &mut state,
+            "PreInvocation",
+            r#"{"conversationId":"conv-1","cwd":"/repo","invocationNum":0,"lastUserInput":"继续看多语言过滤\n第二行"}"#,
+        );
+        assert_eq!(ev.kind, AgentEventKind::PromptSubmit);
+        assert_eq!(ev.prompt.as_deref(), Some("继续看多语言过滤"));
+        assert_eq!(state.status, AgentStatus::Working);
+
+        // Follow-up model calls within the same turn keep Working, lift
+        // Waiting, bump activity, and do not re-emit a prompt label.
+        let activity_before = state.activity;
+        state.status = AgentStatus::Waiting;
+        let ev = apply_hook(
+            &mut state,
+            "PreInvocation",
+            r#"{"conversationId":"conv-1","invocationNum":2,"lastUserInput":"继续看多语言过滤"}"#,
+        );
+        assert_eq!(ev.kind, AgentEventKind::ToolComplete);
+        assert_eq!(ev.prompt, None);
+        assert_eq!(state.status, AgentStatus::Working);
+        assert!(state.activity > activity_before);
+
+        let ev = apply_hook(
+            &mut state,
+            "Stop",
+            r#"{"conversationId":"conv-1","terminationReason":"NO_TOOL_CALL","fullyIdle":false,"lastUserInput":"继续看多语言过滤"}"#,
+        );
+        assert_eq!(ev.kind, AgentEventKind::ToolComplete);
+        assert_eq!(ev.prompt, None);
+        assert_eq!(
+            state.status,
+            AgentStatus::Working,
+            "a main-loop stop with running subagents is not turn completion"
+        );
+
+        // BOM-prefixed Stop payloads (PowerShell piping) still read fullyIdle.
+        let ev = apply_hook(
+            &mut state,
+            "Stop",
+            "\u{feff}{\"conversationId\":\"conv-1\",\"fullyIdle\":false}",
+        );
+        assert_eq!(ev.kind, AgentEventKind::ToolComplete);
+        assert_eq!(state.status, AgentStatus::Working);
+
+        let ev = apply_hook(
+            &mut state,
+            "Stop",
+            r#"{"conversationId":"conv-1","terminationReason":"NO_TOOL_CALL","fullyIdle":true,"lastUserInput":"继续看多语言过滤"}"#,
+        );
+        assert_eq!(ev.kind, AgentEventKind::Stop);
+        assert_eq!(ev.prompt, None);
+        assert_eq!(state.status, AgentStatus::Done);
+
+        // A new turn or background wake-up (invocationNum: 0) lifts Done back to Working.
+        let ev = apply_hook(
+            &mut state,
+            "PreInvocation",
+            r#"{"conversationId":"conv-1","invocationNum":0,"lastUserInput":"继续看多语言过滤"}"#,
+        );
+        assert_eq!(ev.kind, AgentEventKind::PromptSubmit);
+        assert_eq!(state.status, AgentStatus::Working);
+
+        for input in [
+            r#"{"conversationId":"conv-1"}"#,
+            r#"{"conversationId":"conv-1","fullyIdle":"true"}"#,
+            r#"{"fullyIdle":true}"#,
+            r#"{"conversationId":" ","fullyIdle":true}"#,
+            "{",
+        ] {
+            assert!(hook_body("antigravity", "stop", input).is_none());
+        }
+        for reason in ["USER_CANCELED", "ERROR"] {
+            let input = serde_json::json!({"conversationId":"conv-1","fullyIdle":true,"terminationReason":reason});
+            apply_hook(&mut state, "Stop", &input.to_string());
+            assert_eq!(state.status, AgentStatus::Idle);
+        }
+    }
+
+    #[test]
+    fn antigravity_workers_never_report_into_the_coordinator_pane() {
+        let worker = r#"{"conversationId":"w","rootConversationId":"main","fullyIdle":true}"#;
+        for &(_, event) in AGY_HOOK_EVENTS {
+            assert!(hook_body("antigravity", event, worker).is_none());
+        }
+        assert_eq!(effective_agent("antigravity", true), "antigravity");
+    }
+
+    #[test]
+    fn antigravity_hooks_own_only_their_named_group() {
+        let dir = std::env::temp_dir().join(format!(
+            "hitty-agy-hooks-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let host = FakeRemote::shared();
+        let target = HookTarget::remote(&*host, dir.clone());
+        assert_eq!(
+            HookAgent::Antigravity.target_path(&target),
+            dir.join(".gemini").join("config").join("hooks.json")
+        );
+        let path = HookAgent::Antigravity.target_path(&target);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+        let herdr = serde_json::json!({
+            "PreInvocation": [{ "type": "command", "command": "powershell herdr", "timeout": 10 }]
+        });
+        let win_island = serde_json::json!({
+            "enabled": true,
+            "Stop": [{ "command": "win-island-ctl hook agy stop", "timeout": 5 }],
+            "PreToolUse": [{ "matcher": "*", "hooks": [{ "command": "win-island-ctl hook agy pre-tool-use" }] }]
+        });
+        let original = serde_json::json!({ "herdr": herdr, "win-island": win_island });
+        std::fs::write(&path, serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+
+        assert_eq!(
+            hooks_state(&target, HookAgent::Antigravity),
+            HooksState::NotInstalled
+        );
+        install_hooks(&target, HookAgent::Antigravity).unwrap();
+        assert_eq!(
+            hooks_state(&target, HookAgent::Antigravity),
+            HooksState::Installed
+        );
+
+        let root: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(root["herdr"], herdr);
+        assert_eq!(root["win-island"], win_island);
+        assert!(root.get("hooks").is_none(), "not a Claude-style hooks map");
+        let group = root.get(AGY_HOOKS_KEY).unwrap();
+        assert_eq!(group["enabled"], serde_json::json!(true));
+        for (hook_event, hitty_event) in AGY_HOOK_EVENTS {
+            let handlers = group[*hook_event].as_array().unwrap();
+            assert_eq!(handlers.len(), 1);
+            assert_eq!(
+                handlers[0]["command"],
+                serde_json::json!(target.hook_command(HookAgent::Antigravity, hitty_event))
+            );
+            assert_eq!(
+                handlers[0]["timeout"],
+                serde_json::json!(AGY_HOOK_TIMEOUT_SECS)
+            );
+        }
+
+        // Tampering with our group (or disabling it) is Outdated, and install repairs it.
+        let mut broken = root.clone();
+        broken[AGY_HOOKS_KEY]["enabled"] = serde_json::json!(false);
+        std::fs::write(&path, serde_json::to_string_pretty(&broken).unwrap()).unwrap();
+        assert_eq!(
+            hooks_state(&target, HookAgent::Antigravity),
+            HooksState::Outdated
+        );
+        assert_eq!(refresh_hooks(&target), 1);
+        assert_eq!(
+            hooks_state(&target, HookAgent::Antigravity),
+            HooksState::Installed
+        );
+
+        assert_eq!(
+            uninstall_hooks(&target, HookAgent::Antigravity).unwrap(),
+            HookOutcome::Removed
+        );
+        assert_eq!(
+            hooks_state(&target, HookAgent::Antigravity),
+            HooksState::NotInstalled
+        );
+        let after_uninstall: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(after_uninstall, original);
+        assert_eq!(
+            uninstall_hooks(&target, HookAgent::Antigravity).unwrap(),
+            HookOutcome::NoHittyHooks
+        );
+
+        let mut mixed = root.clone();
+        mixed[AGY_HOOKS_KEY]["Stop"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"command":"echo mine"}));
+        let bytes = serde_json::to_vec(&mixed).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(refresh_hooks(&target), 0);
+        assert!(install_hooks(&target, HookAgent::Antigravity).is_err());
+        assert_eq!(
+            uninstall_hooks(&target, HookAgent::Antigravity).unwrap(),
+            HookOutcome::NoHittyHooks
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+        // A user group that also happens to be named "hitty" but holds no hitty
+        // command is neither reported nor overwritten nor deleted.
+        let foreign = serde_json::json!({
+            AGY_HOOKS_KEY: { "Stop": [{ "command": "echo my-own-stop" }] }
+        });
+        std::fs::write(&path, serde_json::to_vec_pretty(&foreign).unwrap()).unwrap();
+        assert_eq!(
+            hooks_state(&target, HookAgent::Antigravity),
+            HooksState::NotInstalled
+        );
+        assert!(install_hooks(&target, HookAgent::Antigravity).is_err());
+        assert_eq!(
+            uninstall_hooks(&target, HookAgent::Antigravity).unwrap(),
+            HookOutcome::NoHittyHooks
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            serde_json::to_string_pretty(&foreign).unwrap()
+        );
+
+        std::fs::write(&path, b"{ broken json").unwrap();
+        assert!(install_hooks(&target, HookAgent::Antigravity).is_err());
+        assert!(uninstall_hooks(&target, HookAgent::Antigravity).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ broken json");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn antigravity_local_hook_uses_console_cli_beside_gui() {
+        let dir = std::env::temp_dir().join(format!(
+            "hitty-agy-exe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app_exe = dir.join("hitty-app.exe");
+        let cli_exe = dir.join("hitty.exe");
+        std::fs::write(&app_exe, b"").unwrap();
+        std::fs::write(&cli_exe, b"").unwrap();
+
+        let host = local_host();
+        let from_app = HookTarget {
+            host: &*host,
+            home: dir.clone(),
+            exe: app_exe.clone(),
+        };
+        let from_cli = HookTarget {
+            host: &*host,
+            home: dir.clone(),
+            exe: cli_exe.clone(),
+        };
+        let app_cmd = from_app.hook_command(HookAgent::Antigravity, "stop");
+        assert!(app_cmd.contains("hitty.exe"), "{app_cmd}");
+        assert!(!app_cmd.contains("hitty-app.exe"), "{app_cmd}");
+        assert!(
+            app_cmd.ends_with("agent-hook antigravity stop"),
+            "{app_cmd}"
+        );
+        assert_eq!(
+            app_cmd,
+            from_cli.hook_command(HookAgent::Antigravity, "stop")
+        );
+        assert!(
+            from_app
+                .hook_command(HookAgent::Claude, "stop")
+                .contains("hitty-app.exe")
+        );
+
+        std::fs::remove_file(&cli_exe).unwrap();
+        assert!(
+            from_app
+                .hook_command(HookAgent::Antigravity, "stop")
+                .contains("hitty-app.exe")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_prompt_is_cut_to_its_first_line() {
         let ev = round_trip(
             "claude",
@@ -1700,6 +2310,7 @@ mod tests {
             (HookAgent::QoderCLI, "/home/me/.qoder/settings.json"),
             (HookAgent::QoderCLICn, "/home/me/.qoder-cn/settings.json"),
             (HookAgent::CodeBuddy, "/home/me/.codebuddy/settings.json"),
+            (HookAgent::Antigravity, "/home/me/.gemini/config/hooks.json"),
         ] {
             assert_eq!(
                 agent.target_path(&t),
@@ -1721,6 +2332,7 @@ mod tests {
             HookAgent::QoderCLI,
             HookAgent::QoderCLICn,
             HookAgent::CodeBuddy,
+            HookAgent::Antigravity,
         ] {
             assert_eq!(hooks_state(&real, agent), HooksState::NotInstalled);
             install_hooks(&real, agent).unwrap_or_else(|e| panic!("{}: {e}", agent.slug()));
@@ -2128,6 +2740,7 @@ mod tests {
             (HookAgent::QoderCLI, "/home/me/.qoder/settings.json"),
             (HookAgent::QoderCLICn, "/home/me/.qoder-cn/settings.json"),
             (HookAgent::CodeBuddy, "/home/me/.codebuddy/settings.json"),
+            (HookAgent::Antigravity, "/home/me/.gemini/config/hooks.json"),
         ] {
             assert_eq!(
                 agent.target_path(&target),
@@ -2157,7 +2770,7 @@ mod tests {
         let here = HookTarget::local(&*local).expect("home resolves in tests");
         let exe = std::env::current_exe().unwrap();
         let command_exe = here
-            .hook_command_exe()
+            .hook_command_exe(&exe)
             .unwrap_or_else(|| format!("\"{}\"", exe.display()));
         assert_eq!(
             here.hook_command(HookAgent::Claude, "stop"),
@@ -2173,7 +2786,12 @@ mod tests {
         let host = FakeRemote::shared();
         let target = HookTarget::remote(&*host, dir.clone());
 
-        for agent in [HookAgent::Claude, HookAgent::Grok, HookAgent::OhMyPi] {
+        for agent in [
+            HookAgent::Claude,
+            HookAgent::Grok,
+            HookAgent::OhMyPi,
+            HookAgent::Antigravity,
+        ] {
             assert_eq!(hooks_state(&target, agent), HooksState::NotInstalled);
             install_hooks(&target, agent).expect("install succeeds");
             assert_eq!(hooks_state(&target, agent), HooksState::Installed);
@@ -2204,7 +2822,9 @@ mod tests {
         let exe = exe_json.trim_matches('"').to_string();
         let host = local_host();
         let target = HookTarget::local(&*host).expect("home resolves in tests");
-        let hook_exe_raw = target.hook_command_exe().unwrap_or_else(|| exe_raw.clone());
+        let hook_exe_raw = target
+            .hook_command_exe(&target.exe)
+            .unwrap_or_else(|| exe_raw.clone());
         let hook_exe_json = serde_json::to_string(&hook_exe_raw).unwrap();
         let hook_exe = hook_exe_json.trim_matches('"');
 
