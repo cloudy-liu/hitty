@@ -162,7 +162,7 @@ def main():
         process, hwnd = start()
         capture(process, "native-incompatible")
         stop(process)
-        fake.with_suffix(".version").write_text("0.1.21", encoding="utf-8")
+        fake.with_suffix(".version").write_text("0.1.23", encoding="utf-8")
         fake.with_suffix(".hello").write_text(json.dumps({"jsonrpc": "2.0", "id": 0, "result": {
             "version": "0.1.15", "generation": 1, "framed": True,
             "methods": ["terminal.run", "terminal.attach", "terminal.get", "terminal.list", "terminal.kill",

@@ -20,12 +20,12 @@ import uuid
 import zipfile
 
 
-VERSION = "0.1.21"
+VERSION = "0.1.23"
 DIGESTS = {
-    "windows-x86_64": "a8984634c35b58ba82d0aec078d5a5e6004da01d5a25b3daf822ab5e31c7312b",
-    "linux-x86_64": "78424755c10a40dde38a0bdb55c20ac19706e9ae05ed68fc2acf1fcff0d941c1",
-    "macos-aarch64": "1ab38dd9270f63a8f794d6d60e8702eb0d1c85a72bda85d735e5eea43f05ffed",
-    "macos-x86_64": "e377e1d342cddce0346da5b2f3c281b9701e4731c00024c7c5028265e77a217f",
+    "windows-x86_64": "453e31fdb4827b087ae0e8e596e73882fe66be0d6c9e9d27afe4a90f8b31d723",
+    "linux-x86_64": "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d",
+    "macos-aarch64": "42627cb9328d181b80aaa82f64e4f404fd7df12f9f8c723269d7208d5ea76d09",
+    "macos-x86_64": "e0fb56a1ed6209bfff082ad78344e2b5847fbe3122db55df355d5bbb4c2a8e33",
 }
 REPO = Path(__file__).resolve().parents[1]
 

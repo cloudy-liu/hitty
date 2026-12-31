@@ -48,8 +48,8 @@ fn enabling_reuses_the_installation_validates_the_core_and_persists_only_new_pan
     let sandbox = tempfile::tempdir().unwrap();
     let profile = sandbox.path().join("profile");
     config::set_config_dir(profile.clone());
-    let binary = fake_hc(&sandbox.path().join("installed"), "0.1.21");
-    std::fs::write(binary.with_extension("hello"), hello("0.1.21")).unwrap();
+    let binary = fake_hc(&sandbox.path().join("installed"), "0.1.23");
+    std::fs::write(binary.with_extension("hello"), hello("0.1.23")).unwrap();
     let manager = RuntimeManager::new(profile.clone(), vec![binary.clone()]);
     let ready = manager
         .prepare(
@@ -121,7 +121,7 @@ fn a_corrupt_download_never_publishes_a_runtime_or_changes_the_selection() {
     let error = manager
         .prepare(
             |url, _| {
-                assert!(url.starts_with("https://releases.herdr.dev/core/0.1.21/"));
+                assert!(url.starts_with("https://releases.herdr.dev/core/0.1.23/"));
                 Ok(b"not the signed release".to_vec())
             },
             &AtomicBool::new(false),
@@ -141,7 +141,7 @@ fn a_corrupt_download_never_publishes_a_runtime_or_changes_the_selection() {
 fn a_current_binary_cannot_enable_an_older_running_shared_core() {
     use hitty_core::daemon::hc_runtime::FailureKind;
     let sandbox = tempfile::tempdir().unwrap();
-    let binary = fake_hc(&sandbox.path().join("installed"), "0.1.21");
+    let binary = fake_hc(&sandbox.path().join("installed"), "0.1.23");
     std::fs::write(binary.with_extension("hello"), hello("0.1.15")).unwrap();
     let manager = RuntimeManager::new(sandbox.path().join("profile"), vec![binary]);
     let result = manager.prepare(
@@ -167,8 +167,8 @@ fn enabling_refuses_a_core_without_the_required_protocol_or_methods() {
         ("methods", serde_json::json!(["terminal.run"])),
     ] {
         let sandbox = tempfile::tempdir().unwrap();
-        let binary = fake_hc(&sandbox.path().join("installed"), "0.1.21");
-        let mut reply: serde_json::Value = serde_json::from_str(&hello("0.1.21")).unwrap();
+        let binary = fake_hc(&sandbox.path().join("installed"), "0.1.23");
+        let mut reply: serde_json::Value = serde_json::from_str(&hello("0.1.23")).unwrap();
         reply["result"][field] = value;
         std::fs::write(binary.with_extension("hello"), reply.to_string()).unwrap();
         let profile = sandbox.path().join("profile");
@@ -227,7 +227,7 @@ fn the_verified_release_installs_its_complete_distribution_and_can_be_reused() {
     let runtime = manager
         .install(|_, _| Ok(archive), &AtomicBool::new(false), &|_| {})
         .unwrap();
-    let root = sandbox.path().join("profile/runtimes/herdr-core/0.1.21");
+    let root = sandbox.path().join("profile/runtimes/herdr-core/0.1.23");
     let required: &[&str] = if cfg!(windows) {
         &[
             "herdr-core.exe",
@@ -263,7 +263,7 @@ fn the_verified_release_installs_its_complete_distribution_and_can_be_reused() {
             .path
             .ends_with("Herdr Core.app/Contents/MacOS/herdr-core")
     );
-    assert_eq!(runtime.version, "0.1.21");
+    assert_eq!(runtime.version, "0.1.23");
     assert_eq!(
         manager.discover(),
         Availability::Compatible(runtime.clone())
