@@ -880,6 +880,8 @@ l10n_keys! {
     PanelTurnAltScreenNow,
     PanelTurnNoScrollback,
     PanelProcessesSubtitle,
+    PanelProcessesTotalMemoryTooltip,
+    PanelProcessMemoryTooltip,
     PanelPortsSubtitle,
     PanelShell,
     PanelSsh,

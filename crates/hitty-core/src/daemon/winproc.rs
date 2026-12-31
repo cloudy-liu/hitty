@@ -11,6 +11,108 @@ unsafe extern "system" {
         info_len: u32,
         return_len: *mut u32,
     ) -> i32;
+    fn NtQuerySystemInformation(
+        info_class: u32,
+        info: *mut core::ffi::c_void,
+        info_len: u32,
+        return_len: *mut u32,
+    ) -> i32;
+}
+
+/// Prefix of Windows' `SYSTEM_PROCESS_INFORMATION` matching `SystemProcessInformation`
+/// (class 5). `working_set_private_size` holds Private Working Set bytes, the
+/// same metric Windows Task Manager shows in its default Memory column.
+#[repr(C)]
+struct SystemProcessInformation {
+    next_entry_offset: u32,
+    number_of_threads: u32,
+    working_set_private_size: i64,
+    _reserved1: [u8; 40],
+    image_name: windows_sys::Win32::Foundation::UNICODE_STRING,
+    base_priority: i32,
+    unique_process_id: windows_sys::Win32::Foundation::HANDLE,
+}
+
+/// Snapshot Private Working Set bytes for every running process in one syscall.
+/// Private Working Set counts only resident pages exclusive to each process, so
+/// summing across a process tree does not double-count shared DLL pages.
+pub(crate) fn private_working_sets() -> std::collections::HashMap<u32, u64> {
+    const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+    const INITIAL_BYTES: usize = 512 * 1024;
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+    const MAX_ATTEMPTS: usize = 4;
+
+    let mut out = std::collections::HashMap::new();
+    let mut cap_bytes = INITIAL_BYTES;
+    // `Vec<u64>` guarantees 8-byte alignment for `SystemProcessInformation`.
+    let mut buffer = vec![0u64; cap_bytes.div_ceil(std::mem::size_of::<u64>())];
+    let mut ok = false;
+
+    for _ in 0..MAX_ATTEMPTS {
+        let buf_bytes = buffer.len() * std::mem::size_of::<u64>();
+        let mut needed = 0u32;
+        // SAFETY: `buffer` is writable for `buf_bytes` bytes and `needed` is a valid out pointer.
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SYSTEM_PROCESS_INFORMATION_CLASS,
+                buffer.as_mut_ptr().cast(),
+                buf_bytes as u32,
+                &mut needed,
+            )
+        };
+        if status == 0 {
+            ok = true;
+            break;
+        }
+        if status != STATUS_INFO_LENGTH_MISMATCH {
+            return out;
+        }
+        let next_bytes = (needed as usize)
+            .saturating_add(64 * 1024)
+            .max(cap_bytes.saturating_mul(2))
+            .min(MAX_BYTES);
+        if next_bytes <= buf_bytes {
+            return out;
+        }
+        cap_bytes = next_bytes;
+        buffer.resize(cap_bytes.div_ceil(std::mem::size_of::<u64>()), 0);
+    }
+    if !ok {
+        return out;
+    }
+
+    let base = buffer.as_ptr().cast::<u8>();
+    let buf_bytes = buffer.len() * std::mem::size_of::<u64>();
+    let entry_size = std::mem::size_of::<SystemProcessInformation>();
+    let entry_align = std::mem::align_of::<SystemProcessInformation>();
+    let mut offset = 0usize;
+
+    loop {
+        let Some(end) = offset.checked_add(entry_size) else {
+            break;
+        };
+        if end > buf_bytes || offset % entry_align != 0 {
+            break;
+        }
+        // SAFETY: `offset..end` is within `buffer` and properly aligned.
+        let entry = unsafe { &*base.add(offset).cast::<SystemProcessInformation>() };
+        let pid = entry.unique_process_id as usize as u32;
+        if pid != 0 && entry.working_set_private_size >= 0 {
+            out.insert(pid, entry.working_set_private_size as u64);
+        }
+        if entry.next_entry_offset == 0 {
+            break;
+        }
+        let Some(next) = offset.checked_add(entry.next_entry_offset as usize) else {
+            break;
+        };
+        if next <= offset || next >= buf_bytes {
+            break;
+        }
+        offset = next;
+    }
+    out
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1517,5 +1619,28 @@ mod tests {
             raw[i] = c;
         }
         assert_eq!(exe_name(&raw), "cmd.exe");
+    }
+
+    #[test]
+    fn system_process_information_layout_and_private_working_set() {
+        assert_eq!(
+            std::mem::offset_of!(SystemProcessInformation, working_set_private_size),
+            8
+        );
+        let expected_pid_offset = if cfg!(target_pointer_width = "64") {
+            80
+        } else {
+            68
+        };
+        assert_eq!(
+            std::mem::offset_of!(SystemProcessInformation, unique_process_id),
+            expected_pid_offset
+        );
+        let mem = private_working_sets();
+        let own = mem
+            .get(&std::process::id())
+            .copied()
+            .expect("current process should have Private Working Set entry");
+        assert!(own > 0, "expected positive Private Working Set, got {own}");
     }
 }

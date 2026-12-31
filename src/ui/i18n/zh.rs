@@ -1149,6 +1149,8 @@ pub fn translate_zh(key: L10nKey) -> Option<&'static str> {
         L10nKey::PanelTurnAltScreenNow => "全屏程序占着此窗格，没有 scrollback 可跳回。",
         L10nKey::PanelTurnNoScrollback => "这一轮画在 alt screen 上，scrollback 里没有留下它。",
         L10nKey::PanelProcessesSubtitle => "进程",
+        L10nKey::PanelProcessesTotalMemoryTooltip => "此窗格进程树占用的总物理内存",
+        L10nKey::PanelProcessMemoryTooltip => "此进程占用的物理内存",
         L10nKey::PanelPortsSubtitle => "端口",
         L10nKey::PanelShell => "shell",
         L10nKey::PanelSsh => "ssh",

@@ -1665,17 +1665,67 @@ impl HittyApp {
     }
 
     fn procs_section(&self, pane_id: Option<u64>, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let procs = &self.procs(pane_id)?.procs;
+        use crate::daemon::protocol::format_memory_bytes;
+
+        let pane_procs = self.procs(pane_id)?;
+        let procs = &pane_procs.procs;
         if procs.len() < 2 {
             return None;
         }
+        let total_memory = pane_procs.total_memory_bytes.or_else(|| {
+            let mut sum = 0u64;
+            let mut any = false;
+            for bytes in procs.iter().filter_map(|p| p.memory_bytes) {
+                sum = sum.saturating_add(bytes);
+                any = true;
+            }
+            any.then_some(sum)
+        });
         let mono = cx.theme().mono_font_family.clone();
+        let total_badge = total_memory.map(|bytes| {
+            let tip = t(L10nKey::PanelProcessesTotalMemoryTooltip);
+            div()
+                .id("panel-procs-total-memory")
+                .debug_selector(|| "panel-procs-total-memory".into())
+                .flex_none()
+                .whitespace_nowrap()
+                .pr(px(crate::ui::app::TILE_PAD))
+                .py(px(4.))
+                .text_size(rems(META_MONO))
+                .font_family(mono.clone())
+                .text_color(cx.theme().muted_foreground.opacity(0.85))
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tip).build(window, cx)
+                })
+                .child(format_memory_bytes(bytes))
+                .into_any_element()
+        });
         let mut list = v_flex().px(px(CONTENT_INSET)).py(px(1.)).gap(px(2.));
-        for p in procs {
+        for (i, p) in procs.iter().enumerate() {
+            let mem = p.memory_bytes.map(|bytes| {
+                let tip = t(L10nKey::PanelProcessMemoryTooltip);
+                let color = if p.foreground {
+                    cx.theme().foreground.opacity(0.85)
+                } else {
+                    cx.theme().muted_foreground
+                };
+                div()
+                    .id(("panel-proc-mem", i))
+                    .debug_selector(move || format!("panel-proc-mem-{i}"))
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(rems(META_MONO))
+                    .font_family(mono.clone())
+                    .text_color(color)
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tip).build(window, cx)
+                    })
+                    .child(format_memory_bytes(bytes))
+            });
             list = list.child(
                 h_flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(6.))
                     .child(
                         div()
                             .flex_1()
@@ -1696,6 +1746,7 @@ impl HittyApp {
                             .when(!p.foreground, |d| d.text_color(cx.theme().muted_foreground))
                             .child(p.name.clone()),
                     )
+                    .children(mem)
                     .child(info_chip(
                         &p.pid.to_string(),
                         cx.theme().accent,
@@ -1706,7 +1757,12 @@ impl HittyApp {
         }
         Some(
             v_flex()
-                .child(self.panel_subtitle(t(L10nKey::PanelProcessesSubtitle), true, None, cx))
+                .child(self.panel_subtitle(
+                    t(L10nKey::PanelProcessesSubtitle),
+                    true,
+                    total_badge,
+                    cx,
+                ))
                 .child(list)
                 .into_any_element(),
         )
@@ -2371,5 +2427,94 @@ mod tests {
             info.new_tab,
             Some(super::NewTabTarget::WorkspaceCwd(path)) if path == expected
         ));
+    }
+
+    #[gpui::test]
+    fn info_panel_renders_process_memory_and_hides_when_absent(cx: &mut gpui::TestAppContext) {
+        use crate::core::config::RightPanelTab;
+        use crate::daemon::protocol::{PaneProcs, ProcEntry};
+        use crate::ui::{
+            app::{Tab, test_window},
+            pane::{Pane, PaneSlot},
+        };
+
+        let (app, mut vcx) = test_window::harness(cx);
+        let pane_id = app.update_in(&mut vcx, |app, window, cx| {
+            let (view, _stream) = crate::terminal::view::quiet_test_pane(7, window, cx);
+            let pane_id = view.read(cx).pane_id;
+            app.tabs.push(Tab::new(Pane::leaf(PaneSlot::Ready(view))));
+            app.active = app.tabs.len() - 1;
+            app.right_panel_visible = true;
+            app.right_panel_tab = RightPanelTab::Info;
+            app.right_panel.procs_pane = Some(pane_id);
+            app.right_panel.procs_loading = true;
+            app.right_panel.procs = Some(PaneProcs {
+                procs: vec![
+                    ProcEntry {
+                        pid: 100,
+                        name: "cmd.exe".into(),
+                        depth: 0,
+                        foreground: false,
+                        memory_bytes: Some(4 * 1024 * 1024),
+                    },
+                    ProcEntry {
+                        pid: 200,
+                        name: "python.exe".into(),
+                        depth: 1,
+                        foreground: true,
+                        memory_bytes: Some(32 * 1024 * 1024),
+                    },
+                ],
+                ports: Vec::new(),
+                total_memory_bytes: Some(36 * 1024 * 1024),
+            });
+            cx.notify();
+            pane_id
+        });
+        vcx.run_until_parked();
+
+        assert!(
+            vcx.debug_bounds("panel-procs-total-memory")
+                .is_some_and(|b| b.size.width.as_f32() > 0.),
+            "total memory readout should render in Processes header"
+        );
+        for selector in ["panel-proc-mem-0", "panel-proc-mem-1"] {
+            assert!(
+                vcx.debug_bounds(selector)
+                    .is_some_and(|b| b.size.width.as_f32() > 0.),
+                "{selector} should render beside its PID chip"
+            );
+        }
+
+        // Legacy remote daemons omit memory fields; hide memory readouts cleanly.
+        app.update_in(&mut vcx, |app, _, cx| {
+            app.right_panel.procs_pane = Some(pane_id);
+            app.right_panel.procs = Some(PaneProcs {
+                procs: vec![
+                    ProcEntry {
+                        pid: 100,
+                        name: "sh".into(),
+                        depth: 0,
+                        foreground: false,
+                        memory_bytes: None,
+                    },
+                    ProcEntry {
+                        pid: 200,
+                        name: "vim".into(),
+                        depth: 1,
+                        foreground: true,
+                        memory_bytes: None,
+                    },
+                ],
+                ports: Vec::new(),
+                total_memory_bytes: None,
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+
+        assert!(vcx.debug_bounds("panel-procs-total-memory").is_none());
+        assert!(vcx.debug_bounds("panel-proc-mem-0").is_none());
+        assert!(vcx.debug_bounds("panel-proc-mem-1").is_none());
     }
 }

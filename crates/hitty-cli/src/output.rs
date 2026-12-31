@@ -240,18 +240,43 @@ pub fn procs_tables(procs: &PaneProcs) -> String {
     if procs.procs.is_empty() && procs.ports.is_empty() {
         return "nothing running in this pane\n".to_string();
     }
-    let rows: Vec<Vec<String>> = procs
-        .procs
-        .iter()
-        .map(|p| {
-            vec![
-                p.pid.to_string(),
-                format!("{}{}", "  ".repeat(p.depth as usize), p.name),
-                if p.foreground { "*" } else { "" }.to_string(),
-            ]
-        })
-        .collect();
-    let mut out = table(&["PID", "NAME", "FG"], &rows);
+    let show_memory = procs.procs.iter().any(|p| p.memory_bytes.is_some());
+    let mut out = if show_memory {
+        let rows: Vec<Vec<String>> = procs
+            .procs
+            .iter()
+            .map(|p| {
+                vec![
+                    p.pid.to_string(),
+                    format!("{}{}", "  ".repeat(p.depth as usize), p.name),
+                    p.memory_bytes
+                        .map(hitty_core::daemon::protocol::format_memory_bytes)
+                        .unwrap_or_else(|| "-".to_string()),
+                    if p.foreground { "*" } else { "" }.to_string(),
+                ]
+            })
+            .collect();
+        table(&["PID", "NAME", "MEM", "FG"], &rows)
+    } else {
+        let rows: Vec<Vec<String>> = procs
+            .procs
+            .iter()
+            .map(|p| {
+                vec![
+                    p.pid.to_string(),
+                    format!("{}{}", "  ".repeat(p.depth as usize), p.name),
+                    if p.foreground { "*" } else { "" }.to_string(),
+                ]
+            })
+            .collect();
+        table(&["PID", "NAME", "FG"], &rows)
+    };
+    if let Some(total) = procs.total_memory_bytes {
+        out.push_str(&format!(
+            "total memory: {}\n",
+            hitty_core::daemon::protocol::format_memory_bytes(total)
+        ));
+    }
     if !procs.ports.is_empty() {
         out.push('\n');
         let rows: Vec<Vec<String>> = procs
@@ -541,12 +566,14 @@ mod tests {
                     name: "pwsh".into(),
                     depth: 0,
                     foreground: false,
+                    memory_bytes: None,
                 },
                 ProcEntry {
                     pid: 200,
                     name: "cargo".into(),
                     depth: 1,
                     foreground: true,
+                    memory_bytes: None,
                 },
             ],
             ports: vec![PortEntry {
@@ -555,6 +582,7 @@ mod tests {
                 addr: "*".into(),
                 name: "node".into(),
             }],
+            total_memory_bytes: None,
         };
         let rendered = procs_tables(&procs);
         assert!(
@@ -565,6 +593,36 @@ mod tests {
             rendered.contains('*'),
             "the foreground process is marked: {rendered}"
         );
+        assert!(!rendered.contains("MEM"), "{rendered}");
         assert!(rendered.contains("3000"), "{rendered}");
+    }
+
+    #[test]
+    fn procs_render_memory_column_and_total_when_present() {
+        let procs = PaneProcs {
+            procs: vec![
+                ProcEntry {
+                    pid: 100,
+                    name: "cmd.exe".into(),
+                    depth: 0,
+                    foreground: false,
+                    memory_bytes: Some(4 * 1024 * 1024),
+                },
+                ProcEntry {
+                    pid: 200,
+                    name: "python.exe".into(),
+                    depth: 1,
+                    foreground: true,
+                    memory_bytes: Some(32 * 1024 * 1024),
+                },
+            ],
+            ports: Vec::new(),
+            total_memory_bytes: Some(36 * 1024 * 1024),
+        };
+        let rendered = procs_tables(&procs);
+        assert!(rendered.contains("MEM"), "{rendered}");
+        assert!(rendered.contains("4.0 MB"), "{rendered}");
+        assert!(rendered.contains("32 MB"), "{rendered}");
+        assert!(rendered.contains("total memory: 36 MB"), "{rendered}");
     }
 }

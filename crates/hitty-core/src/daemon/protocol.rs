@@ -443,6 +443,10 @@ pub struct ProcEntry {
     pub depth: u8,
     #[serde(default)]
     pub foreground: bool,
+    /// Real physical memory used by this process, when reported by the daemon
+    /// (Windows Private Working Set, Linux PSS/RSS, macOS Physical Footprint).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -489,6 +493,47 @@ impl PortEntry {
 pub struct PaneProcs {
     pub procs: Vec<ProcEntry>,
     pub ports: Vec<PortEntry>,
+    /// Total physical memory across the entire reachable process subtree
+    /// (including descendants beyond the display cap), when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_memory_bytes: Option<u64>,
+}
+
+/// Format a physical memory size in compact binary units (1024-based) matching
+/// Task Manager and Activity Monitor, promoting values across boundaries so
+/// rounding never emits `1024 KB`, `1024 MB`, or `10.0 MB`.
+pub fn format_memory_bytes(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    const GIB: u64 = 1024 * MIB;
+
+    if bytes < KIB {
+        return format!("{bytes} B");
+    }
+    if bytes < MIB {
+        let kb = (bytes + KIB / 2) / KIB;
+        if kb >= KIB {
+            return "1.0 MB".to_string();
+        }
+        return format!("{kb} KB");
+    }
+    if bytes < GIB {
+        let mb = bytes as f64 / MIB as f64;
+        if (mb * 10.0).round() < 100.0 {
+            return format!("{mb:.1} MB");
+        }
+        let rounded = mb.round();
+        if rounded < 1024.0 {
+            return format!("{rounded:.0} MB");
+        }
+        return "1.00 GB".to_string();
+    }
+    let gb = bytes as f64 / GIB as f64;
+    if (gb * 100.0).round() < 1000.0 {
+        format!("{gb:.2} GB")
+    } else {
+        format!("{gb:.1} GB")
+    }
 }
 
 fn default_term() -> String {
@@ -2630,5 +2675,54 @@ mod tests {
             !v.has_feature(crate::daemon::control::feature::CONTROL),
             "the session daemon must not advertise a dialect it cannot serve"
         );
+    }
+
+    #[test]
+    fn format_memory_bytes_promotes_cleanly_at_unit_boundaries() {
+        const KIB: u64 = 1024;
+        const MIB: u64 = 1024 * KIB;
+        const GIB: u64 = 1024 * MIB;
+
+        assert_eq!(format_memory_bytes(0), "0 B");
+        assert_eq!(format_memory_bytes(512), "512 B");
+        assert_eq!(format_memory_bytes(KIB), "1 KB");
+        assert_eq!(format_memory_bytes(1536), "2 KB");
+        assert_eq!(format_memory_bytes(MIB - 1), "1.0 MB");
+        assert_eq!(format_memory_bytes(MIB), "1.0 MB");
+        assert_eq!(format_memory_bytes((9.9 * MIB as f64) as u64), "9.9 MB");
+        assert_eq!(format_memory_bytes((9.96 * MIB as f64) as u64), "10 MB");
+        assert_eq!(format_memory_bytes(128 * MIB), "128 MB");
+        assert_eq!(format_memory_bytes(GIB - 1), "1.00 GB");
+        assert_eq!(format_memory_bytes(GIB), "1.00 GB");
+        assert_eq!(format_memory_bytes((9.994 * GIB as f64) as u64), "9.99 GB");
+        assert_eq!(format_memory_bytes((9.996 * GIB as f64) as u64), "10.0 GB");
+        assert_eq!(format_memory_bytes(12 * GIB), "12.0 GB");
+    }
+
+    #[test]
+    fn pane_procs_memory_fields_round_trip_and_default_when_omitted() {
+        let legacy =
+            br#"{"procs":[{"pid":10,"name":"sh","depth":0,"foreground":true}],"ports":[]}"#;
+        let decoded: PaneProcs = serde_json::from_slice(legacy).unwrap();
+        assert_eq!(decoded.total_memory_bytes, None);
+        assert_eq!(decoded.procs[0].memory_bytes, None);
+        let reencoded = serde_json::to_string(&decoded).unwrap();
+        assert!(!reencoded.contains("memory_bytes"));
+        assert!(!reencoded.contains("total_memory_bytes"));
+
+        let modern = PaneProcs {
+            procs: vec![ProcEntry {
+                pid: 10,
+                name: "node".into(),
+                depth: 0,
+                foreground: true,
+                memory_bytes: Some(42 * 1024 * 1024),
+            }],
+            ports: Vec::new(),
+            total_memory_bytes: Some(42 * 1024 * 1024),
+        };
+        let json = serde_json::to_vec(&modern).unwrap();
+        let back: PaneProcs = serde_json::from_slice(&json).unwrap();
+        assert_eq!(back, modern);
     }
 }
