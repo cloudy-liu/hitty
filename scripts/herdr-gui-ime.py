@@ -47,7 +47,7 @@ class Input(ctypes.Structure):
 USER32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
 
 
-def run(driver):
+def run(driver, *, move_pointer=True):
     hwnd, pid = driver.hwnd, driver.process.pid
     owner = wintypes.DWORD()
     thread = USER32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
@@ -104,7 +104,8 @@ def run(driver):
     try:
         USER32.SetForegroundWindow(hwnd)
         focus_is_owned()
-        USER32.SetCursorPos(0, 0)
+        if move_pointer:
+            USER32.SetCursorPos(0, 0)
         USER32.SendMessageW(hwnd, 0x0050, 0, chinese)  # Select an installed layout, not IME text.
         assert USER32.GetKeyboardLayout(thread) & 0xFFFF == 0x0804
         context = IMM32.ImmGetContext(hwnd)
@@ -140,8 +141,7 @@ def run(driver):
         return {"status": "passed", "method": "Windows SendInput physical scan codes",
                 "installed_layout": hex(chinese), "original_layout": hex(original_layout),
                 "keys": "zhongwen, Space (candidate confirmation), Enter (submit)",
-                "composition_samples": samples, "output": "GUI_IME_中文_73196",
-                "fallback_reason": "normal native UI bridge unavailable (os error 2 / Transport closed)"}
+                "composition_samples": samples, "output": "GUI_IME_中文_73196"}
     finally:
         if USER32.GetForegroundWindow() == hwnd and toggled_shift:
             keys(0x10)
@@ -150,6 +150,7 @@ def run(driver):
                 IMM32.ImmSetOpenStatus(context, original_open)
             IMM32.ImmReleaseContext(hwnd, context)
         USER32.SendMessageW(hwnd, 0x0050, 0, original_layout)
-        USER32.SetCursorPos(cursor.x, cursor.y)
+        if move_pointer:
+            USER32.SetCursorPos(cursor.x, cursor.y)
         if foreground and USER32.IsWindow(foreground):
             USER32.SetForegroundWindow(foreground)

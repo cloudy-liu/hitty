@@ -179,6 +179,9 @@ pub(crate) fn run(path: &std::ffi::OsStr) {
             crate::ui::windows::WindowRegistry::init(cx);
             crate::ui::presets::load_registry(cx);
             crate::ui::keymap::init(cx);
+            // Match normal GUI startup. A Core pane waits for its reservation
+            // to reach the daemon's workspace tree before creating a terminal.
+            crate::ui::local_link::LocalLink::install(cx);
             let mut owner = None;
             let handle = cx.open_window(WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(40.), px(40.)), size(px(1100.), px(700.))))),
