@@ -999,7 +999,7 @@ impl HittyApp {
 
     pub(crate) fn window_chrome(
         &self,
-        _window: &Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let panel_open = self.right_panel_open(cx);
@@ -1009,6 +1009,20 @@ impl HittyApp {
             .gap(px(2.))
             .pr(px(tile_trailing_inset()))
             .when(!cfg!(target_os = "macos"), |this| this.pr_1())
+            .when(hitty_core::preview::ENABLED, |row| {
+                let label = if window.viewport_size().width >= px(960.) {
+                    crate::ui::app::preview_label()
+                } else {
+                    "Preview".to_string()
+                };
+                row.child(
+                    div()
+                        .mr(px(8.))
+                        .text_size(px(12.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "titlebar-right-panel".into())

@@ -41,15 +41,16 @@ def main():
     number, dot, patch = preview.partition(".")
     build = f"hc{number.zfill(3)}{dot}{patch}"
     os.chdir(ROOT)
-    env = os.environ | {"CARGO_PROFILE_RELEASE_LTO": "false",
+    rev = subprocess.check_output(["git", "rev-parse", "--short=10", "HEAD"], text=True).strip()
+    if subprocess.check_output(["git", "status", "--porcelain"]):
+        rev += "-local"
+    env = os.environ | {"HITTY_PREVIEW_LABEL": f"Hitty Preview {preview} | {rev}",
+                        "CARGO_PROFILE_RELEASE_LTO": "false",
                         "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "32",
                         "CARGO_PROFILE_RELEASE_OPT_LEVEL": "1"}
     subprocess.run(["cargo", "build", "--release", "--locked", "--features", "portable-preview",
-                    "-j", "12"], check=True, env=env)
+                    "-j", str(min(12, os.cpu_count() or 2))], check=True, env=env)
     version, data = runtime()
-    rev = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
-    if subprocess.check_output(["git", "status", "--porcelain"]):
-        rev += "-local"
     path = ROOT / "target" / f"{PREFIX}-{build}-{rev}-windows-x64.zip"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as out:
         out.write(BUILD / "Hitty-Preview.exe", f"{PREFIX}/Hitty-Preview.exe")
@@ -78,8 +79,21 @@ def main():
 这不是沙箱，命令仍可修改个人文件和 Git 仓库，请先用测试目录。
 关闭窗口后终端可能继续运行。移除前先保存工作，退出终端和托盘程序。
 """.encode("utf-8-sig"))
+    with zipfile.ZipFile(path) as bundle:
+        if bundle.testzip() is not None:
+            raise ValueError("Corrupt Preview ZIP")
+        manifest = bundle.read(f"{PREFIX}/build.json")
+        with zipfile.ZipFile(io.BytesIO(data)) as hc:
+            for name in hc.namelist():
+                packaged = f"{PREFIX}/runtimes/herdr-core/{version}/{name}"
+                if not name.endswith("/") and bundle.read(packaged) != hc.read(name):
+                    raise ValueError(f"Packaged runtime mismatch: {name}")
+    path.with_suffix(".json").write_bytes(manifest)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     path.with_suffix(".zip.sha256").write_text(f"{digest}  {path.name}\n", encoding="ascii")
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as stream:
+            print(f"artifact={path.stem}", file=stream)
     print(path, digest)
 
 
