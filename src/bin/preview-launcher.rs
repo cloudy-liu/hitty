@@ -14,6 +14,9 @@ fn launch() -> io::Result<()> {
     for file in [
         &app,
         &root.join("app/hitty.exe"),
+        &root.join("app/hitty-server.exe"),
+        &root.join("app/conpty.dll"),
+        &root.join("app/OpenConsole.exe"),
         &runtime.join("herdr-core.exe"),
         &runtime.join("conpty/conpty.dll"),
         &runtime.join("conpty/x64/OpenConsole.exe"),

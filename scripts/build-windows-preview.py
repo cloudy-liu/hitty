@@ -77,7 +77,15 @@ def main():
 在本目录的 PowerShell 执行 .\\app\\hitty.exe pane ls --all --json 查看实际引擎。
 本版关闭正式更新、全局 CLI 安装和全局 Agent Hook 修改。请自行准备 Shell 和 Agent。
 这不是沙箱，命令仍可修改个人文件和 Git 仓库，请先用测试目录。
-关闭窗口后终端可能继续运行。移除前先保存工作，退出终端和托盘程序。
+关闭窗口后终端可能继续运行。彻底退出前请保存工作，再从托盘退出。
+连接中断时，请等原终端重新连接。失败的输入不会自动重发，请先检查执行结果。
+Core 服务退出会结束原 Shell。保存重要内容后再退出或升级，重开时请新建终端。
+
+升级与回退
+1. 退出旧版，保留旧文件夹，把新版完整解压到另一个可写目录。
+2. 可选：首次启动前将旧版 data/config/config.json 复制到新版相同位置。
+   请勿复制运行中的 data、状态文件或单独替换 herdr-core.exe。
+3. 如需回退，先从托盘退出新版，再打开原文件夹中的 Hitty-Preview.exe。
 """.encode("utf-8-sig"))
     with zipfile.ZipFile(path) as bundle:
         if bundle.testzip() is not None:
