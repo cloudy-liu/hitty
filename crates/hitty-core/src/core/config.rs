@@ -170,11 +170,9 @@ pub struct Config {
     #[serde(default = "default_prefix")]
     pub prefix: String,
     pub shell: Option<ShellConfig>,
-    /// Which engine hosts a new local pane's PTY: `None`/`"native"` opens it
-    /// in the daemon (default), `"herdr-core"` hosts it in a Herdr core over
-    /// `hc` (spike, cloudy-liu/hitty#23). `HITTY_PANE_ENGINE` overrides this
-    /// for development and tests.
-    #[serde(default, deserialize_with = "de_lenient")]
+    /// An omitted engine inherits Config::default (Core in portable
+    /// Preview, Native otherwise). Keep explicit selections on upgrade.
+    #[serde(deserialize_with = "de_lenient")]
     pub pane_engine: Option<String>,
     /// Lenient on purpose: this is a hand-edited key with a nested shape, and a
     /// typo in one entry must not fail the whole `Config` and hand the user
@@ -1503,6 +1501,18 @@ where
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shell_only_profiles_inherit_the_build_engine_and_preserve_explicit_choices() {
+        let profile: super::Config =
+            serde_json::from_str(r#"{"shell":{"program":"cmd.exe","args":["/d"]}}"#).unwrap();
+        assert_eq!(profile.pane_engine, super::Config::default().pane_engine);
+        for engine in ["native", "herdr-core"] {
+            let profile: super::Config =
+                serde_json::from_value(serde_json::json!({"pane_engine":engine})).unwrap();
+            assert_eq!(profile.pane_engine.as_deref(), Some(engine));
+        }
+    }
+
     #[test]
     fn binary_preview_notice_defaults_on_and_preserves_opt_out() {
         let mut config: super::Config = serde_json::from_str("{}").unwrap();
