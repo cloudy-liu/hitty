@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       preview:
-        description: Preview number (e.g. 02 or 02.1)
-        default: '02'
+        description: Preview number (e.g. 06 or 06.1)
+        default: '06'
         required: true
         type: string
 
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 60
     env:
       PYTHONUTF8: '1'
-      PREVIEW: ${{ inputs.preview || '02' }}
+      PREVIEW: ${{ inputs.preview || '06' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

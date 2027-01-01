@@ -10,7 +10,7 @@ To build locally on Windows x64 with the normal Hitty build prerequisites
 and Python 3, run the following from the repository root.
 
 ```powershell
-python scripts/build-windows-preview.py --preview 02
+python scripts/build-windows-preview.py --preview 06
 ```
 
 Use the ZIP, JSON manifest and SHA-256 file in `target`. A revision ending
