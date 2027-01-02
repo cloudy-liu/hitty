@@ -1069,7 +1069,7 @@ fn wait(args: WaitArgs, ctx: &Context, backend: &mut dyn Backend) -> Result<Outc
                     .unwrap_or_default(),
                 entry.as_ref().map(|e| &e.state),
             ),
-            None => entry.as_ref().map(|e| e.state.status),
+            None => entry.as_ref().and_then(|e| e.state.reported_status()),
         };
         let mut current = match standing {
             Some(status) => match status {
@@ -1287,12 +1287,22 @@ fn agents(backend: &mut dyn Backend) -> Result<Outcome> {
                 .as_ref()
                 .map(|machine| agent_hook_diagnostics(&states, machine, backend))
                 .unwrap_or_default();
-            let mut displayed = states.clone();
+            let mut displayed: Vec<(
+                hitty_core::daemon::control::PaneAgentState,
+                Option<hitty_core::core::cli_agent::AgentStatus>,
+            )> = states
+                .iter()
+                .cloned()
+                .map(|s| {
+                    let status = s.state.reported_status();
+                    (s, status)
+                })
+                .collect();
             let mut json = json!({ "agents": serde_json::to_value(&states)? });
             // A survey, not a mailbox: every agent's whole last answer would
             // bury the statuses a caller ran this to see. `wait` and `ask`
             // hand over the one answer that was asked for.
-            for (agent, state) in json["agents"]
+            for (agent, (state, shown_status)) in json["agents"]
                 .as_array_mut()
                 .into_iter()
                 .flatten()
@@ -1320,9 +1330,7 @@ fn agents(backend: &mut dyn Backend) -> Result<Outcome> {
                             serde_json::to_value(status.map(|s| s.name()))?,
                         );
                         fields.insert("runtime".into(), serde_json::to_value(&record.runtime)?);
-                        if let Some(status) = status {
-                            state.state.status = status;
-                        }
+                        *shown_status = status;
                     }
                 }
             }
@@ -1418,7 +1426,10 @@ fn agent_hook_diagnostics(
 }
 
 fn agents_human(
-    states: &[hitty_core::daemon::control::PaneAgentState],
+    states: &[(
+        hitty_core::daemon::control::PaneAgentState,
+        Option<hitty_core::core::cli_agent::AgentStatus>,
+    )],
     diagnostics: &[AgentHookDiagnostic],
 ) -> String {
     if diagnostics.is_empty() {

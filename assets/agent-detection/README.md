@@ -21,6 +21,10 @@ upstream rules with the same priorities and detection regions.
 active-task marker and trailing padding in terminal grid rows, both missed by
 the pinned upstream rule. The upstream manifest remains byte-for-byte intact.
 
+`extensions/qodercli.toml` marks Qoder's startup `Initializing...` banner as
+working only while it sits directly above the input box, and adds positive
+`ready_prompt` idle evidence once the input box and shortcuts footer render.
+
 Check the complete set offline with Python 3.11 or newer:
 
 ```sh

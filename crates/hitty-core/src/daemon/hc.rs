@@ -1535,9 +1535,10 @@ impl Session {
         )?;
         let reply_turn = reply.get("turn").and_then(Value::as_u64);
         let reply_started = reply.get("started").and_then(Value::as_bool);
-        let advanced_during_send = reply_turn
-            .zip(terminal.turn)
-            .is_some_and(|(after, before)| after > before);
+        let advanced_during_send = terminal.status.is_some()
+            && reply_turn
+                .zip(terminal.turn)
+                .is_some_and(|(after, before)| after > before);
         let started = reply_started.or_else(|| advanced_during_send.then_some(true));
         let turn = reply_turn.or(terminal.turn);
         Ok(PromptSendResult {
@@ -2615,6 +2616,65 @@ pub(crate) mod tests {
         let sent = run_prompt_with_fake_core(Some(4), json!({"status": "working", "turn": 5}));
         assert_eq!(sent.turn, Some(5));
         assert_eq!(sent.started, Some(true));
+    }
+
+    #[test]
+    fn prompt_does_not_mark_started_on_boot_turn_from_unreported_terminal() {
+        let (read, write, mut fake_read, mut fake_write) = transport();
+        let mut original = terminal_doc_with_owner(7);
+        original["status"] = Value::Null;
+        original["turn"] = json!(0);
+        let attached = original.clone();
+        let fake = std::thread::spawn(move || {
+            read_json_line(&mut fake_read);
+            write_line_reply(
+                &mut fake_write,
+                0,
+                hello_reply(GENERATION, "0.1.21", &full_methods())["result"].clone(),
+            );
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let attach: Value = serde_json::from_slice(&payload).unwrap();
+            write_json_reply(
+                &mut fake_write,
+                attach["id"].as_u64().unwrap(),
+                json!({"channel":7, "terminal":attached}),
+            );
+            let (channel, kind, _) = read_frame(&mut fake_read);
+            assert_eq!((channel, kind), (7, CREDIT));
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let get: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(get["method"], "terminal.get");
+            write_json_reply(&mut fake_write, get["id"].as_u64().unwrap(), attached);
+
+            let (_, _, payload) = read_frame(&mut fake_read);
+            let send: Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(send["method"], "terminal.send");
+            write_json_reply(
+                &mut fake_write,
+                send["id"].as_u64().unwrap(),
+                json!({"status": "idle", "turn": 1}),
+            );
+        });
+        let core = Core::from_transport(read, write, None).unwrap();
+        let (session, _reader) = Session::attach(
+            core,
+            &parse_terminal(&original).unwrap(),
+            WinSize {
+                cols: 80,
+                rows: 24,
+                cell_w: 8,
+                cell_h: 16,
+            },
+            0,
+        )
+        .unwrap();
+        let sent = session
+            .prompt("check status".into(), "hitty-prompt-req1".into())
+            .unwrap();
+        fake.join().unwrap();
+        assert_eq!(sent.turn, Some(1));
+        assert_eq!(sent.started, None);
     }
 
     fn terminal_doc_with_owner(pane: u64) -> Value {

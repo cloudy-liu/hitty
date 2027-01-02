@@ -195,8 +195,16 @@ pub fn merge(
         Some(ScreenStatus {
             status,
             evidenced: false,
-        }) => hooked.or(status),
-        None => hook.map(|s| s.status),
+        }) => {
+            if hook.is_some_and(AgentSessionState::is_unstarted_placeholder)
+                && status == Some(AgentStatus::Idle)
+            {
+                None
+            } else {
+                hooked.or(status)
+            }
+        }
+        None => hook.and_then(AgentSessionState::reported_status),
     }
 }
 
@@ -593,6 +601,9 @@ fn compiled(agent: CLIAgent) -> Option<&'static CompiledManifest> {
                 )),
                 CLIAgent::Codex => Some(include_str!(
                     "../../../../assets/agent-detection/extensions/codex.toml"
+                )),
+                CLIAgent::QoderCLI | CLIAgent::QoderCLICn => Some(include_str!(
+                    "../../../../assets/agent-detection/extensions/qodercli.toml"
                 )),
                 _ => None,
             };
@@ -1038,7 +1049,16 @@ mod tests {
         for agent in [CLIAgent::QoderCLI, CLIAgent::QoderCLICn] {
             let idle = screen(agent, QODER_COMPOSER);
             assert_eq!(idle.state, ScreenState::Idle, "{agent:?}");
-            assert!(!idle.matched, "an idle Qoder is the fallback, not a rule");
+            assert!(
+                idle.matched && !idle.visible_idle,
+                "local extension matches Qoder's ready composer while keeping idle debounce"
+            );
+            let bare = screen(agent, "PS D:\\gh-prj\\hitty> qodercli\n");
+            assert_eq!(bare.state, ScreenState::Idle, "{agent:?}");
+            assert!(
+                !bare.matched,
+                "a bare shell echo before TUI paint stays unmatched"
+            );
 
             let working = screen(
                 agent,
@@ -1634,5 +1654,104 @@ mod tests {
     fn detection_text_skips_the_spacer_after_a_wide_glyph() {
         let term = term_with(2, "界x".as_bytes());
         assert!(detection_text(&term).starts_with("界x"));
+    }
+
+    #[test]
+    fn qoder_initializing_is_working_and_historical_initializing_stays_idle() {
+        let ready = concat!(
+            "                                              ? for shortcuts\n",
+            "──────────────────────────────────────────────────────────────\n",
+            " YOLO Alt+Q to Auto Mode         2 AGENTS.md files · 6 MCP    \n",
+            "──────────────────────────────────────────────────────────────\n",
+            " *   Type your message or @path/to/file                       \n",
+            "──────────────────────────────────────────────────────────────\n",
+            "D:/gh-prj/hitty | feat/info-process-memory | Kimi | max | 7%  \n",
+        );
+        let ready_reading = screen(CLIAgent::QoderCLI, ready);
+        assert_eq!(ready_reading.state, ScreenState::Idle);
+        assert!(ready_reading.matched && !ready_reading.visible_idle);
+
+        let initializing = concat!(
+            " ● Initializing... Prompts will be queued.                    \n",
+            "\n",
+            "                                              ? for shortcuts\n",
+            "──────────────────────────────────────────────────────────────\n",
+            " YOLO Alt+Q to Auto Mode                          6 MCP       \n",
+            "──────────────────────────────────────────────────────────────\n",
+            " *   Type your message or @path/to/file                       \n",
+            "──────────────────────────────────────────────────────────────\n",
+        );
+        let init_reading = screen(CLIAgent::QoderCLI, initializing);
+        assert_eq!(init_reading.state, ScreenState::Working);
+        assert!(init_reading.matched);
+
+        let initializing_with_footer = format!(
+            "{initializing}D:/gh-prj/hitty | feat/info-process-memory | Kimi | max | 0%  \n"
+        );
+        let init_footer_reading = screen(CLIAgent::QoderCLI, &initializing_with_footer);
+        assert_eq!(init_footer_reading.state, ScreenState::Working);
+        assert!(init_footer_reading.matched);
+
+        let finished_with_history = format!(
+            " ● Initializing... Prompts will be queued.                    \n\n\
+             > count local branches                                        \n\n\
+             Thinking                                                      \n\
+             ▪ 本地分支共 14 个。                                           \n\n\
+             {ready}"
+        );
+        let done_reading = screen(CLIAgent::QoderCLI, &finished_with_history);
+        assert_eq!(done_reading.state, ScreenState::Idle);
+        assert!(done_reading.matched && !done_reading.visible_idle);
+
+        let generating = format!(
+            " ● Initializing... Prompts will be queued.                    \n\n\
+             > count local branches                                        \n\n\
+             ⠋ Generating... (esc to cancel, 0s)           ? for shortcuts\n\
+             ──────────────────────────────────────────────────────────────\n\
+             YOLO Alt+Q to Auto Mode                           6 MCP       \n\
+             ──────────────────────────────────────────────────────────────\n\
+             *   Type your message or @path/to/file                        \n\
+             ──────────────────────────────────────────────────────────────\n"
+        );
+        assert_eq!(
+            screen(CLIAgent::QoderCLI, &generating).state,
+            ScreenState::Working
+        );
+    }
+
+    #[test]
+    fn unstarted_booting_agent_without_evidence_does_not_report_idle() {
+        let mut booting = AgentSessionState {
+            status: AgentStatus::Idle,
+            unstarted: true,
+            rich: false,
+            core: None,
+            ..AgentSessionState::default()
+        };
+        assert_eq!(merge(CLIAgent::QoderCLI, Some(&booting), None), None);
+        assert_eq!(
+            merge(
+                CLIAgent::QoderCLI,
+                Some(&booting),
+                unbacked(Some(AgentStatus::Idle))
+            ),
+            None
+        );
+        assert_eq!(
+            merge(
+                CLIAgent::QoderCLI,
+                Some(&booting),
+                evidenced(AgentStatus::Idle)
+            ),
+            Some(AgentStatus::Idle)
+        );
+        booting.core = Some(crate::core::cli_agent::CoreAgentReport {
+            state: "idle".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            merge(CLIAgent::QoderCLI, Some(&booting), None),
+            Some(AgentStatus::Idle)
+        );
     }
 }
