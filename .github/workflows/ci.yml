@@ -147,10 +147,12 @@ jobs:
         timeout-minutes: 20
         run: cargo test --locked --workspace --target ${{ matrix.target }}
 
-      - name: Check the portable shell profile default
+      - name: Check portable preview behavior
         if: runner.os == 'Windows' && github.base_ref == 'integration/herdr-core'
         timeout-minutes: 10
-        run: cargo test --locked -p hitty-core --features portable-preview --target ${{ matrix.target }} --lib shell_only_profiles_inherit
+        run: |
+          cargo test --locked -p hitty-core --features portable-preview --target ${{ matrix.target }} --lib shell_only_profiles_inherit
+          cargo test --locked -p hitty-cli --test codex_launcher --features hitty-core/portable-preview --target ${{ matrix.target }}
 
       - name: Test desktop updater
         timeout-minutes: 10

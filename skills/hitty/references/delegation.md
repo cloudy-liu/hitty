@@ -36,8 +36,9 @@ explicitly non-interactive work. A running process or visible splash screen is
 not proof that the agent can accept its first prompt.
 
 For a new hc pane, read the selected peer's `core.state` in
-`hitty peers --json`. If it is missing, use that peer's `runtime.terminal`
-to inspect its bound runtime:
+`hitty peers --json`. Do not invoke `hc` during ordinary pane collaboration;
+only if `core.state` is missing and you need a low-level runtime diagnostic,
+inspect that peer's `runtime.terminal` with:
 
 ```bash
 "$HITTY_HC_CLI" get "$TERMINAL"

@@ -18,9 +18,12 @@ mod testbed;
 use clap::Parser;
 
 fn main() -> std::process::ExitCode {
-    hitty_core::preview::initialize();
+    // A pane-local `hitty-agent-bin\codex.exe` wrapper lives in %TEMP% outside
+    // the Preview extraction root and needs the pane's inherited HITTY_PANE.
+    // Forward to the real Codex binary before Preview path/env checks run.
     #[cfg(windows)]
     hitty_core::daemon::codex_launch::run_if_launcher();
+    hitty_core::preview::initialize();
     if hitty_core::core::agent_hooks::try_run_from_args_os() {
         return std::process::ExitCode::SUCCESS;
     }

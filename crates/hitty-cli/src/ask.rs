@@ -273,10 +273,13 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
             let is_hc = scene
                 .record(pane)
                 .is_some_and(|r| r.runtime.engine == "herdr-core");
-            if !is_hc && standing.is_none() {
+            let booting = before
+                .as_ref()
+                .is_some_and(|b| b.state.is_unstarted_placeholder());
+            if standing.is_none() && (!is_hc || booting) {
                 bail!(
-                    "cannot confirm {name} is ready in pane %{pane} — inspect it with \
-                     `hitty capture %{pane} --plain` and check hooks with `hitty doctor`"
+                    "cannot confirm {name} is ready in pane %{pane} — it may still be starting; \
+                     inspect with `hitty peers --json` or `hitty capture %{pane} --plain`"
                 );
             }
         }
@@ -309,13 +312,20 @@ pub fn prompt(args: PromptArgs, ctx: &Context, backend: &mut dyn Backend) -> Res
         Err(err) => return Err(err),
     };
     if sent.engine == "herdr-core" && sent.started == Some(false) {
+        let mut human = format!(
+            "pane %{pane}: prompt did not start a new turn — inspect with \
+             `hitty capture %{pane} --plain`; do not resend automatically"
+        );
+        if message.len() > 800 || message.contains('\n') {
+            human.push_str(
+                " (large or multiline pastes can stay unsubmitted in the input box; \
+                 prefer passing long briefs via a file and a short prompt)",
+            );
+        }
         return Ok(Outcome::Exit(
             1,
             Report {
-                human: format!(
-                    "pane %{pane}: prompt did not start a new turn — inspect with \
-                     `hitty capture %{pane} --plain`; do not resend automatically"
-                ),
+                human,
                 json: json!({
                     "pane": pane,
                     "agent": agent_slug,
@@ -1802,5 +1812,132 @@ mod tests {
         assert_eq!(result["sent"], true, "{result}");
         assert_eq!(result["settled"], false, "{result}");
         assert_eq!(result["timed_out"], true, "{result}");
+    }
+
+    #[test]
+    fn peers_and_prompt_refuse_booting_unstarted_hc_qoder() {
+        let booting_state = || PaneAgentState {
+            pane_id: 52,
+            agent: Some(CLIAgent::QoderCLI),
+            state: AgentSessionState {
+                status: AgentStatus::Idle,
+                unstarted: true,
+                rich: false,
+                core: None,
+                ..Default::default()
+            },
+            reply: None,
+            turns: 0,
+        };
+
+        for capture in [Vec::new(), shows("PS D:\\gh-prj\\hitty> qodercli\n")] {
+            let mut backend = hc_qoder_backend();
+            backend.capture_segments = capture.clone();
+            backend
+                .replies
+                .push_back(ReplyOk::AgentStates(vec![booting_state()]));
+            let (code, peers_json) = json_of(run(&["peers", "--json"], &mut backend).unwrap());
+            assert_eq!(code, 0, "{peers_json}");
+            assert!(
+                peers_json["peers"][0]["status"].is_null(),
+                "booting unstarted hc qoder must not report idle: {peers_json}"
+            );
+
+            let mut agents_backend = hc_qoder_backend();
+            agents_backend.capture_segments = capture.clone();
+            agents_backend
+                .replies
+                .push_back(ReplyOk::AgentStates(vec![booting_state()]));
+            let Outcome::Report(agents_report) = run(&["agents"], &mut agents_backend).unwrap()
+            else {
+                panic!("expected report from agents");
+            };
+            assert!(
+                agents_report.json["agents"][0]["status"].is_null(),
+                "agents JSON must report null while booting: {}",
+                agents_report.json
+            );
+            assert!(
+                !agents_report.human.contains("idle"),
+                "agents table must not print idle while booting: {}",
+                agents_report.human
+            );
+
+            let mut prompt_backend = hc_qoder_backend();
+            prompt_backend.capture_segments = capture;
+            prompt_backend
+                .replies
+                .push_back(ReplyOk::AgentStates(vec![booting_state()]));
+            let err = run(&["prompt", "right", "hello"], &mut prompt_backend)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("still be starting"), "{err}");
+            assert!(
+                !prompt_backend
+                    .control_calls
+                    .iter()
+                    .any(|c| matches!(c, ControlRequest::AgentPrompt { .. }))
+            );
+        }
+
+        let initializing = concat!(
+            " ● Initializing... Prompts will be queued.\n",
+            "\n",
+            "                                              ? for shortcuts\n",
+            "──────────────────────────────────────────────────────────────\n",
+            " YOLO Alt+Q to Auto Mode                          6 MCP\n",
+            "──────────────────────────────────────────────────────────────\n",
+            " *   Type your message or @path/to/file\n",
+            "──────────────────────────────────────────────────────────────\n",
+        );
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows(initializing);
+        backend
+            .replies
+            .push_back(ReplyOk::AgentStates(vec![booting_state()]));
+        let (code, peers_json) = json_of(run(&["peers", "--json"], &mut backend).unwrap());
+        assert_eq!(code, 0, "{peers_json}");
+        assert_eq!(peers_json["peers"][0]["status"], "working", "{peers_json}");
+
+        let mut prompt_backend = hc_qoder_backend();
+        prompt_backend.capture_segments = shows(initializing);
+        prompt_backend
+            .replies
+            .push_back(ReplyOk::AgentStates(vec![booting_state()]));
+        let err = run(&["prompt", "right", "hello"], &mut prompt_backend)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("mid-turn"), "{err}");
+        assert!(
+            !prompt_backend
+                .control_calls
+                .iter()
+                .any(|c| matches!(c, ControlRequest::AgentPrompt { .. }))
+        );
+    }
+
+    #[test]
+    fn prompt_not_started_hints_file_handoff_for_long_prompt() {
+        let long_message = "a".repeat(850);
+        let mut backend = hc_qoder_backend();
+        backend.capture_segments = shows("◇ Ready\n");
+        backend.replies.push_back(ReplyOk::AgentStates(vec![]));
+        backend.replies.push_back(prompt_output(json!({
+            "pane": 52, "engine": "herdr-core", "terminal": "t2",
+            "status": "idle", "turn": 3, "started": false,
+        })));
+        let outcome = run(&["prompt", "right", &long_message], &mut backend).unwrap();
+        let human = match &outcome {
+            Outcome::Exit(_, report) => report.human.clone(),
+            other => panic!("expected Exit(1), got {other:?}"),
+        };
+        assert!(human.contains("did not start"), "{human}");
+        assert!(human.contains("do not resend"), "{human}");
+        assert!(human.contains("via a file"), "{human}");
+        let (code, result) = json_of(outcome);
+        assert_eq!(code, 1, "{result}");
+        assert_eq!(result["reason"], "not_started");
+        assert_eq!(result["sent"], true);
+        assert_eq!(result["settled"], false);
     }
 }

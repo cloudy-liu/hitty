@@ -312,19 +312,24 @@ pub fn procs_tables(procs: &PaneProcs) -> String {
     out
 }
 
-pub fn agents_table(states: &[PaneAgentState]) -> String {
+pub fn agents_table(
+    states: &[(
+        PaneAgentState,
+        Option<hitty_core::core::cli_agent::AgentStatus>,
+    )],
+) -> String {
     if states.is_empty() {
         return "no agents running\n".to_string();
     }
     let rows: Vec<Vec<String>> = states
         .iter()
-        .map(|s| {
+        .map(|(s, status)| {
             vec![
                 format!("%{}", s.pane_id),
                 s.agent
                     .map(|a| format!("{a:?}").to_lowercase())
                     .unwrap_or_else(|| "-".to_string()),
-                format!("{:?}", s.state.status).to_lowercase(),
+                status.map_or_else(|| "-".to_string(), |st| st.name().to_string()),
                 s.state.message.clone().unwrap_or_else(|| "-".to_string()),
             ]
         })

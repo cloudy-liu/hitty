@@ -1277,6 +1277,21 @@ pub struct AgentSessionState {
 }
 
 impl AgentSessionState {
+    /// True when this session record is only a launch-argv placeholder for a
+    /// newly spawned agent that has reported neither hook nor Core status yet.
+    pub fn is_unstarted_placeholder(&self) -> bool {
+        self.unstarted && !self.rich && self.core.is_none() && self.status == AgentStatus::Idle
+    }
+
+    /// Status reported by Core or hooks, ignoring unstarted launch placeholders
+    /// that have not yet reported any status.
+    pub fn reported_status(&self) -> Option<AgentStatus> {
+        self.core
+            .as_ref()
+            .and_then(CoreAgentReport::status)
+            .or_else(|| (!self.is_unstarted_placeholder()).then_some(self.status))
+    }
+
     /// The launcher belongs to the process. Directory, turn and notification
     /// state belong to one conversation, whether identified by hook or probe.
     pub(crate) fn reset_on_codex_switch(&mut self, next: Option<&str>) {

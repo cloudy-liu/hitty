@@ -1793,7 +1793,7 @@ impl TerminalView {
                 session.as_ref(),
                 self.screen_status.status(),
             ),
-            None => session.map(|s| s.status),
+            None => session.and_then(|s| s.reported_status()),
         }
     }
 
